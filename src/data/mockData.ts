@@ -1,18 +1,146 @@
-import { CompanyDomain, MenuCategory, MenuItem, UserProfile } from '../types';
+import {
+  CompanyDomain,
+  MenuCategory,
+  MenuItem,
+  UserProfile,
+  DropoffFloor,
+  OrderHistoryItem,
+  CycleWeekConfig,
+  CorporateAccount,
+} from '../types';
 
-/**
- * Whitelisted Corporate Partners.
- * Per specification: STRICTLY ONLY intellectdesign.com is whitelisted to prevent accidental sign-ins.
- */
 export const WHITELISTED_COMPANY_DOMAINS: CompanyDomain[] = [
   {
     id: 'comp_intellect',
     domain: 'intellectdesign.com',
-    companyName: 'Intellect Design',
+    companyName: 'Intellect Design Arena',
     locationName: 'Intellect Design • Sandhurst Building 1',
-    buildingName: 'Sandhurst Building 1, 6th Floor',
-    deliveryFloor: '6th Floor Delivery Concierge',
+    buildingName: '11 Alice Lane, Sandhurst, Building 1',
+    deliveryFloor: 'Floor 3 (Reception Pantry)',
     isActive: true,
+  },
+  {
+    id: 'comp_intellect_za',
+    domain: 'intellectdesign.co.za',
+    companyName: 'Intellect Design Arena',
+    locationName: 'Intellect Design • Sandhurst Building 1',
+    buildingName: '11 Alice Lane, Sandhurst, Building 1',
+    deliveryFloor: 'Floor 3 (Reception Pantry)',
+    isActive: true,
+  },
+];
+
+export const INITIAL_CORPORATE_ACCOUNTS: CorporateAccount[] = [
+  {
+    id: 'corp_01',
+    companyName: 'Intellect Design Arena',
+    domains: ['intellectdesign.com', 'intellectdesign.co.za'],
+    activeUsersCount: 142,
+    locations: [
+      '11 Alice Lane, Sandhurst, Building 1, Floor 3 (Reception Pantry)',
+      '11 Alice Lane, Sandhurst, Building 1, Floor 4 (Engineering)',
+      '11 Alice Lane, Sandhurst, Building 1, Floor 5 (Operations)',
+    ],
+    createdAt: '2026-01-15T08:00:00Z',
+  },
+  {
+    id: 'corp_02',
+    companyName: 'Sandton Tech Hub',
+    domains: ['sandtontech.co.za'],
+    activeUsersCount: 88,
+    locations: [
+      '135 West Street, Sandown, Level 2 Pantry',
+      '135 West Street, Sandown, Executive Boardroom Staging',
+    ],
+    createdAt: '2026-03-10T08:00:00Z',
+  },
+];
+
+export const INITIAL_CYCLE_WEEKS: CycleWeekConfig[] = [
+  {
+    weekNumber: 1,
+    title: 'Heritage & Hearth Classics',
+    description: 'Traditional Bobotie, Durban Curries, and Karoo Braised Lamb cuts.',
+    mealCount: 20,
+    status: 'inactive',
+  },
+  {
+    weekNumber: 2,
+    title: 'Coastal Harvest & Fresh Greens',
+    description: 'Grilled Kingklip, Prawn Risotto, and Mediterranean greens.',
+    mealCount: 18,
+    status: 'inactive',
+  },
+  {
+    weekNumber: 3,
+    title: 'Cape Malay & Moroccan Spice Route',
+    description: 'Slow-simmered Tagines, Fragrant Curries, and Spiced Couscous.',
+    mealCount: 22,
+    status: 'active_now',
+  },
+  {
+    weekNumber: 4,
+    title: 'Artisan Hearth & Slow Roasts',
+    description: 'Prime Rib eye roasts, Truffle Polenta, and Forest Mushrooms.',
+    mealCount: 20,
+    status: 'scheduled_next',
+  },
+  {
+    weekNumber: 5,
+    title: 'Pan-Asian Fusion & Wok Bowls',
+    description: 'Teriyaki Salmon, Lemongrass Chicken, and Crispy Tofu Bowls.',
+    mealCount: 24,
+    status: 'inactive',
+  },
+  {
+    weekNumber: 6,
+    title: 'Highveld Comfort & Braai Essence',
+    description: 'Smoked Brisket, Chakalaka Quiche, and Roasted Sweet Potato.',
+    mealCount: 19,
+    status: 'inactive',
+  },
+  {
+    weekNumber: 7,
+    title: 'Mediterranean Sun & Tuscan Pastas',
+    description: 'Handmade Gnocchi, Porcini Velouté, and Burrata Salads.',
+    mealCount: 21,
+    status: 'inactive',
+  },
+  {
+    weekNumber: 8,
+    title: "Executive Chef's Grand Showcase",
+    description: 'Truffle Filet Mignon, Poached Salmon, and Saffron Risotto.',
+    mealCount: 25,
+    status: 'inactive',
+  },
+];
+
+export const DROPOFF_FLOORS: DropoffFloor[] = [
+  {
+    id: 'fl_03',
+    label: 'Floor 3 (Reception Pantry)',
+    description: 'Main corporate pantry drop-off & heated staging shelf',
+    isDefault: true,
+  },
+  {
+    id: 'fl_04',
+    label: 'Floor 4 (Product & Engineering)',
+    description: 'Engineering break room & snack station',
+  },
+  {
+    id: 'fl_05',
+    label: 'Floor 5 (Operations & Sales)',
+    description: 'West wing pantry counter',
+  },
+  {
+    id: 'fl_06',
+    label: 'Floor 6 (Executive Boardroom & Suites)',
+    description: 'Executive pantry & meeting room staging',
+  },
+  {
+    id: 'fl_ground',
+    label: 'Ground Floor Concierge Desk',
+    description: 'Building 1 main security & reception delivery hub',
   },
 ];
 
@@ -21,13 +149,166 @@ export const MOCK_USER_PROFILE: UserProfile = {
   email: 'alex.vanderberg@intellectdesign.com',
   fullName: 'Alex Van Der Berg',
   phoneNumber: '+27 82 555 0192',
-  role: 'user',
+  role: 'admin', // Default to Admin for comprehensive access & demo switching
   companyId: 'comp_intellect',
-  companyName: 'Intellect Design',
+  companyName: 'Intellect Design Arena',
   locationName: 'Intellect Design • Sandhurst Building 1',
-  buildingName: 'Sandhurst Building 1, 6th Floor',
+  buildingName: '11 Alice Lane, Sandhurst, Building 1',
+  deliveryFloor: 'Floor 3 (Reception Pantry)',
   createdAt: '2026-08-01T08:00:00Z',
 };
+
+export const MOCK_ORDER_HISTORY: OrderHistoryItem[] = [
+  // 1. Live Active Order (Today's Drop - Stage 2: Kitchen Prepping)
+  {
+    id: 'ord_active_today',
+    orderNumber: 'ORD-2026-0826-KCO',
+    targetDeliveryDate: '2026-08-26',
+    deliveryDateFormatted: 'Wednesday, 26 Aug 2026',
+    deliverySlot: '12:00 PM Sharp',
+    deliveryFloor: 'Floor 3 (Reception Pantry)',
+    companyLocation: 'Intellect Design Arena • 11 Alice Lane, Building 1',
+    items: [
+      {
+        id: 'ci_active_01',
+        menuItem: {
+          id: 'dish_01',
+          categoryId: 'cat_mains',
+          name: 'Cape Malay Fragrant Chicken Curry',
+          description: 'Tender chicken braised in aromatic toasted spices with dried apricots and coconut milk.',
+          ingredients: 'Free-range chicken, turmeric, cumin, coconut cream, coriander, basmati rice',
+          dietaryTags: ['Halaal', 'Gluten-Free', 'Dairy-Free'],
+          price: 92.0,
+          menuType: 'standard',
+          isAvailable: true,
+        },
+        quantity: 2,
+        allergyNotes: 'Severe peanut allergy',
+        targetDeliveryDate: '2026-08-26',
+        unitPrice: 92.0,
+        totalPrice: 184.0,
+      },
+      {
+        id: 'ci_active_02',
+        menuItem: {
+          id: 'dish_05',
+          categoryId: 'cat_salads',
+          name: 'Charred Mediterranean Halloumi & Beetroot',
+          description: 'Cypriot halloumi on baby spinach, golden roasted beets, candied walnuts, and citrus reduction.',
+          ingredients: 'Grilled halloumi, roasted baby beets, wild rocket, toasted walnuts, citrus dressing',
+          dietaryTags: ['Vegetarian', 'Gluten-Free'],
+          price: 88.0,
+          menuType: 'standard',
+          isAvailable: true,
+        },
+        quantity: 1,
+        targetDeliveryDate: '2026-08-26',
+        unitPrice: 88.0,
+        totalPrice: 88.0,
+      },
+    ],
+    itemSubtotal: 272.0,
+    deliveryFee: 0.0,
+    vatAmount: 35.48,
+    totalPaid: 272.0,
+    paymentMethod: 'Instant EFT',
+    paymentReference: 'PF-EFT-9941029',
+    status: 'kitchen_prepping',
+    stage: 2,
+    createdAt: '2026-08-24T09:15:00Z',
+    itnVerifiedAt: '2026-08-24T09:15:12Z',
+    taxInvoiceNumber: 'INV-KC-2608-0826',
+  },
+
+  // 2. Delivered Order (Unrated)
+  {
+    id: 'ord_delivered_unrated',
+    orderNumber: 'ORD-2026-0822-KCO',
+    targetDeliveryDate: '2026-08-22',
+    deliveryDateFormatted: 'Friday, 22 Aug 2026',
+    deliverySlot: '12:00 PM Sharp',
+    deliveryFloor: 'Floor 3 (Reception Pantry)',
+    companyLocation: 'Intellect Design Arena • 11 Alice Lane, Building 1',
+    items: [
+      {
+        id: 'ci_del_01',
+        menuItem: {
+          id: 'dish_08',
+          categoryId: 'cat_pastas',
+          name: 'Wild Forest Mushroom & Truffle Rigatoni',
+          description: 'Bronze-die rigatoni tossed in porcini velouté with white truffle oil and fresh thyme.',
+          ingredients: 'Rigatoni, sautéed shimeji & brown mushrooms, cream, white truffle oil, shaved pecorino',
+          dietaryTags: ['Vegetarian'],
+          price: 94.0,
+          menuType: 'standard',
+          isAvailable: true,
+        },
+        quantity: 1,
+        targetDeliveryDate: '2026-08-22',
+        unitPrice: 94.0,
+        totalPrice: 94.0,
+      },
+    ],
+    itemSubtotal: 94.0,
+    deliveryFee: 0.0,
+    vatAmount: 12.26,
+    totalPaid: 94.0,
+    paymentMethod: 'Credit/Debit Card',
+    paymentReference: 'PF-CC-4481023',
+    status: 'delivered',
+    stage: 4,
+    createdAt: '2026-08-20T08:45:00Z',
+    itnVerifiedAt: '2026-08-20T08:45:20Z',
+    taxInvoiceNumber: 'INV-KC-2608-0822',
+  },
+
+  // 3. Delivered Order (Rated with 5 Stars)
+  {
+    id: 'ord_delivered_rated',
+    orderNumber: 'ORD-2026-0818-KCO',
+    targetDeliveryDate: '2026-08-18',
+    deliveryDateFormatted: 'Monday, 18 Aug 2026',
+    deliverySlot: '12:00 PM Sharp',
+    deliveryFloor: 'Floor 3 (Reception Pantry)',
+    companyLocation: 'Intellect Design Arena • 11 Alice Lane, Building 1',
+    items: [
+      {
+        id: 'ci_del_02',
+        menuItem: {
+          id: 'dish_02',
+          categoryId: 'cat_mains',
+          name: 'Slow-Braised Karoo Beef Short Rib',
+          description: '12-hour braised short rib in rich red jus served over truffle-infused polenta.',
+          ingredients: 'Prime beef short rib, bone marrow jus, roasted baby carrots, parsnip crisps, creamy parmesan polenta',
+          dietaryTags: ['Halaal', 'Gluten-Free'],
+          price: 128.0,
+          menuType: 'standard',
+          isAvailable: true,
+        },
+        quantity: 1,
+        targetDeliveryDate: '2026-08-18',
+        unitPrice: 128.0,
+        totalPrice: 128.0,
+      },
+    ],
+    itemSubtotal: 128.0,
+    deliveryFee: 0.0,
+    vatAmount: 16.70,
+    totalPaid: 128.0,
+    paymentMethod: 'Instant EFT',
+    paymentReference: 'PF-EFT-1182930',
+    status: 'delivered',
+    stage: 4,
+    createdAt: '2026-08-14T09:00:00Z',
+    itnVerifiedAt: '2026-08-14T09:00:15Z',
+    taxInvoiceNumber: 'INV-KC-2608-0818',
+    rating: {
+      rating: 5,
+      feedback: 'Outstanding tenderness in the short rib. The pantry thermal box kept it perfectly hot.',
+      submittedAt: '2026-08-18T12:45:00Z',
+    },
+  },
+];
 
 export const MENU_CATEGORIES: MenuCategory[] = [
   // Standard Classics
@@ -38,6 +319,7 @@ export const MENU_CATEGORIES: MenuCategory[] = [
     menuType: 'standard',
     heroImage: 'https://images.unsplash.com/photo-1544025162-d76694265947?w=1200&auto=format&fit=crop&q=80',
     displayOrder: 1,
+    isActive: true,
   },
   {
     id: 'cat_salads',
@@ -46,6 +328,7 @@ export const MENU_CATEGORIES: MenuCategory[] = [
     menuType: 'standard',
     heroImage: 'https://images.unsplash.com/photo-1512621776951-a57141f2eefd?w=1200&auto=format&fit=crop&q=80',
     displayOrder: 2,
+    isActive: true,
   },
   {
     id: 'cat_pastas',
@@ -54,6 +337,7 @@ export const MENU_CATEGORIES: MenuCategory[] = [
     menuType: 'standard',
     heroImage: 'https://images.unsplash.com/photo-1551183053-bf91a1d81141?w=1200&auto=format&fit=crop&q=80',
     displayOrder: 3,
+    isActive: true,
   },
   {
     id: 'cat_bowls',
@@ -62,6 +346,7 @@ export const MENU_CATEGORIES: MenuCategory[] = [
     menuType: 'standard',
     heroImage: 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=1200&auto=format&fit=crop&q=80',
     displayOrder: 4,
+    isActive: true,
   },
 
   // Chef's Choice (Week Cycle)
@@ -72,6 +357,7 @@ export const MENU_CATEGORIES: MenuCategory[] = [
     menuType: 'chefs_choice',
     heroImage: 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=1200&auto=format&fit=crop&q=80',
     displayOrder: 5,
+    isActive: true,
   },
   {
     id: 'cat_heritage',
@@ -80,6 +366,7 @@ export const MENU_CATEGORIES: MenuCategory[] = [
     menuType: 'chefs_choice',
     heroImage: 'https://images.unsplash.com/photo-1504674900247-0877df9cc836?w=1200&auto=format&fit=crop&q=80',
     displayOrder: 6,
+    isActive: true,
   },
 ];
 

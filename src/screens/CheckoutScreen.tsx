@@ -1,0 +1,602 @@
+import React, { useState } from 'react';
+import {
+  View,
+  Text,
+  ScrollView,
+  TouchableOpacity,
+  StyleSheet,
+  Alert,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+import { useTheme } from '../theme/ThemeContext';
+import { useAuth } from '../context/AuthContext';
+import { useCart } from '../context/CartContext';
+import { useDeliveryCalendar } from '../hooks/useDeliveryCalendar';
+import { PayFastModal } from '../components/PayFastModal';
+import { OrderConfirmationModal } from '../components/OrderConfirmationModal';
+import { TaxInvoiceModal } from '../components/TaxInvoiceModal';
+import { OrderHistoryItem } from '../types';
+
+interface CheckoutScreenProps {
+  onNavigateToMenu: () => void;
+  onNavigateToProfile: () => void;
+  onNavigateToTracker?: () => void;
+}
+
+export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
+  onNavigateToMenu,
+  onNavigateToProfile,
+  onNavigateToTracker,
+}) => {
+  const { theme } = useTheme();
+  const { currentUser } = useAuth();
+  const {
+    cartItems,
+    activeDateCartItems,
+    updateQuantity,
+    removeItem,
+    clearCartForDate,
+    getActiveDateTotals,
+    placeOrderForDate,
+  } = useCart();
+  const { selectedDate, selectedDateOption, isOrderable } = useDeliveryCalendar();
+
+  const [isPayFastOpen, setIsPayFastOpen] = useState<boolean>(false);
+  const [confirmedOrder, setConfirmedOrder] = useState<OrderHistoryItem | null>(null);
+  const [isConfirmationOpen, setIsConfirmationOpen] = useState<boolean>(false);
+  const [selectedInvoiceOrder, setSelectedInvoiceOrder] = useState<OrderHistoryItem | null>(null);
+  const [isInvoiceOpen, setIsInvoiceOpen] = useState<boolean>(false);
+
+  // Get items for the currently selected target delivery date
+  const dateItems = activeDateCartItems(selectedDate);
+  const totals = getActiveDateTotals(selectedDate);
+
+  const formattedDateLabel = selectedDateOption
+    ? `${selectedDateOption.fullFormattedDate}`
+    : 'Selected Delivery Date';
+
+  const handlePayPress = () => {
+    if (dateItems.length === 0) {
+      Alert.alert('Cart is Empty', 'Please add meals from the menu before checking out.');
+      return;
+    }
+
+    if (!isOrderable) {
+      Alert.alert(
+        'Ordering Locked',
+        'Ordering for this delivery date is closed due to the 48-hour 10:00 AM SAST cutoff or public holiday.'
+      );
+      return;
+    }
+
+    setIsPayFastOpen(true);
+  };
+
+  const handlePaymentSuccess = async (
+    method: 'Instant EFT' | 'Credit/Debit Card' | 'Masterpass' | 'PayFast Sandbox',
+    paymentRef: string
+  ) => {
+    setIsPayFastOpen(false);
+
+    const placed = await placeOrderForDate(
+      selectedDate,
+      formattedDateLabel,
+      method,
+      paymentRef
+    );
+
+    setConfirmedOrder(placed);
+    setIsConfirmationOpen(true);
+  };
+
+  const handleViewInvoice = (order: OrderHistoryItem) => {
+    setSelectedInvoiceOrder(order);
+    setIsInvoiceOpen(true);
+  };
+
+  return (
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.background }]} edges={['top', 'left', 'right']}>
+      {/* 1. Header Bar */}
+      <View style={[styles.headerBar, { backgroundColor: theme.background, borderBottomColor: theme.surfaceBorder }]}>
+        <View>
+          <Text style={[styles.headerTitle, { color: theme.textPrimary }]}>Review & Checkout</Text>
+          <Text style={[styles.headerSubtitle, { color: theme.primary }]}>
+            Scheduled Delivery: {selectedDateOption ? `${selectedDateOption.dayName}, ${selectedDateOption.dayNumber} ${selectedDateOption.monthName}` : 'Selected Date'} • 12:00 PM
+          </Text>
+        </View>
+        <TouchableOpacity
+          onPress={onNavigateToMenu}
+          style={[styles.menuBtn, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}
+        >
+          <Ionicons name="restaurant-outline" size={18} color={theme.textSecondary} />
+        </TouchableOpacity>
+      </View>
+
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.scrollContent}
+      >
+        {/* 2. Delivery Site Verification Card */}
+        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
+          <View style={styles.cardHeaderRow}>
+            <View style={styles.cardIconWrapper}>
+              <Ionicons name="business" size={18} color={theme.primary} />
+            </View>
+            <View style={styles.cardHeaderText}>
+              <Text style={[styles.cardSectionLabel, { color: theme.textSecondary }]}>CORPORATE DROP-OFF POINT</Text>
+              <Text style={[styles.companyName, { color: theme.textPrimary }]}>
+                {currentUser?.companyName || 'Intellect Design Arena'}
+              </Text>
+            </View>
+          </View>
+
+          <View style={[styles.locationDetailBox, { backgroundColor: theme.surfaceHighlight }]}>
+            <Ionicons name="location-sharp" size={16} color={theme.primary} />
+            <Text style={[styles.locationDetailText, { color: theme.textPrimary }]}>
+              {currentUser?.buildingName || '11 Alice Lane, Sandhurst, Building 1'}, {currentUser?.deliveryFloor || 'Floor 3 (Reception Pantry)'}
+            </Text>
+          </View>
+
+          <TouchableOpacity onPress={onNavigateToProfile} style={styles.changeFloorLink}>
+            <Text style={[styles.changeFloorText, { color: theme.primary }]}>
+              Change default floor in Profile →
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* 3. Scheduled Items List */}
+        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
+          <View style={styles.cardHeaderRow}>
+            <Ionicons name="basket-outline" size={18} color={theme.primary} />
+            <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>
+              Scheduled Items ({totals.itemCount})
+            </Text>
+          </View>
+
+          {dateItems.length === 0 ? (
+            <View style={styles.emptyCartBox}>
+              <Ionicons name="cart-outline" size={42} color={theme.textMuted} />
+              <Text style={[styles.emptyCartTitle, { color: theme.textPrimary }]}>No meals scheduled for this date</Text>
+              <Text style={[styles.emptyCartSubtitle, { color: theme.textSecondary }]}>
+                Browse our advance 14-weekday menu to schedule your lunch.
+              </Text>
+              <TouchableOpacity
+                onPress={onNavigateToMenu}
+                style={[styles.exploreBtn, { backgroundColor: theme.primary }]}
+              >
+                <Text style={styles.exploreBtnText}>Browse Menu</Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <View style={styles.itemsList}>
+              {dateItems.map((cartItem) => (
+                <View
+                  key={cartItem.id}
+                  style={[styles.itemRow, { borderBottomColor: theme.surfaceBorder }]}
+                >
+                  <View style={styles.itemInfo}>
+                    <Text style={[styles.itemTitle, { color: theme.textPrimary }]}>
+                      {cartItem.menuItem.name}
+                    </Text>
+                    <Text style={[styles.itemPrice, { color: theme.primary }]}>
+                      R {cartItem.totalPrice.toFixed(2)} ({cartItem.quantity} x R {cartItem.unitPrice.toFixed(2)})
+                    </Text>
+
+                    {cartItem.allergyNotes ? (
+                      <View style={[styles.notePill, { backgroundColor: theme.goldWarningSurface, borderColor: theme.goldWarningBorder }]}>
+                        <Ionicons name="alert-circle-outline" size={12} color={theme.goldWarning} />
+                        <Text style={[styles.noteText, { color: theme.goldWarning }]}>
+                          Note: {cartItem.allergyNotes}
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+
+                  {/* Quantity Stepper */}
+                  <View style={styles.qtyBox}>
+                    <TouchableOpacity
+                      onPress={() => updateQuantity(cartItem.id, cartItem.quantity - 1)}
+                      style={[styles.qtyBtn, { backgroundColor: theme.surfaceHighlight, borderColor: theme.surfaceBorderLight }]}
+                    >
+                      <Ionicons
+                        name={cartItem.quantity === 1 ? 'trash-outline' : 'remove'}
+                        size={15}
+                        color={cartItem.quantity === 1 ? theme.error : theme.textPrimary}
+                      />
+                    </TouchableOpacity>
+                    <Text style={[styles.qtyNumber, { color: theme.textPrimary }]}>{cartItem.quantity}</Text>
+                    <TouchableOpacity
+                      onPress={() => updateQuantity(cartItem.id, cartItem.quantity + 1)}
+                      style={[styles.qtyBtn, { backgroundColor: theme.surfaceHighlight, borderColor: theme.surfaceBorderLight }]}
+                    >
+                      <Ionicons name="add" size={15} color={theme.textPrimary} />
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              ))}
+
+              <TouchableOpacity
+                onPress={() => clearCartForDate(selectedDate)}
+                style={styles.clearDateBtn}
+              >
+                <Ionicons name="trash-outline" size={14} color={theme.textMuted} />
+                <Text style={[styles.clearDateText, { color: theme.textMuted }]}>
+                  Clear items for this date
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
+        </View>
+
+        {/* 4. Order Financial Summary Card */}
+        {dateItems.length > 0 && (
+          <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
+            <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>Financial Summary</Text>
+
+            <View style={styles.summaryRow}>
+              <Text style={[styles.summaryLabel, { color: theme.textSecondary }]}>Item Subtotal</Text>
+              <Text style={[styles.summaryValue, { color: theme.textPrimary }]}>{totals.formattedSubtotalZar}</Text>
+            </View>
+
+            <View style={styles.summaryRow}>
+              <Text style={[styles.summaryLabel, { color: theme.textSecondary }]}>Corporate Delivery Fee</Text>
+              <Text style={[styles.summaryValue, { color: theme.success }]}>FREE (Standard Batch Drop)</Text>
+            </View>
+
+            <View style={styles.summaryRow}>
+              <Text style={[styles.summaryLabel, { color: theme.textSecondary }]}>VAT (15% Included)</Text>
+              <Text style={[styles.summaryValue, { color: theme.textPrimary }]}>{totals.formattedVatZar}</Text>
+            </View>
+
+            <View style={[styles.divider, { backgroundColor: theme.surfaceBorder }]} />
+
+            <View style={styles.totalRow}>
+              <Text style={[styles.totalLabel, { color: theme.textPrimary }]}>Total Due</Text>
+              <Text style={[styles.totalValue, { color: theme.primary }]}>{totals.formattedTotalZar}</Text>
+            </View>
+          </View>
+        )}
+
+        {/* 5. Operational Cutoff & No-Refund Guardrail Card */}
+        <View style={[styles.cutoffCard, { backgroundColor: theme.goldWarningSurface, borderColor: theme.goldWarningBorder }]}>
+          <Ionicons name="warning" size={20} color={theme.goldWarning} />
+          <View style={styles.cutoffTextContainer}>
+            <Text style={[styles.cutoffHeading, { color: theme.goldWarning }]}>STRICT CUTOFF & NO-REFUND POLICY</Text>
+            <Text style={[styles.cutoffBody, { color: theme.textPrimary }]}>
+              Ingredients are prepped in advance for zero waste. Orders cannot be modified, canceled, or refunded once the 48-hour 10:00 AM SAST cutoff passes.
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.bottomSpacer} />
+      </ScrollView>
+
+      {/* 6. Checkout CTA Button */}
+      {dateItems.length > 0 && (
+        <View style={[styles.bottomBar, { backgroundColor: theme.surfaceElevated, borderTopColor: theme.surfaceBorder }]}>
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={handlePayPress}
+            style={[styles.payBtn, { backgroundColor: theme.primary }]}
+          >
+            <Text style={[styles.payBtnText, { color: theme.textInverse }]}>
+              Pay {totals.formattedTotalZar} with PayFast →
+            </Text>
+            <Text style={[styles.payBtnSublabel, { color: theme.textInverse, opacity: 0.8 }]}>
+              Instant EFT • Debit / Credit Card • Masterpass
+            </Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {/* PayFast Modal */}
+      <PayFastModal
+        visible={isPayFastOpen}
+        totalZarFormatted={totals.formattedTotalZar}
+        totalZarAmount={totals.totalZar}
+        itemCount={totals.itemCount}
+        selectedDateOption={selectedDateOption}
+        userLocation={`${currentUser?.companyName || 'Intellect Design'} • ${currentUser?.deliveryFloor || 'Floor 3'}`}
+        userEmail={currentUser?.email || 'alex@intellectdesign.com'}
+        onClose={() => setIsPayFastOpen(false)}
+        onPaymentSuccess={handlePaymentSuccess}
+      />
+
+      {/* Order Confirmation Modal */}
+      <OrderConfirmationModal
+        visible={isConfirmationOpen}
+        order={confirmedOrder}
+        onClose={() => {
+          setIsConfirmationOpen(false);
+          onNavigateToMenu();
+        }}
+        onViewInvoice={handleViewInvoice}
+        onTrackOrder={onNavigateToTracker}
+      />
+
+      {/* Tax Invoice Modal */}
+      <TaxInvoiceModal
+        visible={isInvoiceOpen}
+        order={selectedInvoiceOrder}
+        onClose={() => setIsInvoiceOpen(false)}
+      />
+    </SafeAreaView>
+  );
+};
+
+const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+  },
+  headerBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+  },
+  headerTitle: {
+    fontSize: 20,
+    fontWeight: '800',
+  },
+  headerSubtitle: {
+    fontSize: 12,
+    fontWeight: '600',
+    marginTop: 2,
+  },
+  menuBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+  },
+  scrollContent: {
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 110,
+  },
+  card: {
+    borderRadius: 18,
+    padding: 16,
+    borderWidth: 1,
+    marginBottom: 12,
+    gap: 8,
+  },
+  cardHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  cardIconWrapper: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cardHeaderText: {
+    flex: 1,
+  },
+  cardSectionLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+  },
+  companyName: {
+    fontSize: 15,
+    fontWeight: '800',
+    marginTop: 1,
+  },
+  locationDetailBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    padding: 10,
+    borderRadius: 12,
+    marginTop: 4,
+  },
+  locationDetailText: {
+    fontSize: 12,
+    fontWeight: '600',
+    flex: 1,
+  },
+  changeFloorLink: {
+    marginTop: 2,
+    alignSelf: 'flex-start',
+  },
+  changeFloorText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  cardTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  emptyCartBox: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 24,
+    gap: 8,
+  },
+  emptyCartTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  emptyCartSubtitle: {
+    fontSize: 12,
+    textAlign: 'center',
+    paddingHorizontal: 20,
+  },
+  exploreBtn: {
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 10,
+    marginTop: 8,
+  },
+  exploreBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  itemsList: {
+    marginTop: 4,
+  },
+  itemRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+  },
+  itemInfo: {
+    flex: 1,
+    paddingRight: 10,
+  },
+  itemTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  itemPrice: {
+    fontSize: 13,
+    fontWeight: '700',
+    marginTop: 2,
+  },
+  notePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    borderWidth: 0.5,
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    marginTop: 4,
+    alignSelf: 'flex-start',
+  },
+  noteText: {
+    fontSize: 10,
+    fontWeight: '600',
+  },
+  qtyBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  qtyBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  qtyNumber: {
+    fontSize: 14,
+    fontWeight: '800',
+    minWidth: 16,
+    textAlign: 'center',
+  },
+  clearDateBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    marginTop: 6,
+  },
+  clearDateText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  summaryRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 3,
+  },
+  summaryLabel: {
+    fontSize: 13,
+    fontWeight: '500',
+  },
+  summaryValue: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  divider: {
+    height: 1,
+    marginVertical: 6,
+  },
+  totalRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingTop: 2,
+  },
+  totalLabel: {
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  totalValue: {
+    fontSize: 20,
+    fontWeight: '800',
+  },
+  cutoffCard: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    borderRadius: 16,
+    padding: 14,
+    borderWidth: 1,
+    gap: 12,
+    marginBottom: 12,
+  },
+  cutoffTextContainer: {
+    flex: 1,
+  },
+  cutoffHeading: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.5,
+    marginBottom: 4,
+  },
+  cutoffBody: {
+    fontSize: 12,
+    fontWeight: '500',
+    lineHeight: 17,
+  },
+  bottomSpacer: {
+    height: 40,
+  },
+  bottomBar: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderTopWidth: 1,
+  },
+  payBtn: {
+    borderRadius: 14,
+    paddingVertical: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
+    elevation: 6,
+  },
+  payBtnText: {
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  payBtnSublabel: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: 'rgba(255,255,255,0.85)',
+    marginTop: 2,
+  },
+});

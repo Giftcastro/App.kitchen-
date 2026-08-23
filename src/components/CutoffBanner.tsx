@@ -2,13 +2,15 @@ import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { DeliveryDateOption } from '../types';
-import { colors } from '../theme';
+import { useTheme } from '../theme/ThemeContext';
 
 interface CutoffBannerProps {
   selectedOption?: DeliveryDateOption;
 }
 
 export const CutoffBanner: React.FC<CutoffBannerProps> = ({ selectedOption }) => {
+  const { theme } = useTheme();
+
   if (!selectedOption) return null;
 
   const isHoliday = selectedOption.isHoliday;
@@ -16,13 +18,21 @@ export const CutoffBanner: React.FC<CutoffBannerProps> = ({ selectedOption }) =>
 
   if (isHoliday) {
     return (
-      <View style={[styles.container, styles.holidayContainer]}>
-        <Ionicons name="alert-circle" size={18} color={colors.error} />
+      <View
+        style={[
+          styles.container,
+          {
+            backgroundColor: theme.errorSurface,
+            borderColor: theme.errorBorder,
+          },
+        ]}
+      >
+        <Ionicons name="alert-circle" size={18} color={theme.error} />
         <View style={styles.textWrapper}>
-          <Text style={[styles.title, styles.holidayTitle]}>
+          <Text style={[styles.title, { color: theme.error }]}>
             Delivery Unavailable — {selectedOption.holidayName || 'Public Holiday'}
           </Text>
-          <Text style={styles.subtitle}>
+          <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
             Kitchen Co. central kitchens are closed on official South African statutory holidays.
           </Text>
         </View>
@@ -32,13 +42,21 @@ export const CutoffBanner: React.FC<CutoffBannerProps> = ({ selectedOption }) =>
 
   if (isLocked) {
     return (
-      <View style={[styles.container, styles.lockedContainer]}>
-        <Ionicons name="lock-closed" size={18} color={colors.textMuted} />
+      <View
+        style={[
+          styles.container,
+          {
+            backgroundColor: theme.surfaceHighlight,
+            borderColor: theme.surfaceBorder,
+          },
+        ]}
+      >
+        <Ionicons name="lock-closed" size={18} color={theme.textMuted} />
         <View style={styles.textWrapper}>
-          <Text style={[styles.title, styles.lockedTitle]}>
+          <Text style={[styles.title, { color: theme.textSecondary }]}>
             Ordering Closed for this Date
           </Text>
-          <Text style={styles.subtitle}>
+          <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
             The 48-hour advance notice window (10:00 AM SAST cutoff) has passed for {selectedOption.dayName}, {selectedOption.dayNumber} {selectedOption.monthName}.
           </Text>
         </View>
@@ -47,13 +65,21 @@ export const CutoffBanner: React.FC<CutoffBannerProps> = ({ selectedOption }) =>
   }
 
   return (
-    <View style={styles.container}>
+    <View
+      style={[
+        styles.container,
+        {
+          backgroundColor: theme.goldWarningSurface,
+          borderColor: theme.goldWarningBorder,
+        },
+      ]}
+    >
       <View style={styles.iconBadge}>
-        <Ionicons name="time" size={16} color={colors.goldWarning} />
+        <Ionicons name="time" size={16} color={theme.goldWarning} />
       </View>
       <View style={styles.textWrapper}>
-        <Text style={styles.title}>10:00 AM SAST Cutoff Notice</Text>
-        <Text style={styles.noticeText}>{selectedOption.noticeBannerText}</Text>
+        <Text style={[styles.title, { color: theme.goldWarning }]}>10:00 AM SAST Cutoff Notice</Text>
+        <Text style={[styles.noticeText, { color: theme.textPrimary }]}>{selectedOption.noticeBannerText}</Text>
       </View>
     </View>
   );
@@ -63,22 +89,12 @@ const styles = StyleSheet.create({
   container: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    backgroundColor: colors.goldWarningSurface,
-    borderColor: colors.goldWarningBorder,
     borderWidth: 1,
     borderRadius: 12,
     marginHorizontal: 16,
     marginVertical: 10,
     padding: 12,
     gap: 10,
-  },
-  holidayContainer: {
-    backgroundColor: colors.errorSurface,
-    borderColor: colors.errorBorder,
-  },
-  lockedContainer: {
-    backgroundColor: '#1C1F26',
-    borderColor: '#2D323E',
   },
   iconBadge: {
     marginTop: 2,
@@ -89,27 +105,18 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 12,
     fontWeight: '700',
-    color: colors.goldWarning,
     letterSpacing: 0.3,
     marginBottom: 2,
     textTransform: 'uppercase',
   },
-  holidayTitle: {
-    color: colors.error,
-  },
-  lockedTitle: {
-    color: colors.textSecondary,
-  },
   noticeText: {
     fontSize: 13,
     fontWeight: '500',
-    color: colors.textPrimary,
     lineHeight: 18,
   },
   subtitle: {
     fontSize: 12,
     fontWeight: '400',
-    color: colors.textSecondary,
     lineHeight: 16,
   },
 });

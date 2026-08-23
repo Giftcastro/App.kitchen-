@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { MenuType } from '../types';
-import { colors } from '../theme';
+import { useTheme } from '../theme/ThemeContext';
 
 interface MenuSegmentToggleProps {
   activeMenuType: MenuType;
@@ -12,20 +12,40 @@ export const MenuSegmentToggle: React.FC<MenuSegmentToggleProps> = ({
   activeMenuType,
   onMenuTypeChange,
 }) => {
+  const { theme } = useTheme();
+
   return (
-    <View style={styles.container}>
+    <View
+      style={[
+        styles.container,
+        {
+          backgroundColor: theme.surface,
+          borderColor: theme.surfaceBorder,
+        },
+      ]}
+    >
       <TouchableOpacity
         activeOpacity={0.8}
         onPress={() => onMenuTypeChange('standard')}
         style={[
           styles.button,
-          activeMenuType === 'standard' && styles.buttonActive,
+          activeMenuType === 'standard' && [
+            styles.buttonActive,
+            {
+              backgroundColor: theme.surfaceElevated,
+              borderColor: theme.surfaceBorderLight,
+            },
+          ],
         ]}
       >
         <Text
           style={[
             styles.text,
-            activeMenuType === 'standard' && styles.textActive,
+            { color: theme.textSecondary },
+            activeMenuType === 'standard' && [
+              styles.textActive,
+              { color: theme.textPrimary },
+            ],
           ]}
         >
           Standard Classics
@@ -37,20 +57,38 @@ export const MenuSegmentToggle: React.FC<MenuSegmentToggleProps> = ({
         onPress={() => onMenuTypeChange('chefs_choice')}
         style={[
           styles.button,
-          activeMenuType === 'chefs_choice' && styles.buttonActive,
+          activeMenuType === 'chefs_choice' && [
+            styles.buttonActive,
+            {
+              backgroundColor: theme.surfaceElevated,
+              borderColor: theme.surfaceBorderLight,
+            },
+          ],
         ]}
       >
         <View style={styles.chefButtonContent}>
           <Text
             style={[
               styles.text,
-              activeMenuType === 'chefs_choice' && styles.textActive,
+              { color: theme.textSecondary },
+              activeMenuType === 'chefs_choice' && [
+                styles.textActive,
+                { color: theme.textPrimary },
+              ],
             ]}
           >
             Chef's Choice
           </Text>
-          <View style={styles.cycleBadge}>
-            <Text style={styles.cycleBadgeText}>Week Cycle</Text>
+          <View
+            style={[
+              styles.cycleBadge,
+              {
+                backgroundColor: theme.primaryMuted,
+                borderColor: theme.primary,
+              },
+            ]}
+          >
+            <Text style={[styles.cycleBadgeText, { color: theme.primary }]}>Week Cycle</Text>
           </View>
         </View>
       </TouchableOpacity>
@@ -61,11 +99,9 @@ export const MenuSegmentToggle: React.FC<MenuSegmentToggleProps> = ({
 const styles = StyleSheet.create({
   container: {
     flexDirection: 'row',
-    backgroundColor: colors.surface,
     borderRadius: 14,
     padding: 4,
     borderWidth: 1,
-    borderColor: colors.surfaceBorder,
     marginHorizontal: 16,
     marginVertical: 8,
   },
@@ -77,9 +113,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   buttonActive: {
-    backgroundColor: colors.surfaceElevated,
     borderWidth: 1,
-    borderColor: colors.surfaceBorderLight,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.2,
@@ -94,23 +128,18 @@ const styles = StyleSheet.create({
   text: {
     fontSize: 13,
     fontWeight: '600',
-    color: colors.textSecondary,
   },
   textActive: {
-    color: colors.textPrimary,
     fontWeight: '700',
   },
   cycleBadge: {
-    backgroundColor: colors.primaryMuted,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 6,
     borderWidth: 0.5,
-    borderColor: colors.primary,
   },
   cycleBadgeText: {
     fontSize: 9,
     fontWeight: '700',
-    color: colors.primary,
   },
 });

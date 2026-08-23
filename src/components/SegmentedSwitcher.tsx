@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
-import { colors } from '../theme';
+import { useTheme } from '../theme/ThemeContext';
 
 export type AuthMode = 'sign_in' | 'first_time';
 
@@ -13,20 +13,40 @@ export const SegmentedSwitcher: React.FC<SegmentedSwitcherProps> = ({
   activeMode,
   onModeChange,
 }) => {
+  const { theme } = useTheme();
+
   return (
-    <View style={styles.container}>
+    <View
+      style={[
+        styles.container,
+        {
+          backgroundColor: theme.surface,
+          borderColor: theme.surfaceBorder,
+        },
+      ]}
+    >
       <TouchableOpacity
         activeOpacity={0.8}
         onPress={() => onModeChange('sign_in')}
         style={[
           styles.segment,
-          activeMode === 'sign_in' && styles.activeSegment,
+          activeMode === 'sign_in' && [
+            styles.activeSegment,
+            {
+              backgroundColor: theme.surfaceElevated,
+              borderColor: theme.surfaceBorderLight,
+            },
+          ],
         ]}
       >
         <Text
           style={[
             styles.segmentText,
-            activeMode === 'sign_in' && styles.activeSegmentText,
+            { color: theme.textSecondary },
+            activeMode === 'sign_in' && [
+              styles.activeSegmentText,
+              { color: theme.textPrimary },
+            ],
           ]}
         >
           Sign In
@@ -38,13 +58,23 @@ export const SegmentedSwitcher: React.FC<SegmentedSwitcherProps> = ({
         onPress={() => onModeChange('first_time')}
         style={[
           styles.segment,
-          activeMode === 'first_time' && styles.activeSegment,
+          activeMode === 'first_time' && [
+            styles.activeSegment,
+            {
+              backgroundColor: theme.surfaceElevated,
+              borderColor: theme.surfaceBorderLight,
+            },
+          ],
         ]}
       >
         <Text
           style={[
             styles.segmentText,
-            activeMode === 'first_time' && styles.activeSegmentText,
+            { color: theme.textSecondary },
+            activeMode === 'first_time' && [
+              styles.activeSegmentText,
+              { color: theme.textPrimary },
+            ],
           ]}
         >
           First-Time Access
@@ -57,11 +87,9 @@ export const SegmentedSwitcher: React.FC<SegmentedSwitcherProps> = ({
 const styles = StyleSheet.create({
   container: {
     flexDirection: 'row',
-    backgroundColor: colors.surface,
     borderRadius: 14,
     padding: 4,
     borderWidth: 1,
-    borderColor: colors.surfaceBorder,
     marginVertical: 14,
   },
   segment: {
@@ -72,22 +100,18 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   activeSegment: {
-    backgroundColor: colors.surfaceElevated,
     borderWidth: 1,
-    borderColor: colors.surfaceBorderLight,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.3,
+    shadowOpacity: 0.2,
     shadowRadius: 4,
     elevation: 3,
   },
   segmentText: {
     fontSize: 14,
     fontWeight: '600',
-    color: colors.textSecondary,
   },
   activeSegmentText: {
-    color: colors.textPrimary,
     fontWeight: '700',
   },
 });

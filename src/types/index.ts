@@ -20,6 +20,7 @@ export interface UserProfile {
   companyName: string;
   locationName: string;
   buildingName: string;
+  deliveryFloor: string;
   createdAt: string;
 }
 
@@ -41,6 +42,7 @@ export interface MenuCategory {
   menuType: MenuType;
   heroImage: string;
   displayOrder: number;
+  isActive?: boolean;
 }
 
 export interface MenuItem {
@@ -79,4 +81,147 @@ export interface DeliveryDateOption {
   holidayName?: string;
   cutoffDeadlineFormatted: string; // e.g. "Monday, 24 Aug at 10:00 AM SAST"
   noticeBannerText: string;
+}
+
+export type ThemeMode = 'system' | 'dark' | 'light';
+
+export interface ThemeColors {
+  background: string;
+  backgroundSecondary: string;
+  surface: string;
+  surfaceElevated: string;
+  surfaceHighlight: string;
+  surfaceBorder: string;
+  surfaceBorderLight: string;
+  primary: string;
+  primaryLight: string;
+  primaryDark: string;
+  primaryMuted: string;
+  primaryGlow: string;
+  textPrimary: string;
+  textSecondary: string;
+  textMuted: string;
+  textInverse: string;
+  goldWarning: string;
+  goldWarningSurface: string;
+  goldWarningBorder: string;
+  error: string;
+  errorSurface: string;
+  errorBorder: string;
+  success: string;
+  successSurface: string;
+  successBorder: string;
+  inputBackground: string;
+  inputBorder: string;
+  inputBorderFocus: string;
+  buttonDisabled: string;
+  buttonDisabledText: string;
+  tagBackground: string;
+  tagBorder: string;
+  tagText: string;
+  glassBackground: string;
+  glassBorder: string;
+  glassPill: string;
+  overlay: string;
+  isDark: boolean;
+}
+
+export interface DropoffFloor {
+  id: string;
+  label: string;
+  description: string;
+  isDefault?: boolean;
+}
+
+export type OrderStatus =
+  | 'pending_payment'
+  | 'paid_scheduled'
+  | 'kitchen_prepping'
+  | 'out_for_delivery'
+  | 'delivered'
+  | 'unfulfilled'
+  | 'cancelled';
+
+export interface OrderRating {
+  rating: number; // 1 to 5 stars
+  feedback?: string;
+  submittedAt: string;
+}
+
+export interface DisputeInfo {
+  reportedAt: string;
+  reason: string;
+  supportTicketRef: string; // e.g. "TCK-88219"
+  status: 'investigating' | 'refunded' | 'resolved';
+}
+
+export interface OrderHistoryItem {
+  id: string;
+  orderNumber: string; // e.g. "ORD-2026-0826-KCO"
+  targetDeliveryDate: string; // YYYY-MM-DD
+  deliveryDateFormatted: string;
+  deliverySlot: string; // "12:00 PM Sharp"
+  deliveryFloor: string;
+  companyLocation: string;
+  items: CartItem[];
+  itemSubtotal: number;
+  deliveryFee: number;
+  vatAmount: number; // 15% VAT
+  totalPaid: number;
+  paymentMethod: 'Instant EFT' | 'Credit/Debit Card' | 'Masterpass' | 'PayFast Sandbox';
+  paymentReference: string;
+  status: OrderStatus;
+  stage: 1 | 2 | 3 | 4;
+  createdAt: string;
+  itnVerifiedAt?: string;
+  taxInvoiceNumber: string; // e.g. "INV-KC-2608-0192"
+  rating?: OrderRating;
+  dispute?: DisputeInfo;
+}
+
+// --- Screen 7 Admin & Dispatch Types ---
+export type AdminTab = 'dispatch' | 'menu' | 'cycle' | 'analytics' | 'accounts';
+
+export interface AggregatedPrepItem {
+  dishId: string;
+  dishName: string;
+  categoryName: string;
+  totalQuantity: number;
+  allergyFlagsCount: number;
+  allergyNotesSummary: string[];
+}
+
+export interface BatchSiteRecipient {
+  orderNumber: string;
+  clientName: string;
+  clientEmail: string;
+  mealsSummary: string;
+  allergyNotes?: string;
+}
+
+export interface BatchSiteGroup {
+  id: string;
+  companyName: string;
+  locationName: string;
+  deliveryFloor: string;
+  totalMeals: number;
+  status: OrderStatus;
+  recipients: BatchSiteRecipient[];
+}
+
+export interface CycleWeekConfig {
+  weekNumber: number; // 1 to 8
+  title: string;
+  description: string;
+  mealCount: number;
+  status: 'active_now' | 'scheduled_next' | 'inactive';
+}
+
+export interface CorporateAccount {
+  id: string;
+  companyName: string;
+  domains: string[];
+  activeUsersCount: number;
+  locations: string[];
+  createdAt: string;
 }

@@ -8,7 +8,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { DeliveryDateOption } from '../types';
-import { colors } from '../theme';
+import { useTheme } from '../theme/ThemeContext';
 
 interface DateSelectorProps {
   deliveryDates: DeliveryDateOption[];
@@ -21,6 +21,7 @@ export const DateSelector: React.FC<DateSelectorProps> = ({
   selectedDate,
   onSelectDate,
 }) => {
+  const { theme, isDark } = useTheme();
   const scrollViewRef = useRef<ScrollView>(null);
 
   // Auto-scroll to selected index on mount or change
@@ -28,22 +29,22 @@ export const DateSelector: React.FC<DateSelectorProps> = ({
     const selectedIndex = deliveryDates.findIndex((d) => d.dateString === selectedDate);
     if (selectedIndex > 0 && scrollViewRef.current) {
       scrollViewRef.current.scrollTo({
-        x: Math.max(0, (selectedIndex - 1) * 88),
+        x: Math.max(0, (selectedIndex - 1) * 68),
         animated: true,
       });
     }
   }, [selectedDate, deliveryDates]);
 
   return (
-    <View style={styles.container}>
-      <View style={styles.headerRow}>
-        <View style={styles.titleWrapper}>
-          <Ionicons name="calendar-outline" size={15} color={colors.primary} />
-          <Text style={styles.headerTitle}>14-Weekday Advance Schedule</Text>
-        </View>
-        <Text style={styles.headerSubtitle}>SAST (UTC+2)</Text>
-      </View>
-
+    <View
+      style={[
+        styles.container,
+        {
+          backgroundColor: theme.background,
+          borderBottomColor: theme.surfaceBorder,
+        },
+      ]}
+    >
       <ScrollView
         ref={scrollViewRef}
         horizontal
@@ -63,16 +64,28 @@ export const DateSelector: React.FC<DateSelectorProps> = ({
               onPress={() => onSelectDate(item.dateString)}
               style={[
                 styles.chip,
-                isSelected && styles.chipSelected,
-                isLocked && styles.chipDisabled,
+                {
+                  backgroundColor: theme.surface,
+                  borderColor: theme.surfaceBorder,
+                },
+                isSelected && {
+                  backgroundColor: isDark ? '#FFFFFF' : '#000000',
+                  borderColor: isDark ? '#FFFFFF' : '#000000',
+                },
+                isLocked && {
+                  backgroundColor: theme.surfaceHighlight,
+                  borderColor: theme.surfaceBorder,
+                  opacity: 0.45,
+                },
               ]}
             >
               {/* Day Name */}
               <Text
                 style={[
                   styles.dayName,
-                  isSelected && styles.textSelected,
-                  isLocked && styles.textDisabled,
+                  { color: theme.textSecondary },
+                  isSelected && { color: isDark ? '#000000' : '#FFFFFF', fontWeight: '800' },
+                  isLocked && { color: theme.textMuted },
                 ]}
               >
                 {item.dayName.toUpperCase()}
@@ -82,8 +95,9 @@ export const DateSelector: React.FC<DateSelectorProps> = ({
               <Text
                 style={[
                   styles.dayNumber,
-                  isSelected && styles.textSelected,
-                  isLocked && styles.textDisabled,
+                  { color: theme.textPrimary },
+                  isSelected && { color: isDark ? '#000000' : '#FFFFFF', fontWeight: '900' },
+                  isLocked && { color: theme.textMuted },
                 ]}
               >
                 {item.dayNumber}
@@ -93,30 +107,21 @@ export const DateSelector: React.FC<DateSelectorProps> = ({
               <Text
                 style={[
                   styles.monthName,
-                  isSelected && styles.textSelectedMuted,
-                  isLocked && styles.textDisabled,
+                  { color: theme.textMuted },
+                  isSelected && { color: isDark ? 'rgba(0,0,0,0.7)' : 'rgba(255,255,255,0.7)' },
                 ]}
               >
                 {item.monthName}
               </Text>
 
-              {/* Status Badge */}
+              {/* Minimal Status Indicator */}
               {isHoliday ? (
-                <View style={styles.holidayBadge}>
-                  <Text style={styles.holidayBadgeText}>Closed (Holiday)</Text>
-                </View>
+                <View style={[styles.statusDot, { backgroundColor: theme.error }]} />
               ) : isLocked ? (
-                <View style={styles.lockedBadge}>
-                  <Ionicons name="lock-closed" size={9} color={colors.textMuted} />
-                  <Text style={styles.lockedBadgeText}>Locked</Text>
-                </View>
+                <Ionicons name="lock-closed" size={8} color={theme.textMuted} style={styles.lockIcon} />
               ) : isSelected ? (
-                <View style={styles.activeDot} />
-              ) : (
-                <View style={styles.openBadge}>
-                  <Text style={styles.openBadgeText}>Available</Text>
-                </View>
-              )}
+                <View style={[styles.selectedIndicator, { backgroundColor: isDark ? '#000000' : '#FFFFFF' }]} />
+              ) : null}
             </TouchableOpacity>
           );
         })}
@@ -127,136 +132,51 @@ export const DateSelector: React.FC<DateSelectorProps> = ({
 
 const styles = StyleSheet.create({
   container: {
-    paddingVertical: 8,
-    backgroundColor: colors.backgroundSecondary,
+    paddingVertical: 6,
     borderBottomWidth: 1,
-    borderBottomColor: colors.surfaceBorder,
-  },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    marginBottom: 8,
-  },
-  titleWrapper: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  headerTitle: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: colors.textSecondary,
-    letterSpacing: 0.5,
-    textTransform: 'uppercase',
-  },
-  headerSubtitle: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: colors.textMuted,
   },
   scrollContent: {
     paddingHorizontal: 12,
-    gap: 8,
+    gap: 6,
   },
   chip: {
-    width: 82,
-    height: 104,
-    borderRadius: 16,
-    backgroundColor: colors.surface,
-    borderWidth: 1.5,
-    borderColor: colors.surfaceBorder,
+    width: 60,
+    height: 64,
+    borderRadius: 12,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 8,
-    paddingHorizontal: 4,
-  },
-  chipSelected: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primaryLight,
-    shadowColor: colors.primary,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.45,
-    shadowRadius: 8,
-    elevation: 6,
-  },
-  chipDisabled: {
-    backgroundColor: '#16191E',
-    borderColor: '#20242D',
-    opacity: 0.6,
+    paddingVertical: 4,
+    paddingHorizontal: 2,
   },
   dayName: {
-    fontSize: 11,
+    fontSize: 9,
     fontWeight: '700',
-    color: colors.textSecondary,
-    marginBottom: 2,
     letterSpacing: 0.5,
   },
   dayNumber: {
-    fontSize: 22,
+    fontSize: 16,
     fontWeight: '800',
-    color: colors.textPrimary,
-    marginVertical: 1,
+    marginTop: 1,
   },
   monthName: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: colors.textSecondary,
-    marginBottom: 6,
-  },
-  textSelected: {
-    color: '#FFFFFF',
-  },
-  textSelectedMuted: {
-    color: 'rgba(255, 255, 255, 0.85)',
-  },
-  textDisabled: {
-    color: colors.textMuted,
-  },
-  lockedBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    backgroundColor: '#1E232B',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
-  },
-  lockedBadgeText: {
     fontSize: 9,
     fontWeight: '600',
-    color: colors.textMuted,
+    marginTop: -1,
   },
-  holidayBadge: {
-    backgroundColor: 'rgba(239, 68, 68, 0.2)',
-    borderWidth: 0.5,
-    borderColor: colors.error,
-    paddingHorizontal: 4,
-    paddingVertical: 2,
-    borderRadius: 6,
+  statusDot: {
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    marginTop: 2,
   },
-  holidayBadgeText: {
-    fontSize: 8,
-    fontWeight: '700',
-    color: '#F87171',
+  lockIcon: {
+    marginTop: 2,
   },
-  openBadge: {
-    backgroundColor: 'rgba(16, 185, 129, 0.12)',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
-  },
-  openBadgeText: {
-    fontSize: 9,
-    fontWeight: '600',
-    color: colors.success,
-  },
-  activeDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: '#FFFFFF',
+  selectedIndicator: {
+    width: 4,
+    height: 4,
+    borderRadius: 2,
     marginTop: 2,
   },
 });

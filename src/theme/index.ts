@@ -1,69 +1,115 @@
-export const colors = {
-  // Core Backgrounds
-  background: '#121212',
-  backgroundSecondary: '#16191F',
-  surface: '#1A1D24',
-  surfaceElevated: '#232731',
-  surfaceHighlight: '#2A303C',
-  surfaceBorder: '#282D37',
-  surfaceBorderLight: '#353B47',
+import { ThemeColors } from '../types';
 
-  // Primary Brand Accent
-  primary: '#FF6B35', // Vibrant Kitchen Co. Orange
-  primaryLight: '#FF8A5C',
-  primaryDark: '#E0531E',
-  primaryMuted: 'rgba(255, 107, 53, 0.15)',
-  primaryGlow: 'rgba(255, 107, 53, 0.3)',
+export const darkColors: ThemeColors = {
+  background: '#0D0D0D',
+  backgroundSecondary: '#141414',
+  surface: '#181818',
+  surfaceElevated: '#222222',
+  surfaceHighlight: '#2A2A2A',
+  surfaceBorder: '#2C2C2E',
+  surfaceBorderLight: '#3A3A3C',
+
+  // Monochromatic Minimalist Brand Accent (Crisp White in Dark Mode)
+  primary: '#FFFFFF',
+  primaryLight: '#F4F4F5',
+  primaryDark: '#E4E4E7',
+  primaryMuted: 'rgba(255, 255, 255, 0.12)',
+  primaryGlow: 'rgba(255, 255, 255, 0.25)',
 
   // Typography
   textPrimary: '#FFFFFF',
-  textSecondary: '#9AA3B2',
-  textMuted: '#6B7688',
-  textInverse: '#121212',
+  textSecondary: '#A1A1AA',
+  textMuted: '#71717A',
+  textInverse: '#000000',
 
-  // Status & Accents
-  goldWarning: '#F59E0B',
-  goldWarningSurface: 'rgba(245, 158, 11, 0.12)',
-  goldWarningBorder: 'rgba(245, 158, 11, 0.35)',
+  // Status & Subtle Alerts (Monochrome / Muted)
+  goldWarning: '#E4E4E7',
+  goldWarningSurface: 'rgba(255, 255, 255, 0.08)',
+  goldWarningBorder: 'rgba(255, 255, 255, 0.2)',
 
-  error: '#EF4444',
-  errorSurface: 'rgba(239, 68, 68, 0.12)',
-  errorBorder: 'rgba(239, 68, 68, 0.35)',
+  error: '#F87171',
+  errorSurface: 'rgba(248, 113, 113, 0.12)',
+  errorBorder: 'rgba(248, 113, 113, 0.3)',
 
-  success: '#10B981',
-  successSurface: 'rgba(16, 185, 129, 0.12)',
-  successBorder: 'rgba(16, 185, 129, 0.35)',
+  success: '#34D399',
+  successSurface: 'rgba(52, 211, 153, 0.12)',
+  successBorder: 'rgba(52, 211, 153, 0.3)',
 
-  // Input & Button States
-  inputBackground: '#1E222B',
-  inputBorder: '#2D333F',
-  inputBorderFocus: '#FF6B35',
-  buttonDisabled: '#2C303B',
-  buttonDisabledText: '#5A6372',
+  // Inputs & Controls
+  inputBackground: '#1C1C1E',
+  inputBorder: '#2C2C2E',
+  inputBorderFocus: '#FFFFFF',
+  buttonDisabled: '#27272A',
+  buttonDisabledText: '#71717A',
 
-  // Tag Badges
-  tagBackground: '#242832',
-  tagBorder: '#323744',
-  tagText: '#CBD5E1',
+  // Badges & Tags
+  tagBackground: '#202022',
+  tagBorder: '#303034',
+  tagText: '#E4E4E7',
 
-  // Overlay
-  overlay: 'rgba(0, 0, 0, 0.75)',
+  // Liquid Glass Tokens
+  glassBackground: 'rgba(24, 24, 27, 0.82)',
+  glassBorder: 'rgba(255, 255, 255, 0.15)',
+  glassPill: 'rgba(39, 39, 42, 0.88)',
+
+  overlay: 'rgba(0, 0, 0, 0.8)',
+  isDark: true,
 };
 
-export const typography = {
-  fontFamilies: {
-    regular: 'System',
-    medium: 'System',
-    semibold: 'System',
-    bold: 'System',
-  },
-  sizes: {
-    xs: 11,
-    sm: 13,
-    md: 15,
-    lg: 17,
-    xl: 20,
-    xxl: 24,
-    display: 30,
-  },
+export const lightColors: ThemeColors = {
+  background: '#FAFAFA',
+  backgroundSecondary: '#F4F4F5',
+  surface: '#FFFFFF',
+  surfaceElevated: '#FFFFFF',
+  surfaceHighlight: '#F4F4F5',
+  surfaceBorder: '#E4E4E7',
+  surfaceBorderLight: '#D4D4D8',
+
+  // Monochromatic Minimalist Brand Accent (Deep Black in Light Mode)
+  primary: '#000000',
+  primaryLight: '#27272A',
+  primaryDark: '#000000',
+  primaryMuted: 'rgba(0, 0, 0, 0.08)',
+  primaryGlow: 'rgba(0, 0, 0, 0.15)',
+
+  // Typography
+  textPrimary: '#09090B',
+  textSecondary: '#71717A',
+  textMuted: '#A1A1AA',
+  textInverse: '#FFFFFF',
+
+  // Status & Subtle Alerts (Monochrome / Muted)
+  goldWarning: '#3F3F46',
+  goldWarningSurface: 'rgba(0, 0, 0, 0.05)',
+  goldWarningBorder: 'rgba(0, 0, 0, 0.15)',
+
+  error: '#DC2626',
+  errorSurface: 'rgba(220, 38, 38, 0.08)',
+  errorBorder: 'rgba(220, 38, 38, 0.25)',
+
+  success: '#059669',
+  successSurface: 'rgba(5, 150, 105, 0.08)',
+  successBorder: 'rgba(5, 150, 105, 0.25)',
+
+  // Inputs & Controls
+  inputBackground: '#F4F4F5',
+  inputBorder: '#E4E4E7',
+  inputBorderFocus: '#09090B',
+  buttonDisabled: '#E4E4E7',
+  buttonDisabledText: '#A1A1AA',
+
+  // Badges & Tags
+  tagBackground: '#F4F4F5',
+  tagBorder: '#E4E4E7',
+  tagText: '#27272A',
+
+  // Liquid Glass Tokens
+  glassBackground: 'rgba(255, 255, 255, 0.85)',
+  glassBorder: 'rgba(0, 0, 0, 0.09)',
+  glassPill: 'rgba(244, 244, 245, 0.9)',
+
+  overlay: 'rgba(0, 0, 0, 0.65)',
+  isDark: false,
 };
+
+export const colors = darkColors;

@@ -1,33 +1,33 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import { colors } from '../theme';
+import { View, Text, Image, StyleSheet } from 'react-native';
+import { useTheme } from '../theme/ThemeContext';
 
 interface BrandHeaderProps {
   compact?: boolean;
 }
 
 export const BrandHeader: React.FC<BrandHeaderProps> = ({ compact = false }) => {
+  const { theme, isDark } = useTheme();
+
   return (
     <View style={[styles.container, compact && styles.compactContainer]}>
-      {/* Brand Icon Mark */}
-      <View style={[styles.iconWrapper, compact && styles.compactIconWrapper]}>
-        <View style={styles.iconBackground}>
-          <Ionicons
-            name="restaurant"
-            size={compact ? 22 : 32}
-            color={colors.primary}
-          />
-        </View>
-        <View style={styles.badgePulse} />
-      </View>
+      {/* Official Kitchen Co. Logo */}
+      <Image
+        source={require('../../assets/logo.png')}
+        style={[
+          styles.logoImage,
+          compact && styles.compactLogo,
+          // If in dark mode, ensure logo displays cleanly
+          !isDark && styles.logoLightMode,
+        ]}
+        resizeMode="contain"
+      />
 
-      {/* Brand Typography */}
-      <Text style={[styles.title, compact && styles.compactTitle]}>
-        Kitchen Co<Text style={styles.titleDot}>.</Text>
+      <Text style={[styles.title, { color: theme.textPrimary }, compact && styles.compactTitle]}>
+        Kitchen Co.
       </Text>
-      <Text style={[styles.subtitle, compact && styles.compactSubtitle]}>
-        Corporate Meal Delivery
+      <Text style={[styles.subtitle, { color: theme.textSecondary }, compact && styles.compactSubtitle]}>
+        Corporate Lunch Delivery
       </Text>
     </View>
   );
@@ -37,65 +37,39 @@ const styles = StyleSheet.create({
   container: {
     alignItems: 'center',
     justifyContent: 'center',
-    marginVertical: 20,
+    marginVertical: 18,
   },
   compactContainer: {
-    marginVertical: 10,
+    marginVertical: 8,
   },
-  iconWrapper: {
-    position: 'relative',
-    marginBottom: 12,
-  },
-  compactIconWrapper: {
+  logoImage: {
+    width: 64,
+    height: 64,
     marginBottom: 8,
   },
-  iconBackground: {
-    width: 68,
-    height: 68,
-    borderRadius: 22,
-    backgroundColor: colors.surfaceElevated,
-    borderWidth: 1.5,
-    borderColor: colors.surfaceBorderLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: colors.primary,
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.25,
-    shadowRadius: 12,
-    elevation: 8,
+  compactLogo: {
+    width: 44,
+    height: 44,
+    marginBottom: 4,
   },
-  badgePulse: {
-    position: 'absolute',
-    top: -2,
-    right: -2,
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-    backgroundColor: colors.primary,
-    borderWidth: 2,
-    borderColor: colors.background,
+  logoLightMode: {
+    // Keeps logo crisp
   },
   title: {
-    fontSize: 28,
+    fontSize: 24,
     fontWeight: '800',
     letterSpacing: -0.5,
-    color: colors.textPrimary,
   },
   compactTitle: {
-    fontSize: 22,
-  },
-  titleDot: {
-    color: colors.primary,
+    fontSize: 18,
   },
   subtitle: {
-    fontSize: 14,
+    fontSize: 12,
     fontWeight: '500',
-    color: colors.textSecondary,
-    marginTop: 4,
+    marginTop: 2,
     letterSpacing: 0.2,
   },
   compactSubtitle: {
-    fontSize: 12,
-    marginTop: 2,
+    fontSize: 11,
   },
 });

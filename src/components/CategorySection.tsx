@@ -2,22 +2,34 @@ import React from 'react';
 import { View, Text, ImageBackground, StyleSheet } from 'react-native';
 import { MenuCategory, MenuItem } from '../types';
 import { DishCard } from './DishCard';
-import { colors } from '../theme';
+import { useTheme } from '../theme/ThemeContext';
 
 interface CategorySectionProps {
   category: MenuCategory;
-  items: MenuItem[];
-  onAddItem: (item: MenuItem) => void;
+  items?: MenuItem[];
+  dishes?: MenuItem[];
+  onAddItem?: (item: MenuItem) => void;
+  onAddToCart?: (item: MenuItem) => void;
   disabled?: boolean;
+  isOrderable?: boolean;
 }
 
 export const CategorySection: React.FC<CategorySectionProps> = ({
   category,
   items,
+  dishes,
   onAddItem,
+  onAddToCart,
   disabled = false,
+  isOrderable,
 }) => {
-  if (!items || items.length === 0) return null;
+  const { theme } = useTheme();
+
+  const mealList = dishes || items || [];
+  const handleAdd = onAddToCart || onAddItem || (() => {});
+  const isDisabled = isOrderable !== undefined ? !isOrderable : disabled;
+
+  if (!mealList || mealList.length === 0) return null;
 
   return (
     <View style={styles.container}>
@@ -26,27 +38,22 @@ export const CategorySection: React.FC<CategorySectionProps> = ({
         <ImageBackground
           source={{ uri: category.heroImage }}
           style={styles.bannerImage}
-          imageStyle={styles.bannerImageInner}
+          imageStyle={styles.bannerImageStyle}
         >
-          <View style={styles.gradientOverlay}>
-            <View style={styles.titleBadge}>
-              <Text style={styles.categoryTitle}>{category.name}</Text>
-              <Text style={styles.itemCountText}>
-                {items.length} {items.length === 1 ? 'Dish' : 'Dishes'} Available
-              </Text>
-            </View>
+          <View style={styles.bannerOverlay}>
+            <Text style={styles.bannerTitle}>{category.name}</Text>
           </View>
         </ImageBackground>
       </View>
 
-      {/* Dish Items */}
+      {/* Item List */}
       <View style={styles.itemsList}>
-        {items.map((item) => (
+        {mealList.map((dish) => (
           <DishCard
-            key={item.id}
-            item={item}
-            onAddPress={onAddItem}
-            disabled={disabled}
+            key={dish.id}
+            item={dish}
+            onAddPress={handleAdd}
+            disabled={isDisabled}
           />
         ))}
       </View>
@@ -56,55 +63,40 @@ export const CategorySection: React.FC<CategorySectionProps> = ({
 
 const styles = StyleSheet.create({
   container: {
-    marginVertical: 12,
+    marginBottom: 20,
   },
   bannerContainer: {
+    height: 120,
     marginHorizontal: 16,
-    marginBottom: 8,
-    borderRadius: 18,
+    marginBottom: 10,
+    borderRadius: 16,
     overflow: 'hidden',
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.25,
     shadowRadius: 6,
     elevation: 4,
   },
   bannerImage: {
     width: '100%',
-    height: 110,
+    height: '100%',
     justifyContent: 'flex-end',
   },
-  bannerImageInner: {
-    borderRadius: 18,
+  bannerImageStyle: {
+    borderRadius: 16,
   },
-  gradientOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(18, 18, 18, 0.55)',
-    justifyContent: 'flex-end',
-    padding: 16,
+  bannerOverlay: {
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
   },
-  titleBadge: {
-    backgroundColor: 'rgba(26, 29, 36, 0.88)',
-    alignSelf: 'flex-start',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.12)',
-  },
-  categoryTitle: {
-    fontSize: 17,
+  bannerTitle: {
+    fontSize: 18,
     fontWeight: '800',
     color: '#FFFFFF',
-    letterSpacing: -0.2,
-  },
-  itemCountText: {
-    fontSize: 11,
-    fontWeight: '500',
-    color: colors.textSecondary,
-    marginTop: 2,
+    letterSpacing: -0.3,
   },
   itemsList: {
-    marginTop: 4,
+    gap: 4,
   },
 });

@@ -3,165 +3,222 @@ import {
   View,
   Text,
   Modal,
-  TouchableOpacity,
   ScrollView,
+  TouchableOpacity,
   StyleSheet,
   Platform,
-  Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { CartItem, DeliveryDateOption } from '../types';
-import { colors } from '../theme';
+import { useTheme } from '../theme/ThemeContext';
 
 interface CartModalProps {
   visible: boolean;
   items: CartItem[];
   selectedDateOption?: DeliveryDateOption;
+  deliveryDateFormatted?: string;
   userLocation?: string;
-  totalZarFormatted: string;
+  totalZarFormatted?: string;
+  totals?: {
+    formattedTotalZar: string;
+    itemCount: number;
+    subtotalZar: number;
+    vatAmount: number;
+    totalZar: number;
+  };
   onClose: () => void;
   onUpdateQuantity: (itemId: string, newQty: number) => void;
   onRemoveItem: (itemId: string) => void;
-  onClearDateCart: (dateString: string) => void;
+  onClearDateCart?: (dateString: string) => void;
+  onClearCart?: () => void;
+  onProceedToCheckout?: () => void;
 }
 
 export const CartModal: React.FC<CartModalProps> = ({
   visible,
   items,
   selectedDateOption,
-  userLocation,
+  deliveryDateFormatted,
+  userLocation = 'Intellect Design Arena • Floor 3',
   totalZarFormatted,
+  totals,
   onClose,
   onUpdateQuantity,
   onRemoveItem,
   onClearDateCart,
+  onClearCart,
+  onProceedToCheckout,
 }) => {
+  const { theme, isDark } = useTheme();
+
   if (!visible) return null;
 
-  const dateLabel = selectedDateOption
+  const dateLabel = deliveryDateFormatted || (selectedDateOption
     ? `${selectedDateOption.dayName}, ${selectedDateOption.dayNumber} ${selectedDateOption.monthName} ${selectedDateOption.year}`
-    : 'Selected Delivery Date';
+    : 'Selected Delivery Date');
 
-  const handleCheckoutPress = () => {
-    Alert.alert(
-      'Order Confirmed (Batch Schedule)',
-      `Your batch meal order for ${dateLabel} at 12:00 PM delivery to ${userLocation || 'Intellect Design Sandhurst'} has been scheduled. Payment gateway (PayFast) integration is prepared.`,
-      [{ text: 'Great!', onPress: onClose }]
-    );
+  const displayTotal = totalZarFormatted || totals?.formattedTotalZar || 'R 0.00';
+  const targetDateString = items[0]?.targetDeliveryDate || '';
+
+  const handleClear = () => {
+    if (onClearCart) {
+      onClearCart();
+    } else if (onClearDateCart) {
+      onClearDateCart(targetDateString);
+    }
   };
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal
+      visible={visible}
+      transparent
+      animationType="slide"
+      onRequestClose={onClose}
+    >
       <View style={styles.overlay}>
-        <View style={styles.container}>
-          {/* Handle */}
-          <View style={styles.handleBar} />
+        <View
+          style={[
+            styles.container,
+            {
+              backgroundColor: theme.surfaceElevated,
+              borderColor: theme.surfaceBorderLight,
+            },
+          ]}
+        >
+          {/* Top Handle */}
+          <View style={[styles.handleBar, { backgroundColor: theme.surfaceBorderLight }]} />
 
           {/* Header */}
-          <View style={styles.headerRow}>
-            <View style={styles.headerTitles}>
-              <Text style={styles.title}>Review Batch Order</Text>
-              <Text style={styles.subtitle}>{dateLabel}</Text>
+          <View style={styles.header}>
+            <View>
+              <Text style={[styles.title, { color: theme.textPrimary }]}>Order Review</Text>
+              <Text style={[styles.subtitle, { color: theme.textSecondary }]}>{dateLabel}</Text>
             </View>
-            <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
-              <Ionicons name="close" size={22} color={colors.textSecondary} />
+
+            <TouchableOpacity
+              onPress={onClose}
+              style={[styles.closeBtn, { backgroundColor: theme.surface }]}
+            >
+              <Ionicons name="close" size={20} color={theme.textSecondary} />
             </TouchableOpacity>
           </View>
 
-          {/* Location & Delivery Window Pill */}
-          <View style={styles.metaCard}>
+          {/* Delivery Location Metadata */}
+          <View style={[styles.metaCard, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
             <View style={styles.metaRow}>
-              <Ionicons name="location-sharp" size={16} color={colors.primary} />
-              <Text style={styles.metaText} numberOfLines={1}>
-                {userLocation || 'Intellect Design • Sandhurst Building 1'}
-              </Text>
+              <Ionicons name="business-outline" size={16} color={theme.primary} />
+              <Text style={[styles.metaText, { color: theme.textPrimary }]}>{userLocation}</Text>
             </View>
-            <View style={styles.divider} />
             <View style={styles.metaRow}>
-              <Ionicons name="time" size={16} color={colors.goldWarning} />
-              <Text style={styles.metaText}>Corporate Delivery Slot: 12:00 PM Sharp</Text>
+              <Ionicons name="time-outline" size={16} color={theme.primary} />
+              <Text style={[styles.metaText, { color: theme.textPrimary }]}>Batch Drop: 12:00 PM Sharp</Text>
             </View>
           </View>
 
           {/* Items List */}
           {items.length === 0 ? (
-            <View style={styles.emptyContainer}>
-              <Ionicons name="basket-outline" size={48} color={colors.textMuted} />
-              <Text style={styles.emptyTitle}>Your cart for this date is empty</Text>
-              <Text style={styles.emptySubtitle}>
-                Add meals from the advance menu to schedule your delivery.
-              </Text>
+            <View style={styles.emptyState}>
+              <Ionicons name="cart-outline" size={48} color={theme.textMuted} />
+              <Text style={[styles.emptyText, { color: theme.textSecondary }]}>Your cart for this day is empty.</Text>
             </View>
           ) : (
-            <ScrollView style={styles.itemsList} showsVerticalScrollIndicator={false}>
+            <ScrollView showsVerticalScrollIndicator={false} style={styles.itemsScroll}>
+              <View style={styles.listHeaderRow}>
+                <Text style={[styles.listHeader, { color: theme.textSecondary }]}>
+                  SCHEDULED MEALS ({items.reduce((s, i) => s + i.quantity, 0)})
+                </Text>
+                <TouchableOpacity onPress={handleClear}>
+                  <Text style={[styles.clearBtnText, { color: theme.error }]}>Clear Day Cart</Text>
+                </TouchableOpacity>
+              </View>
+
               {items.map((cartItem) => (
-                <View key={cartItem.id} style={styles.itemRow}>
-                  <View style={styles.itemInfo}>
-                    <Text style={styles.itemName}>{cartItem.menuItem.name}</Text>
-                    <Text style={styles.itemPrice}>
-                      R {cartItem.unitPrice.toFixed(2)} each • Total R {cartItem.totalPrice.toFixed(2)}
+                <View
+                  key={cartItem.id}
+                  style={[styles.itemCard, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}
+                >
+                  <View style={styles.itemTopRow}>
+                    <View style={styles.itemInfo}>
+                      <Text style={[styles.itemName, { color: theme.textPrimary }]}>
+                        {cartItem.menuItem.name}
+                      </Text>
+                      <Text style={[styles.itemUnit, { color: theme.textSecondary }]}>
+                        R {cartItem.unitPrice.toFixed(2)} each
+                      </Text>
+                    </View>
+
+                    <Text style={[styles.itemTotal, { color: theme.primary }]}>
+                      R {cartItem.totalPrice.toFixed(2)}
                     </Text>
-                    {cartItem.allergyNotes ? (
-                      <View style={styles.notesBadge}>
-                        <Ionicons name="warning-outline" size={12} color={colors.goldWarning} />
-                        <Text style={styles.notesText}>{cartItem.allergyNotes}</Text>
-                      </View>
-                    ) : null}
                   </View>
 
+                  {/* Allergy Notes if any */}
+                  {cartItem.allergyNotes ? (
+                    <View style={[styles.allergyNoteBox, { backgroundColor: theme.surfaceHighlight }]}>
+                      <Ionicons name="alert-circle" size={13} color={theme.primary} />
+                      <Text style={[styles.allergyNoteText, { color: theme.textSecondary }]}>
+                        Note: {cartItem.allergyNotes}
+                      </Text>
+                    </View>
+                  ) : null}
+
                   {/* Quantity Stepper */}
-                  <View style={styles.qtyControls}>
+                  <View style={styles.itemBottomRow}>
                     <TouchableOpacity
-                      onPress={() => onUpdateQuantity(cartItem.id, cartItem.quantity - 1)}
-                      style={styles.qtyBtn}
+                      onPress={() => onRemoveItem(cartItem.id)}
+                      style={styles.removeAction}
                     >
-                      <Ionicons
-                        name={cartItem.quantity === 1 ? 'trash-outline' : 'remove'}
-                        size={16}
-                        color={cartItem.quantity === 1 ? colors.error : '#FFFFFF'}
-                      />
+                      <Ionicons name="trash-outline" size={15} color={theme.textMuted} />
+                      <Text style={[styles.removeText, { color: theme.textMuted }]}>Remove</Text>
                     </TouchableOpacity>
-                    <Text style={styles.qtyNum}>{cartItem.quantity}</Text>
-                    <TouchableOpacity
-                      onPress={() => onUpdateQuantity(cartItem.id, cartItem.quantity + 1)}
-                      style={styles.qtyBtn}
-                    >
-                      <Ionicons name="add" size={16} color="#FFFFFF" />
-                    </TouchableOpacity>
+
+                    <View style={[styles.stepper, { backgroundColor: theme.surfaceHighlight, borderColor: theme.surfaceBorder }]}>
+                      <TouchableOpacity
+                        onPress={() => onUpdateQuantity(cartItem.id, cartItem.quantity - 1)}
+                        style={styles.stepperBtn}
+                      >
+                        <Ionicons name="remove" size={16} color={theme.textPrimary} />
+                      </TouchableOpacity>
+
+                      <Text style={[styles.stepperNum, { color: theme.textPrimary }]}>
+                        {cartItem.quantity}
+                      </Text>
+
+                      <TouchableOpacity
+                        onPress={() => onUpdateQuantity(cartItem.id, cartItem.quantity + 1)}
+                        style={styles.stepperBtn}
+                      >
+                        <Ionicons name="add" size={16} color={theme.textPrimary} />
+                      </TouchableOpacity>
+                    </View>
                   </View>
                 </View>
               ))}
-
-              {/* Clear active date cart */}
-              {selectedDateOption && (
-                <TouchableOpacity
-                  onPress={() => onClearDateCart(selectedDateOption.dateString)}
-                  style={styles.clearBtn}
-                >
-                  <Ionicons name="trash-bin-outline" size={14} color={colors.textMuted} />
-                  <Text style={styles.clearBtnText}>Clear items for this date</Text>
-                </TouchableOpacity>
-              )}
             </ScrollView>
           )}
 
           {/* Footer Checkout */}
           {items.length > 0 && (
-            <View style={styles.footer}>
+            <View style={[styles.footer, { borderTopColor: theme.surfaceBorder }]}>
               <View style={styles.summaryRow}>
-                <Text style={styles.summaryLabel}>Total Due (ZAR)</Text>
-                <Text style={styles.summaryValue}>{totalZarFormatted}</Text>
+                <Text style={[styles.summaryLabel, { color: theme.textSecondary }]}>Total Due (ZAR)</Text>
+                <Text style={[styles.summaryValue, { color: theme.primary }]}>{displayTotal}</Text>
               </View>
 
               <TouchableOpacity
                 activeOpacity={0.85}
-                onPress={handleCheckoutPress}
-                style={styles.checkoutBtn}
+                onPress={() => {
+                  onClose();
+                  if (onProceedToCheckout) {
+                    onProceedToCheckout();
+                  }
+                }}
+                style={[styles.checkoutBtn, { backgroundColor: isDark ? '#FFFFFF' : '#000000' }]}
               >
-                <Text style={styles.checkoutBtnText}>
-                  Confirm & Schedule (12:00 PM Delivery)
+                <Text style={[styles.checkoutBtnText, { color: isDark ? '#000000' : '#FFFFFF' }]}>
+                  Proceed to Checkout (12:00 PM Drop)
                 </Text>
-                <Ionicons name="checkmark-circle" size={18} color="#FFFFFF" />
+                <Ionicons name="arrow-forward" size={18} color={isDark ? '#000000' : '#FFFFFF'} />
               </TouchableOpacity>
             </View>
           )}
@@ -174,11 +231,10 @@ export const CartModal: React.FC<CartModalProps> = ({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: colors.overlay,
+    backgroundColor: 'rgba(0,0,0,0.7)',
     justifyContent: 'flex-end',
   },
   container: {
-    backgroundColor: colors.surfaceElevated,
     borderTopLeftRadius: 26,
     borderTopRightRadius: 26,
     paddingHorizontal: 20,
@@ -186,50 +242,40 @@ const styles = StyleSheet.create({
     paddingBottom: Platform.OS === 'ios' ? 36 : 24,
     maxHeight: '88%',
     borderTopWidth: 1,
-    borderColor: colors.surfaceBorderLight,
   },
   handleBar: {
     width: 44,
     height: 4,
     borderRadius: 2,
-    backgroundColor: colors.surfaceBorderLight,
     alignSelf: 'center',
     marginBottom: 14,
   },
-  headerRow: {
+  header: {
     flexDirection: 'row',
-    alignItems: 'center',
     justifyContent: 'space-between',
+    alignItems: 'flex-start',
     marginBottom: 14,
-  },
-  headerTitles: {
-    flex: 1,
   },
   title: {
     fontSize: 20,
     fontWeight: '800',
-    color: colors.textPrimary,
   },
   subtitle: {
     fontSize: 13,
     fontWeight: '600',
-    color: colors.primary,
     marginTop: 2,
   },
   closeBtn: {
     width: 34,
     height: 34,
     borderRadius: 17,
-    backgroundColor: colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
   metaCard: {
-    backgroundColor: colors.surface,
     borderRadius: 14,
     padding: 12,
     borderWidth: 1,
-    borderColor: colors.surfaceBorder,
     marginBottom: 14,
     gap: 8,
   },
@@ -241,118 +287,108 @@ const styles = StyleSheet.create({
   metaText: {
     fontSize: 12,
     fontWeight: '600',
-    color: colors.textSecondary,
-    flex: 1,
   },
-  divider: {
-    height: 1,
-    backgroundColor: colors.surfaceBorder,
-  },
-  itemsList: {
-    maxHeight: 260,
-    marginVertical: 4,
-  },
-  itemRow: {
-    flexDirection: 'row',
+  emptyState: {
+    paddingVertical: 40,
     alignItems: 'center',
+    justifyContent: 'center',
+    gap: 12,
+  },
+  emptyText: {
+    fontSize: 14,
+  },
+  itemsScroll: {
+    maxHeight: 280,
+  },
+  listHeaderRow: {
+    flexDirection: 'row',
     justifyContent: 'space-between',
-    backgroundColor: colors.surface,
-    padding: 12,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: colors.surfaceBorder,
+    alignItems: 'center',
     marginBottom: 8,
   },
-  itemInfo: {
-    flex: 1,
-    paddingRight: 10,
-  },
-  itemName: {
-    fontSize: 14,
+  listHeader: {
+    fontSize: 11,
     fontWeight: '700',
-    color: colors.textPrimary,
-    marginBottom: 2,
-  },
-  itemPrice: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.textSecondary,
-  },
-  notesBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: colors.goldWarningSurface,
-    paddingHorizontal: 6,
-    paddingVertical: 3,
-    borderRadius: 6,
-    marginTop: 4,
-    alignSelf: 'flex-start',
-  },
-  notesText: {
-    fontSize: 10,
-    fontWeight: '600',
-    color: colors.goldWarning,
-  },
-  qtyControls: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  qtyBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: colors.surfaceHighlight,
-    borderWidth: 1,
-    borderColor: colors.surfaceBorderLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  qtyNum: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: colors.textPrimary,
-    minWidth: 16,
-    textAlign: 'center',
-  },
-  clearBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 10,
-    marginTop: 4,
+    letterSpacing: 0.5,
   },
   clearBtnText: {
     fontSize: 12,
     fontWeight: '600',
-    color: colors.textMuted,
   },
-  emptyContainer: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 36,
+  itemCard: {
+    borderRadius: 14,
+    padding: 12,
+    borderWidth: 1,
+    marginBottom: 8,
     gap: 8,
   },
-  emptyTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: colors.textPrimary,
-    marginTop: 8,
+  itemTopRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
   },
-  emptySubtitle: {
+  itemInfo: {
+    flex: 1,
+    paddingRight: 8,
+  },
+  itemName: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  itemUnit: {
+    fontSize: 12,
+    marginTop: 2,
+  },
+  itemTotal: {
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  allergyNoteBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    padding: 6,
+    borderRadius: 6,
+  },
+  allergyNoteText: {
+    fontSize: 11,
+    fontWeight: '500',
+  },
+  itemBottomRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 2,
+  },
+  removeAction: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  removeText: {
+    fontSize: 12,
+  },
+  stepper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  stepperBtn: {
+    width: 28,
+    height: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepperNum: {
     fontSize: 13,
-    fontWeight: '400',
-    color: colors.textSecondary,
-    textAlign: 'center',
-    paddingHorizontal: 20,
+    fontWeight: '700',
+    paddingHorizontal: 8,
   },
   footer: {
-    marginTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: colors.surfaceBorder,
     paddingTop: 12,
+    marginTop: 8,
+    borderTopWidth: 1,
   },
   summaryRow: {
     flexDirection: 'row',
@@ -363,30 +399,26 @@ const styles = StyleSheet.create({
   summaryLabel: {
     fontSize: 14,
     fontWeight: '600',
-    color: colors.textSecondary,
   },
   summaryValue: {
     fontSize: 20,
     fontWeight: '800',
-    color: colors.primary,
   },
   checkoutBtn: {
-    backgroundColor: colors.primary,
     borderRadius: 14,
     paddingVertical: 15,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    shadowColor: colors.primary,
+    shadowColor: '#000000',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.4,
+    shadowOpacity: 0.25,
     shadowRadius: 8,
     elevation: 6,
   },
   checkoutBtnText: {
     fontSize: 14,
     fontWeight: '800',
-    color: '#FFFFFF',
   },
 });

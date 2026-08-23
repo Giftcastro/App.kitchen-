@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { MenuItem } from '../types';
-import { colors } from '../theme';
+import { useTheme } from '../theme/ThemeContext';
 
 interface DishCardProps {
   item: MenuItem;
@@ -15,15 +15,26 @@ export const DishCard: React.FC<DishCardProps> = ({
   onAddPress,
   disabled = false,
 }) => {
+  const { theme } = useTheme();
+
   return (
-    <View style={[styles.card, disabled && styles.cardDisabled]}>
+    <View
+      style={[
+        styles.card,
+        {
+          backgroundColor: theme.surface,
+          borderColor: theme.surfaceBorder,
+        },
+        disabled && styles.cardDisabled,
+      ]}
+    >
       {/* Left Column: Title, Ingredients & Tags */}
       <View style={styles.leftColumn}>
-        <Text style={styles.title}>{item.name}</Text>
-        <Text style={styles.description}>{item.description}</Text>
+        <Text style={[styles.title, { color: theme.textPrimary }]}>{item.name}</Text>
+        <Text style={[styles.description, { color: theme.textSecondary }]}>{item.description}</Text>
 
-        <Text style={styles.ingredientsLabel}>
-          <Text style={styles.ingredientsPrefix}>Ingredients: </Text>
+        <Text style={[styles.ingredientsLabel, { color: theme.textMuted }]}>
+          <Text style={[styles.ingredientsPrefix, { color: theme.textSecondary }]}>Ingredients: </Text>
           {item.ingredients}
         </Text>
 
@@ -31,8 +42,17 @@ export const DishCard: React.FC<DishCardProps> = ({
         {item.dietaryTags && item.dietaryTags.length > 0 && (
           <View style={styles.tagsRow}>
             {item.dietaryTags.map((tag) => (
-              <View key={tag} style={styles.tagBadge}>
-                <Text style={styles.tagText}>{tag}</Text>
+              <View
+                key={tag}
+                style={[
+                  styles.tagBadge,
+                  {
+                    backgroundColor: theme.tagBackground,
+                    borderColor: theme.tagBorder,
+                  },
+                ]}
+              >
+                <Text style={[styles.tagText, { color: theme.tagText }]}>{tag}</Text>
               </View>
             ))}
           </View>
@@ -41,18 +61,24 @@ export const DishCard: React.FC<DishCardProps> = ({
 
       {/* Right Column: Price & Add Button */}
       <View style={styles.rightColumn}>
-        <Text style={styles.price}>R {item.price.toFixed(2)}</Text>
+        <Text style={[styles.price, { color: theme.primary }]}>
+          R {item.price.toFixed(2)}
+        </Text>
 
         <TouchableOpacity
           activeOpacity={0.7}
           disabled={disabled}
           onPress={() => onAddPress(item)}
-          style={[styles.addButton, disabled && styles.addButtonDisabled]}
+          style={[
+            styles.addButton,
+            { backgroundColor: theme.primary },
+            disabled && { backgroundColor: theme.buttonDisabled, shadowOpacity: 0 },
+          ]}
         >
           <Ionicons
             name="add"
             size={22}
-            color={disabled ? colors.buttonDisabledText : '#FFFFFF'}
+            color={disabled ? theme.buttonDisabledText : theme.textInverse}
           />
         </TouchableOpacity>
       </View>
@@ -63,13 +89,11 @@ export const DishCard: React.FC<DishCardProps> = ({
 const styles = StyleSheet.create({
   card: {
     flexDirection: 'row',
-    backgroundColor: colors.surface,
     borderRadius: 16,
     padding: 16,
     marginHorizontal: 16,
     marginVertical: 6,
     borderWidth: 1,
-    borderColor: colors.surfaceBorder,
     justifyContent: 'space-between',
     alignItems: 'center',
     shadowColor: '#000',
@@ -80,7 +104,6 @@ const styles = StyleSheet.create({
   },
   cardDisabled: {
     opacity: 0.6,
-    borderColor: '#20242D',
   },
   leftColumn: {
     flex: 1,
@@ -89,27 +112,23 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 16,
     fontWeight: '700',
-    color: colors.textPrimary,
     lineHeight: 22,
     marginBottom: 4,
   },
   description: {
     fontSize: 13,
     fontWeight: '400',
-    color: colors.textSecondary,
     lineHeight: 18,
-    marginBottom: 6,
+    marginBottom: 8,
   },
   ingredientsLabel: {
     fontSize: 12,
     fontWeight: '400',
-    color: colors.textMuted,
     lineHeight: 16,
     marginBottom: 8,
   },
   ingredientsPrefix: {
     fontWeight: '600',
-    color: colors.textSecondary,
   },
   tagsRow: {
     flexDirection: 'row',
@@ -117,17 +136,14 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   tagBadge: {
-    backgroundColor: colors.tagBackground,
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 6,
     borderWidth: 1,
-    borderColor: colors.tagBorder,
   },
   tagText: {
     fontSize: 11,
     fontWeight: '600',
-    color: colors.tagText,
   },
   rightColumn: {
     alignItems: 'flex-end',
@@ -137,7 +153,6 @@ const styles = StyleSheet.create({
   price: {
     fontSize: 16,
     fontWeight: '800',
-    color: colors.primary,
     marginBottom: 10,
     letterSpacing: -0.3,
   },
@@ -145,18 +160,12 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: colors.primary,
+    shadowColor: '#000000',
     shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.35,
+    shadowOpacity: 0.2,
     shadowRadius: 6,
     elevation: 4,
-  },
-  addButtonDisabled: {
-    backgroundColor: colors.buttonDisabled,
-    shadowOpacity: 0,
-    elevation: 0,
   },
 });

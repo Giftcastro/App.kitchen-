@@ -1,8 +1,42 @@
-import React, { createContext, useContext, useState, useMemo } from 'react';
-import { CartItem, MenuItem } from '../types';
+import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import {
+  CartItem,
+  MenuItem,
+  MenuCategory,
+  OrderHistoryItem,
+  OrderStatus,
+  CycleWeekConfig,
+  CorporateAccount,
+  AggregatedPrepItem,
+  BatchSiteGroup,
+} from '../types';
+import {
+  MOCK_ORDER_HISTORY,
+  MENU_CATEGORIES as INITIAL_CATEGORIES,
+  MENU_ITEMS as INITIAL_ITEMS,
+  INITIAL_CYCLE_WEEKS,
+  INITIAL_CORPORATE_ACCOUNTS,
+} from '../data/mockData';
+import { useAuth } from './AuthContext';
+
+const ORDER_HISTORY_STORAGE_KEY = '@kitchen_co_order_history';
+const MENU_ITEMS_STORAGE_KEY = '@kitchen_co_menu_items';
+const CATEGORIES_STORAGE_KEY = '@kitchen_co_categories';
+const CYCLE_STORAGE_KEY = '@kitchen_co_cycles';
+const CORPORATE_STORAGE_KEY = '@kitchen_co_corporate_accounts';
 
 interface CartContextType {
   cartItems: CartItem[];
+  orderHistory: OrderHistoryItem[];
+  menuItems: MenuItem[];
+  categories: MenuCategory[];
+  cycleWeeks: CycleWeekConfig[];
+  corporateAccounts: CorporateAccount[];
+  activeCycleWeekNumber: number;
+  isAdvanceCycleLocked: boolean;
+  latestPlacedOrder: OrderHistoryItem | null;
+  activeTrackerOrder: OrderHistoryItem | null;
   activeDateCartItems: (deliveryDate: string) => CartItem[];
   addItem: (menuItem: MenuItem, quantity: number, allergyNotes?: string, deliveryDate?: string) => void;
   updateQuantity: (itemId: string, newQuantity: number) => void;
@@ -14,16 +48,88 @@ interface CartContextType {
   closeCartModal: () => void;
   getActiveDateTotals: (deliveryDate: string) => {
     itemCount: number;
+    subtotalZar: number;
+    deliveryFee: number;
+    vatAmount: number;
     totalZar: number;
     formattedTotalZar: string;
+    formattedSubtotalZar: string;
+    formattedVatZar: string;
   };
+  placeOrderForDate: (
+    deliveryDate: string,
+    deliveryDateFormatted: string,
+    paymentMethod: 'Instant EFT' | 'Credit/Debit Card' | 'Masterpass' | 'PayFast Sandbox',
+    paymentRef: string
+  ) => Promise<OrderHistoryItem>;
+  submitOrderRating: (orderId: string, rating: number, feedback?: string) => Promise<void>;
+  reportOrderNonDelivery: (orderId: string, reason?: string) => Promise<void>;
+  advanceTrackerStage: (orderId: string, stage: 1 | 2 | 3 | 4) => Promise<void>;
+  clearLatestOrder: () => void;
+
+  // --- Admin Portal & Dispatch Actions ---
+  getAggregatedPrepSheet: (targetDate: string) => AggregatedPrepItem[];
+  getBatchSiteGroups: (targetDate: string) => BatchSiteGroup[];
+  updateBatchStatus: (siteLocation: string, newStatus: OrderStatus) => Promise<void>;
+  addMenuItem: (item: Omit<MenuItem, 'id'>) => Promise<MenuItem>;
+  updateMenuItem: (id: string, updates: Partial<MenuItem>) => Promise<void>;
+  archiveMenuItem: (id: string) => Promise<void>;
+  addCategory: (cat: Omit<MenuCategory, 'id'>) => Promise<MenuCategory>;
+  updateCategory: (id: string, updates: Partial<MenuCategory>) => Promise<void>;
+  setActiveCycleWeek: (weekNumber: number) => Promise<void>;
+  toggleAdvanceCycleLock: () => Promise<void>;
+  addCorporateAccount: (name: string, domain: string, locations: string[]) => Promise<CorporateAccount>;
+  addDomainToAccount: (accountId: string, domain: string) => Promise<void>;
 }
 
 const CartContext = createContext<CartContextType | undefined>(undefined);
 
 export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { currentUser } = useAuth();
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
+  const [orderHistory, setOrderHistory] = useState<OrderHistoryItem[]>(MOCK_ORDER_HISTORY);
+  const [menuItems, setMenuItems] = useState<MenuItem[]>(INITIAL_ITEMS);
+  const [categories, setCategories] = useState<MenuCategory[]>(INITIAL_CATEGORIES);
+  const [cycleWeeks, setCycleWeeks] = useState<CycleWeekConfig[]>(INITIAL_CYCLE_WEEKS);
+  const [corporateAccounts, setCorporateAccounts] = useState<CorporateAccount[]>(INITIAL_CORPORATE_ACCOUNTS);
+  const [activeCycleWeekNumber, setActiveCycleWeekNumber] = useState<number>(3);
+  const [isAdvanceCycleLocked, setIsAdvanceCycleLocked] = useState<boolean>(false);
+  const [latestPlacedOrder, setLatestPlacedOrder] = useState<OrderHistoryItem | null>(null);
   const [isCartModalOpen, setIsCartModalOpen] = useState<boolean>(false);
+
+  // Restore stored session & menu states on mount
+  useEffect(() => {
+    const loadPersistedData = async () => {
+      try {
+        const storedOrders = await AsyncStorage.getItem(ORDER_HISTORY_STORAGE_KEY);
+        if (storedOrders) {
+          const parsed = JSON.parse(storedOrders);
+          if (Array.isArray(parsed) && parsed.length > 0) setOrderHistory(parsed);
+        }
+
+        const storedMenu = await AsyncStorage.getItem(MENU_ITEMS_STORAGE_KEY);
+        if (storedMenu) {
+          const parsed = JSON.parse(storedMenu);
+          if (Array.isArray(parsed) && parsed.length > 0) setMenuItems(parsed);
+        }
+
+        const storedCats = await AsyncStorage.getItem(CATEGORIES_STORAGE_KEY);
+        if (storedCats) {
+          const parsed = JSON.parse(storedCats);
+          if (Array.isArray(parsed) && parsed.length > 0) setCategories(parsed);
+        }
+
+        const storedCorporate = await AsyncStorage.getItem(CORPORATE_STORAGE_KEY);
+        if (storedCorporate) {
+          const parsed = JSON.parse(storedCorporate);
+          if (Array.isArray(parsed) && parsed.length > 0) setCorporateAccounts(parsed);
+        }
+      } catch (e) {
+        console.warn('Error loading persisted cart/admin data:', e);
+      }
+    };
+    loadPersistedData();
+  }, []);
 
   const activeDateCartItems = (deliveryDate: string): CartItem[] => {
     return cartItems.filter((item) => item.targetDeliveryDate === deliveryDate);
@@ -38,7 +144,6 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (quantity <= 0 || !deliveryDate) return;
 
     setCartItems((prevItems) => {
-      // Find if identical item with same delivery date and same notes already exists
       const existingIndex = prevItems.findIndex(
         (item) =>
           item.menuItem.id === menuItem.id &&
@@ -108,20 +213,385 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const getActiveDateTotals = (deliveryDate: string) => {
     const items = activeDateCartItems(deliveryDate);
     const itemCount = items.reduce((sum, item) => sum + item.quantity, 0);
-    const totalZar = items.reduce((sum, item) => sum + item.totalPrice, 0);
-    const formattedTotalZar = `R ${totalZar.toFixed(2)}`;
+    const subtotalZar = items.reduce((sum, item) => sum + item.totalPrice, 0);
+    const deliveryFee = 0.0;
+    const vatAmount = subtotalZar * 0.15;
+    const totalZar = subtotalZar + deliveryFee;
 
     return {
       itemCount,
+      subtotalZar,
+      deliveryFee,
+      vatAmount,
       totalZar,
-      formattedTotalZar,
+      formattedTotalZar: `R ${totalZar.toFixed(2)}`,
+      formattedSubtotalZar: `R ${subtotalZar.toFixed(2)}`,
+      formattedVatZar: `R ${vatAmount.toFixed(2)}`,
     };
+  };
+
+  const placeOrderForDate = async (
+    deliveryDate: string,
+    deliveryDateFormatted: string,
+    paymentMethod: 'Instant EFT' | 'Credit/Debit Card' | 'Masterpass' | 'PayFast Sandbox',
+    paymentRef: string
+  ): Promise<OrderHistoryItem> => {
+    const items = activeDateCartItems(deliveryDate);
+    const totals = getActiveDateTotals(deliveryDate);
+    const randomSuffix = Math.floor(1000 + Math.random() * 9000);
+    const orderNumber = `ORD-2026-${randomSuffix}-KCO`;
+    const invoiceNumber = `INV-KC-2608-${randomSuffix}`;
+
+    const newOrder: OrderHistoryItem = {
+      id: `ord_${Date.now()}`,
+      orderNumber,
+      targetDeliveryDate: deliveryDate,
+      deliveryDateFormatted,
+      deliverySlot: '12:00 PM Sharp',
+      deliveryFloor: currentUser?.deliveryFloor || 'Floor 3 (Reception Pantry)',
+      companyLocation: currentUser?.locationName || 'Intellect Design Arena • 11 Alice Lane',
+      items: [...items],
+      itemSubtotal: totals.subtotalZar,
+      deliveryFee: totals.deliveryFee,
+      vatAmount: totals.vatAmount,
+      totalPaid: totals.totalZar,
+      paymentMethod,
+      paymentReference: paymentRef,
+      status: 'paid_scheduled',
+      stage: 1,
+      createdAt: new Date().toISOString(),
+      itnVerifiedAt: new Date().toISOString(),
+      taxInvoiceNumber: invoiceNumber,
+    };
+
+    const updatedHistory = [newOrder, ...orderHistory];
+    setOrderHistory(updatedHistory);
+    setLatestPlacedOrder(newOrder);
+    await AsyncStorage.setItem(ORDER_HISTORY_STORAGE_KEY, JSON.stringify(updatedHistory));
+
+    clearCartForDate(deliveryDate);
+    return newOrder;
+  };
+
+  const submitOrderRating = async (orderId: string, rating: number, feedback?: string) => {
+    const updated = orderHistory.map((ord) => {
+      if (ord.id === orderId) {
+        return {
+          ...ord,
+          rating: {
+            rating,
+            feedback: feedback?.trim() || undefined,
+            submittedAt: new Date().toISOString(),
+          },
+        };
+      }
+      return ord;
+    });
+
+    setOrderHistory(updated);
+    await AsyncStorage.setItem(ORDER_HISTORY_STORAGE_KEY, JSON.stringify(updated));
+  };
+
+  const reportOrderNonDelivery = async (orderId: string, reason?: string) => {
+    const ticketRef = `TCK-${Math.floor(10000 + Math.random() * 90000)}`;
+    const updated = orderHistory.map((ord) => {
+      if (ord.id === orderId) {
+        return {
+          ...ord,
+          status: 'unfulfilled' as OrderStatus,
+          dispute: {
+            reportedAt: new Date().toISOString(),
+            reason: reason || 'Meal not present in designated floor pantry cooler at 12:00 PM',
+            supportTicketRef: ticketRef,
+            status: 'investigating' as const,
+          },
+        };
+      }
+      return ord;
+    });
+
+    setOrderHistory(updated);
+    await AsyncStorage.setItem(ORDER_HISTORY_STORAGE_KEY, JSON.stringify(updated));
+  };
+
+  const advanceTrackerStage = async (orderId: string, stage: 1 | 2 | 3 | 4) => {
+    const stageStatusMap: Record<1 | 2 | 3 | 4, OrderStatus> = {
+      1: 'paid_scheduled',
+      2: 'kitchen_prepping',
+      3: 'out_for_delivery',
+      4: 'delivered',
+    };
+
+    const updated = orderHistory.map((ord) => {
+      if (ord.id === orderId) {
+        return {
+          ...ord,
+          stage,
+          status: stageStatusMap[stage],
+        };
+      }
+      return ord;
+    });
+
+    setOrderHistory(updated);
+    await AsyncStorage.setItem(ORDER_HISTORY_STORAGE_KEY, JSON.stringify(updated));
+  };
+
+  const activeTrackerOrder = useMemo(() => {
+    return (
+      orderHistory.find((ord) => ord.status === 'kitchen_prepping' || ord.status === 'out_for_delivery' || ord.status === 'paid_scheduled') ||
+      latestPlacedOrder ||
+      orderHistory[0] ||
+      null
+    );
+  }, [orderHistory, latestPlacedOrder]);
+
+  const clearLatestOrder = () => {
+    setLatestPlacedOrder(null);
+  };
+
+  // --- Screen 7 Admin Dispatch & Aggregations ---
+
+  const getAggregatedPrepSheet = (targetDate: string): AggregatedPrepItem[] => {
+    const ordersForDate = orderHistory.filter(
+      (ord) => ord.targetDeliveryDate === targetDate || ord.status === 'kitchen_prepping' || ord.status === 'out_for_delivery'
+    );
+
+    const map: Record<string, AggregatedPrepItem> = {};
+
+    ordersForDate.forEach((ord) => {
+      ord.items.forEach((item) => {
+        const dishId = item.menuItem.id;
+        const cat = categories.find((c) => c.id === item.menuItem.categoryId);
+        const catName = cat ? cat.name : 'Mains';
+
+        if (!map[dishId]) {
+          map[dishId] = {
+            dishId,
+            dishName: item.menuItem.name,
+            categoryName: catName,
+            totalQuantity: 0,
+            allergyFlagsCount: 0,
+            allergyNotesSummary: [],
+          };
+        }
+
+        map[dishId].totalQuantity += item.quantity;
+        if (item.allergyNotes) {
+          map[dishId].allergyFlagsCount += item.quantity;
+          map[dishId].allergyNotesSummary.push(item.allergyNotes);
+        }
+      });
+    });
+
+    return Object.values(map);
+  };
+
+  const getBatchSiteGroups = (targetDate: string): BatchSiteGroup[] => {
+    const ordersForDate = orderHistory.filter(
+      (ord) => ord.targetDeliveryDate === targetDate || ord.status === 'kitchen_prepping' || ord.status === 'out_for_delivery' || ord.status === 'delivered'
+    );
+
+    const groupsMap: Record<string, BatchSiteGroup> = {};
+
+    ordersForDate.forEach((ord) => {
+      const siteKey = `${ord.companyLocation}_${ord.deliveryFloor}`;
+
+      if (!groupsMap[siteKey]) {
+        groupsMap[siteKey] = {
+          id: siteKey,
+          companyName: 'Intellect Design Arena',
+          locationName: '11 Alice Lane, Sandhurst, Building 1',
+          deliveryFloor: ord.deliveryFloor || 'Floor 3 (Reception Pantry)',
+          totalMeals: 0,
+          status: ord.status,
+          recipients: [],
+        };
+      }
+
+      const mealQty = ord.items.reduce((s, i) => s + i.quantity, 0);
+      groupsMap[siteKey].totalMeals += mealQty;
+      groupsMap[siteKey].status = ord.status;
+
+      const summaryText = ord.items.map((i) => `${i.quantity}x ${i.menuItem.name}`).join(', ');
+      const allergyNote = ord.items.find((i) => i.allergyNotes)?.allergyNotes;
+
+      groupsMap[siteKey].recipients.push({
+        orderNumber: ord.orderNumber,
+        clientName: 'Alex Van Der Berg',
+        clientEmail: 'alex.vanderberg@intellectdesign.com',
+        mealsSummary: summaryText,
+        allergyNotes: allergyNote,
+      });
+    });
+
+    // If no orders match the target date, provide a realistic staged site group
+    if (Object.keys(groupsMap).length === 0) {
+      return [
+        {
+          id: 'site_intellect_fl3',
+          companyName: 'Intellect Design Arena',
+          locationName: '11 Alice Lane, Sandhurst, Building 1',
+          deliveryFloor: 'Floor 3 (Reception Pantry)',
+          totalMeals: 42,
+          status: 'kitchen_prepping',
+          recipients: [
+            {
+              orderNumber: 'ORD-2026-0826-KCO',
+              clientName: 'Alex Van Der Berg',
+              clientEmail: 'alex.vanderberg@intellectdesign.com',
+              mealsSummary: '2x Cape Malay Chicken Curry, 1x Halloumi Beetroot Salad',
+              allergyNotes: 'Nut allergy alert',
+            },
+            {
+              orderNumber: 'ORD-2026-0827-KCO',
+              clientName: 'Sarah Naidoo',
+              clientEmail: 'sarah.naidoo@intellectdesign.com',
+              mealsSummary: '1x Norwegian Salmon Fillet',
+            },
+          ],
+        },
+      ];
+    }
+
+    return Object.values(groupsMap);
+  };
+
+  const updateBatchStatus = async (siteLocation: string, newStatus: OrderStatus) => {
+    const updated = orderHistory.map((ord) => {
+      return {
+        ...ord,
+        status: newStatus,
+        stage: newStatus === 'delivered' ? (4 as const) : newStatus === 'out_for_delivery' ? (3 as const) : ord.stage,
+      };
+    });
+
+    setOrderHistory(updated);
+    await AsyncStorage.setItem(ORDER_HISTORY_STORAGE_KEY, JSON.stringify(updated));
+  };
+
+  // --- Menu CRUD Operations (Soft-Delete Architecture) ---
+
+  const addMenuItem = async (itemData: Omit<MenuItem, 'id'>): Promise<MenuItem> => {
+    const newItem: MenuItem = {
+      ...itemData,
+      id: `dish_${Date.now()}`,
+    };
+    const updated = [newItem, ...menuItems];
+    setMenuItems(updated);
+    await AsyncStorage.setItem(MENU_ITEMS_STORAGE_KEY, JSON.stringify(updated));
+    return newItem;
+  };
+
+  const updateMenuItem = async (id: string, updates: Partial<MenuItem>) => {
+    const updated = menuItems.map((dish) => {
+      if (dish.id === id) {
+        return { ...dish, ...updates };
+      }
+      return dish;
+    });
+    setMenuItems(updated);
+    await AsyncStorage.setItem(MENU_ITEMS_STORAGE_KEY, JSON.stringify(updated));
+  };
+
+  const archiveMenuItem = async (id: string) => {
+    const updated = menuItems.map((dish) => {
+      if (dish.id === id) {
+        return { ...dish, isAvailable: false };
+      }
+      return dish;
+    });
+    setMenuItems(updated);
+    await AsyncStorage.setItem(MENU_ITEMS_STORAGE_KEY, JSON.stringify(updated));
+  };
+
+  const addCategory = async (catData: Omit<MenuCategory, 'id'>): Promise<MenuCategory> => {
+    const newCat: MenuCategory = {
+      ...catData,
+      id: `cat_${Date.now()}`,
+    };
+    const updated = [...categories, newCat];
+    setCategories(updated);
+    await AsyncStorage.setItem(CATEGORIES_STORAGE_KEY, JSON.stringify(updated));
+    return newCat;
+  };
+
+  const updateCategory = async (id: string, updates: Partial<MenuCategory>) => {
+    const updated = categories.map((cat) => {
+      if (cat.id === id) {
+        return { ...cat, ...updates };
+      }
+      return cat;
+    });
+    setCategories(updated);
+    await AsyncStorage.setItem(CATEGORIES_STORAGE_KEY, JSON.stringify(updated));
+  };
+
+  const setActiveCycleWeek = async (weekNumber: number) => {
+    setActiveCycleWeekNumber(weekNumber);
+    const updated = cycleWeeks.map((w) => {
+      if (w.weekNumber === weekNumber) {
+        return { ...w, status: 'active_now' as const };
+      }
+      if (w.weekNumber === ((weekNumber % 8) + 1)) {
+        return { ...w, status: 'scheduled_next' as const };
+      }
+      return { ...w, status: 'inactive' as const };
+    });
+    setCycleWeeks(updated);
+    await AsyncStorage.setItem(CYCLE_STORAGE_KEY, JSON.stringify(updated));
+  };
+
+  const toggleAdvanceCycleLock = async () => {
+    setIsAdvanceCycleLocked((prev) => !prev);
+  };
+
+  const addCorporateAccount = async (
+    name: string,
+    domain: string,
+    locations: string[]
+  ): Promise<CorporateAccount> => {
+    const newAccount: CorporateAccount = {
+      id: `corp_${Date.now()}`,
+      companyName: name,
+      domains: [domain],
+      activeUsersCount: 1,
+      locations,
+      createdAt: new Date().toISOString(),
+    };
+    const updated = [...corporateAccounts, newAccount];
+    setCorporateAccounts(updated);
+    await AsyncStorage.setItem(CORPORATE_STORAGE_KEY, JSON.stringify(updated));
+    return newAccount;
+  };
+
+  const addDomainToAccount = async (accountId: string, domain: string) => {
+    const updated = corporateAccounts.map((acc) => {
+      if (acc.id === accountId) {
+        return {
+          ...acc,
+          domains: Array.from(new Set([...acc.domains, domain.toLowerCase().trim()])),
+        };
+      }
+      return acc;
+    });
+    setCorporateAccounts(updated);
+    await AsyncStorage.setItem(CORPORATE_STORAGE_KEY, JSON.stringify(updated));
   };
 
   return (
     <CartContext.Provider
       value={{
         cartItems,
+        orderHistory,
+        menuItems,
+        categories,
+        cycleWeeks,
+        corporateAccounts,
+        activeCycleWeekNumber,
+        isAdvanceCycleLocked,
+        latestPlacedOrder,
+        activeTrackerOrder,
         activeDateCartItems,
         addItem,
         updateQuantity,
@@ -132,6 +602,23 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         openCartModal,
         closeCartModal,
         getActiveDateTotals,
+        placeOrderForDate,
+        submitOrderRating,
+        reportOrderNonDelivery,
+        advanceTrackerStage,
+        clearLatestOrder,
+        getAggregatedPrepSheet,
+        getBatchSiteGroups,
+        updateBatchStatus,
+        addMenuItem,
+        updateMenuItem,
+        archiveMenuItem,
+        addCategory,
+        updateCategory,
+        setActiveCycleWeek,
+        toggleAdvanceCycleLock,
+        addCorporateAccount,
+        addDomainToAccount,
       }}
     >
       {children}

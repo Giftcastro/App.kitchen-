@@ -7,12 +7,15 @@ import {
   StyleSheet,
   Alert,
   StatusBar,
+  Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { useTheme } from '../theme/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { useDeliveryCalendar } from '../hooks/useDeliveryCalendar';
+import { SearchInput } from '../components/SearchInput';
 import { DateSelector } from '../components/DateSelector';
 import { CutoffBanner } from '../components/CutoffBanner';
 import { MenuSegmentToggle } from '../components/MenuSegmentToggle';
@@ -20,12 +23,17 @@ import { CategorySection } from '../components/CategorySection';
 import { AllergyModal } from '../components/AllergyModal';
 import { FloatingCartBar } from '../components/FloatingCartBar';
 import { CartModal } from '../components/CartModal';
-import { MENU_CATEGORIES, MENU_ITEMS } from '../data/mockData';
 import { MenuItem, MenuType } from '../types';
-import { colors } from '../theme';
 
-export const MenuBrowserScreen: React.FC = () => {
-  const { currentUser, signOut } = useAuth();
+interface MenuBrowserScreenProps {
+  onNavigateToCheckout?: () => void;
+  onNavigateToProfile?: () => void;
+}
+
+export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
+  onNavigateToCheckout,
+}) => {
+  const { theme, isDark } = useTheme();
   const {
     addItem,
     updateQuantity,
@@ -36,6 +44,8 @@ export const MenuBrowserScreen: React.FC = () => {
     closeCartModal,
     getActiveDateTotals,
     activeDateCartItems,
+    menuItems,
+    categories: allCategories,
   } = useCart();
 
   const {
@@ -44,10 +54,10 @@ export const MenuBrowserScreen: React.FC = () => {
     setSelectedDate,
     selectedDateOption,
     isOrderable,
-    currentTimeSAST,
   } = useDeliveryCalendar();
 
   const [activeMenuType, setActiveMenuType] = useState<MenuType>('standard');
+  const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedDishForModal, setSelectedDishForModal] = useState<MenuItem | null>(null);
   const [isAllergyModalVisible, setIsAllergyModalVisible] = useState<boolean>(false);
 
@@ -57,10 +67,45 @@ export const MenuBrowserScreen: React.FC = () => {
 
   // Filter categories matching active menu type
   const categories = useMemo(() => {
-    return MENU_CATEGORIES.filter((cat) => cat.menuType === activeMenuType).sort(
+    return allCategories.filter((cat) => cat.menuType === activeMenuType).sort(
       (a, b) => a.displayOrder - b.displayOrder
     );
-  }, [activeMenuType]);
+  }, [allCategories, activeMenuType]);
+
+  // Real-time client-side search across name, description, ingredients, and category
+  const filteredCategoriesWithDishes = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+
+    return categories
+      .map((category) => {
+        const categoryMatches = category.name.toLowerCase().includes(query);
+
+        const matchingDishes = menuItems.filter((dish) => {
+          if (dish.categoryId !== category.id || dish.menuType !== activeMenuType || !dish.isAvailable) {
+            return false;
+          }
+          if (!query) return true;
+
+          return (
+            categoryMatches ||
+            dish.name.toLowerCase().includes(query) ||
+            dish.description.toLowerCase().includes(query) ||
+            dish.ingredients.toLowerCase().includes(query) ||
+            dish.dietaryTags.some((tag) => tag.toLowerCase().includes(query))
+          );
+        });
+
+        return {
+          category,
+          dishes: matchingDishes,
+        };
+      })
+      .filter((group) => group.dishes.length > 0);
+  }, [categories, menuItems, activeMenuType, searchQuery]);
+
+  const totalMatchingDishesCount = useMemo(() => {
+    return filteredCategoriesWithDishes.reduce((acc, g) => acc + g.dishes.length, 0);
+  }, [filteredCategoriesWithDishes]);
 
   const handleOpenAddModal = (item: MenuItem) => {
     if (!isOrderable) {
@@ -78,132 +123,147 @@ export const MenuBrowserScreen: React.FC = () => {
     addItem(item, quantity, notes, selectedDate);
   };
 
-  const handleSignOutPress = () => {
-    Alert.alert('Sign Out', 'Are you sure you want to sign out of Kitchen Co.?', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Sign Out',
-        style: 'destructive',
-        onPress: () => signOut(),
-      },
-    ]);
-  };
-
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.background} />
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.background }]} edges={['top', 'left', 'right']}>
+      <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} backgroundColor={theme.background} />
 
-      {/* 1. Top Bar */}
-      <View style={styles.topBar}>
-        {/* User Corporate Location Pill */}
-        <View style={styles.locationPill}>
-          <Ionicons name="location-sharp" size={14} color={colors.primary} />
-          <Text style={styles.locationText} numberOfLines={1}>
-            {currentUser?.locationName || 'Intellect Design • Sandhurst Building 1'}
-          </Text>
+      {/* 1. Top Bar: Logo Centered + Cart Icon on Top Right */}
+      <View style={[styles.topBar, { backgroundColor: theme.background, borderBottomColor: theme.surfaceBorder }]}>
+        <View style={styles.topBarLeftSpacer} />
+
+        {/* Center: Brand Logo & Title */}
+        <View style={styles.centerBrandWrapper}>
+          <Image
+            source={require('../../assets/logo.png')}
+            style={styles.headerLogo}
+            resizeMode="contain"
+          />
+          <Text style={[styles.headerBrandText, { color: theme.textPrimary }]}>Kitchen Co.</Text>
         </View>
 
-        {/* Right Actions: Clock pill + Cart Icon with badge + Profile / Logout */}
-        <View style={styles.topBarActions}>
-          <TouchableOpacity
-            onPress={openCartModal}
-            style={styles.cartIconBtn}
-            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-          >
-            <Ionicons name="cart" size={22} color={colors.textPrimary} />
-            {dateTotals.itemCount > 0 && (
-              <View style={styles.cartBadge}>
-                <Text style={styles.cartBadgeText}>{dateTotals.itemCount}</Text>
-              </View>
-            )}
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            onPress={handleSignOutPress}
-            style={styles.profileBtn}
-            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-          >
-            <Ionicons name="log-out-outline" size={20} color={colors.textSecondary} />
-          </TouchableOpacity>
-        </View>
+        {/* Right: Cart Icon with Active Quantity Badge */}
+        <TouchableOpacity
+          onPress={onNavigateToCheckout || openCartModal}
+          style={[styles.cartIconBtn, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+        >
+          <Ionicons name="cart-outline" size={20} color={theme.textPrimary} />
+          {dateTotals.itemCount > 0 && (
+            <View style={[styles.cartBadge, { backgroundColor: isDark ? '#FFFFFF' : '#000000', borderColor: theme.background }]}>
+              <Text style={[styles.cartBadgeText, { color: isDark ? '#000000' : '#FFFFFF' }]}>
+                {dateTotals.itemCount}
+              </Text>
+            </View>
+          )}
+        </TouchableOpacity>
       </View>
+
+      {/* 2. Universal Search Input */}
+      <SearchInput
+        value={searchQuery}
+        onChangeText={setSearchQuery}
+        onClear={() => setSearchQuery('')}
+        placeholder="Search dishes, ingredients (e.g. Curry, Salmon, Vegan)..."
+      />
+
+      {/* 3. Minimal Compressed Date Selector */}
+      <DateSelector
+        deliveryDates={deliveryDates}
+        selectedDate={selectedDate}
+        onSelectDate={setSelectedDate}
+      />
+
+      {/* 4. Cutoff Notice Banner */}
+      <CutoffBanner selectedOption={selectedDateOption} />
 
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContainer}
       >
-        {/* 2. 14-Weekday Advance Date Selector (Horizontal Scroll) */}
-        <DateSelector
-          deliveryDates={deliveryDates}
-          selectedDate={selectedDate}
-          onSelectDate={setSelectedDate}
-        />
-
-        {/* 3. Cutoff Notice Banner (Sticky below calendar) */}
-        <CutoffBanner selectedOption={selectedDateOption} />
-
-        {/* 4. Menu Segment Toggle */}
+        {/* 5. Menu Segment Toggle */}
         <MenuSegmentToggle
           activeMenuType={activeMenuType}
           onMenuTypeChange={setActiveMenuType}
         />
 
-        {/* 5. Category & Dish List (Text-First Design) */}
-        {categories.map((category) => {
-          const categoryDishes = MENU_ITEMS.filter(
-            (dish) =>
-              dish.categoryId === category.id &&
-              dish.menuType === activeMenuType &&
-              dish.isAvailable
-          );
+        {/* Search Results Summary when Query is Active */}
+        {searchQuery.trim().length > 0 && (
+          <View style={styles.searchSummaryRow}>
+            <Text style={[styles.searchSummaryText, { color: theme.textSecondary }]}>
+              Found <Text style={[styles.searchSummaryBold, { color: theme.textPrimary }]}>{totalMatchingDishesCount}</Text> matching {totalMatchingDishesCount === 1 ? 'dish' : 'dishes'} for "{searchQuery}"
+            </Text>
+          </View>
+        )}
 
-          return (
+        {/* 6. Category & Dish List or Empty Search State */}
+        {filteredCategoriesWithDishes.length === 0 ? (
+          <View style={[styles.emptySearchContainer, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
+            <Ionicons name="search" size={40} color={theme.textMuted} />
+            <Text style={[styles.emptySearchTitle, { color: theme.textPrimary }]}>
+              No dishes found for '{searchQuery}'
+            </Text>
+            <Text style={[styles.emptySearchSubtitle, { color: theme.textSecondary }]}>
+              Try checking your spelling or exploring our categories above.
+            </Text>
+            <TouchableOpacity
+              onPress={() => setSearchQuery('')}
+              style={[styles.clearSearchBtn, { backgroundColor: isDark ? '#FFFFFF' : '#000000' }]}
+            >
+              <Text style={[styles.clearSearchBtnText, { color: isDark ? '#000000' : '#FFFFFF' }]}>
+                Clear Search Filter
+              </Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          filteredCategoriesWithDishes.map((group) => (
             <CategorySection
-              key={category.id}
-              category={category}
-              items={categoryDishes}
-              onAddItem={handleOpenAddModal}
-              disabled={!isOrderable}
+              key={group.category.id}
+              category={group.category}
+              dishes={group.dishes}
+              isOrderable={isOrderable}
+              onAddToCart={handleOpenAddModal}
             />
-          );
-        })}
+          ))
+        )}
 
-        {/* Footer padding for floating cart bar */}
-        <View style={styles.bottomSpacer} />
+        <View style={styles.footerSpacing} />
       </ScrollView>
 
-      {/* 6. Allergy / Notes Bottom Sheet Modal (Triggered on + Add) */}
+      {/* Floating Cart Bar */}
+      {dateTotals.itemCount > 0 && (
+        <FloatingCartBar
+          itemCount={dateTotals.itemCount}
+          formattedTotal={dateTotals.formattedTotalZar}
+          deliveryDateFormatted={selectedDateOption?.fullFormattedDate || selectedDate}
+          onPress={onNavigateToCheckout || openCartModal}
+        />
+      )}
+
+      {/* Allergy & Special Instructions Bottom Sheet Modal */}
       <AllergyModal
         visible={isAllergyModalVisible}
-        item={selectedDishForModal}
-        selectedDateOption={selectedDateOption}
+        dish={selectedDishForModal}
+        selectedDateFormatted={selectedDateOption?.fullFormattedDate || selectedDate}
         onClose={() => setIsAllergyModalVisible(false)}
         onConfirm={handleConfirmAddToCart}
       />
 
-      {/* 7. Floating Bottom Cart Bar */}
-      <FloatingCartBar
-        itemCount={dateTotals.itemCount}
-        formattedTotalZar={dateTotals.formattedTotalZar}
-        onReviewPress={openCartModal}
-        deliveryDateLabel={
-          selectedDateOption
-            ? `${selectedDateOption.dayName}, ${selectedDateOption.dayNumber} ${selectedDateOption.monthName}`
-            : undefined
-        }
-      />
-
-      {/* 8. Full Order Review & Scheduled Delivery Confirmation Modal */}
+      {/* Cart Summary Modal */}
       <CartModal
         visible={isCartModalOpen}
         items={dateItems}
-        selectedDateOption={selectedDateOption}
-        userLocation={currentUser?.locationName}
-        totalZarFormatted={dateTotals.formattedTotalZar}
+        deliveryDateFormatted={selectedDateOption?.fullFormattedDate || selectedDate}
+        totals={dateTotals}
         onClose={closeCartModal}
         onUpdateQuantity={updateQuantity}
         onRemoveItem={removeItem}
-        onClearDateCart={clearCartForDate}
+        onClearCart={() => clearCartForDate(selectedDate)}
+        onProceedToCheckout={() => {
+          closeCartModal();
+          if (onNavigateToCheckout) {
+            onNavigateToCheckout();
+          }
+        }}
       />
     </SafeAreaView>
   );
@@ -212,7 +272,6 @@ export const MenuBrowserScreen: React.FC = () => {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: colors.background,
   },
   topBar: {
     flexDirection: 'row',
@@ -220,50 +279,38 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     paddingVertical: 10,
-    backgroundColor: colors.background,
     borderBottomWidth: 1,
-    borderBottomColor: colors.surfaceBorder,
   },
-  locationPill: {
-    flex: 1,
+  topBarLeftSpacer: {
+    width: 38,
+  },
+  centerBrandWrapper: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.surface,
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: colors.surfaceBorder,
-    marginRight: 10,
-    gap: 6,
+    gap: 8,
   },
-  locationText: {
-    flex: 1,
-    fontSize: 12,
-    fontWeight: '700',
-    color: colors.textPrimary,
+  headerLogo: {
+    width: 28,
+    height: 28,
   },
-  topBarActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
+  headerBrandText: {
+    fontSize: 17,
+    fontWeight: '900',
+    letterSpacing: -0.4,
   },
   cartIconBtn: {
-    position: 'relative',
     width: 38,
     height: 38,
-    borderRadius: 19,
-    backgroundColor: colors.surface,
+    borderRadius: 12,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: colors.surfaceBorder,
+    position: 'relative',
   },
   cartBadge: {
     position: 'absolute',
     top: -4,
     right: -4,
-    backgroundColor: colors.primary,
     minWidth: 18,
     height: 18,
     borderRadius: 9,
@@ -271,27 +318,55 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 4,
     borderWidth: 1.5,
-    borderColor: colors.background,
   },
   cartBadgeText: {
     fontSize: 10,
-    fontWeight: '800',
-    color: '#FFFFFF',
-  },
-  profileBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: colors.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: colors.surfaceBorder,
+    fontWeight: '900',
   },
   scrollContainer: {
-    paddingBottom: 90,
+    paddingBottom: 110,
   },
-  bottomSpacer: {
-    height: 60,
+  searchSummaryRow: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
+  searchSummaryText: {
+    fontSize: 13,
+  },
+  searchSummaryBold: {
+    fontWeight: '800',
+  },
+  emptySearchContainer: {
+    marginHorizontal: 16,
+    marginTop: 24,
+    padding: 28,
+    borderRadius: 18,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  emptySearchTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
+  emptySearchSubtitle: {
+    fontSize: 13,
+    textAlign: 'center',
+    lineHeight: 18,
+  },
+  clearSearchBtn: {
+    marginTop: 12,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 10,
+  },
+  clearSearchBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  footerSpacing: {
+    height: 40,
   },
 });

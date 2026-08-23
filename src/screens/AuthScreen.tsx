@@ -13,13 +13,14 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { useTheme } from '../theme/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import { BrandHeader } from '../components/BrandHeader';
 import { SegmentedSwitcher, AuthMode } from '../components/SegmentedSwitcher';
 import { SetPasswordModal } from '../components/SetPasswordModal';
-import { colors } from '../theme';
 
 export const AuthScreen: React.FC = () => {
+  const { theme } = useTheme();
   const {
     isLoading,
     error,
@@ -100,7 +101,7 @@ export const AuthScreen: React.FC = () => {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.background }]}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.keyboardContainer}
@@ -117,36 +118,36 @@ export const AuthScreen: React.FC = () => {
 
           {/* Domain Error Inline Banner */}
           {domainError ? (
-            <View style={styles.domainErrorCard}>
-              <Ionicons name="warning" size={20} color={colors.error} />
+            <View style={[styles.domainErrorCard, { backgroundColor: theme.errorSurface, borderColor: theme.errorBorder }]}>
+              <Ionicons name="warning" size={20} color={theme.error} />
               <View style={styles.errorTextContainer}>
-                <Text style={styles.errorHeading}>Corporate Whitelist Gate</Text>
-                <Text style={styles.domainErrorText}>{domainError}</Text>
+                <Text style={[styles.errorHeading, { color: theme.error }]}>Corporate Whitelist Gate</Text>
+                <Text style={[styles.domainErrorText, { color: theme.textPrimary }]}>{domainError}</Text>
               </View>
             </View>
           ) : null}
 
           {/* General Error Banner */}
           {error && !domainError ? (
-            <View style={styles.generalErrorCard}>
-              <Ionicons name="alert-circle" size={18} color={colors.error} />
-              <Text style={styles.generalErrorText}>{error}</Text>
+            <View style={[styles.generalErrorCard, { backgroundColor: theme.errorSurface, borderColor: theme.errorBorder }]}>
+              <Ionicons name="alert-circle" size={18} color={theme.error} />
+              <Text style={[styles.generalErrorText, { color: theme.error }]}>{error}</Text>
             </View>
           ) : null}
 
           {/* 3. Form Views */}
           {mode === 'sign_in' ? (
             /* Mode A: Sign In Form */
-            <View style={styles.formCard}>
+            <View style={[styles.formCard, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
               {/* Corporate Email Input */}
               <View style={styles.inputContainer}>
-                <Text style={styles.inputLabel}>Corporate Email</Text>
-                <View style={styles.inputBox}>
-                  <Ionicons name="mail-outline" size={18} color={colors.textSecondary} />
+                <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Corporate Email</Text>
+                <View style={[styles.inputBox, { backgroundColor: theme.inputBackground, borderColor: theme.inputBorder }]}>
+                  <Ionicons name="mail-outline" size={18} color={theme.textSecondary} />
                   <TextInput
-                    style={styles.input}
+                    style={[styles.input, { color: theme.textPrimary }]}
                     placeholder="name@intellectdesign.com"
-                    placeholderTextColor={colors.textMuted}
+                    placeholderTextColor={theme.textMuted}
                     keyboardType="email-address"
                     autoCapitalize="none"
                     autoCorrect={false}
@@ -158,13 +159,13 @@ export const AuthScreen: React.FC = () => {
 
               {/* Password Input with Eye Toggle */}
               <View style={styles.inputContainer}>
-                <Text style={styles.inputLabel}>Password</Text>
-                <View style={styles.inputBox}>
-                  <Ionicons name="lock-closed-outline" size={18} color={colors.textSecondary} />
+                <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Password</Text>
+                <View style={[styles.inputBox, { backgroundColor: theme.inputBackground, borderColor: theme.inputBorder }]}>
+                  <Ionicons name="lock-closed-outline" size={18} color={theme.textSecondary} />
                   <TextInput
-                    style={styles.input}
+                    style={[styles.input, { color: theme.textPrimary }]}
                     placeholder="••••••••"
-                    placeholderTextColor={colors.textMuted}
+                    placeholderTextColor={theme.textMuted}
                     secureTextEntry={!showSignInPassword}
                     autoCapitalize="none"
                     autoCorrect={false}
@@ -178,7 +179,7 @@ export const AuthScreen: React.FC = () => {
                     <Ionicons
                       name={showSignInPassword ? 'eye-off-outline' : 'eye-outline'}
                       size={20}
-                      color={colors.textSecondary}
+                      color={theme.textSecondary}
                     />
                   </TouchableOpacity>
                 </View>
@@ -189,12 +190,12 @@ export const AuthScreen: React.FC = () => {
                 activeOpacity={0.85}
                 disabled={isLoading}
                 onPress={handleSignInSubmit}
-                style={[styles.primaryButton, isLoading && styles.buttonDisabled]}
+                style={[styles.primaryButton, { backgroundColor: theme.primary }, isLoading && styles.buttonDisabled]}
               >
                 {isLoading ? (
-                  <ActivityIndicator color="#FFFFFF" />
+                  <ActivityIndicator color={theme.textInverse} />
                 ) : (
-                  <Text style={styles.primaryButtonText}>Sign In</Text>
+                  <Text style={[styles.primaryButtonText, { color: theme.textInverse }]}>Sign In</Text>
                 )}
               </TouchableOpacity>
 
@@ -205,32 +206,32 @@ export const AuthScreen: React.FC = () => {
                 style={styles.forgotPasswordButton}
               >
                 {isForgotPasswordLoading ? (
-                  <ActivityIndicator size="small" color={colors.textSecondary} />
+                  <ActivityIndicator size="small" color={theme.textSecondary} />
                 ) : (
-                  <Text style={styles.forgotPasswordText}>Forgot Password?</Text>
+                  <Text style={[styles.forgotPasswordText, { color: theme.textSecondary }]}>Forgot Password?</Text>
                 )}
               </TouchableOpacity>
             </View>
           ) : (
             /* Mode B: First-Time Access (Registration) */
-            <View style={styles.formCard}>
+            <View style={[styles.formCard, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
               {/* Explanatory Banner */}
-              <View style={styles.infoBanner}>
-                <Ionicons name="shield-checkmark" size={20} color={colors.primary} />
-                <Text style={styles.infoBannerText}>
+              <View style={[styles.infoBanner, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorderLight }]}>
+                <Ionicons name="shield-checkmark" size={20} color={theme.primary} />
+                <Text style={[styles.infoBannerText, { color: theme.textSecondary }]}>
                   Kitchen Co. is strictly available to registered corporate partners. Please enter your work email to verify your company.
                 </Text>
               </View>
 
               {/* Work Email Address */}
               <View style={styles.inputContainer}>
-                <Text style={styles.inputLabel}>Work Email Address</Text>
-                <View style={styles.inputBox}>
-                  <Ionicons name="business-outline" size={18} color={colors.textSecondary} />
+                <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Work Email Address</Text>
+                <View style={[styles.inputBox, { backgroundColor: theme.inputBackground, borderColor: theme.inputBorder }]}>
+                  <Ionicons name="business-outline" size={18} color={theme.textSecondary} />
                   <TextInput
-                    style={styles.input}
+                    style={[styles.input, { color: theme.textPrimary }]}
                     placeholder="name@intellectdesign.com"
-                    placeholderTextColor={colors.textMuted}
+                    placeholderTextColor={theme.textMuted}
                     keyboardType="email-address"
                     autoCapitalize="none"
                     autoCorrect={false}
@@ -240,15 +241,15 @@ export const AuthScreen: React.FC = () => {
                 </View>
               </View>
 
-              {/* Phone Number Field (Requested by User) */}
+              {/* Phone Number Field */}
               <View style={styles.inputContainer}>
-                <Text style={styles.inputLabel}>Corporate Phone Number</Text>
-                <View style={styles.inputBox}>
-                  <Ionicons name="call-outline" size={18} color={colors.textSecondary} />
+                <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Corporate Phone Number</Text>
+                <View style={[styles.inputBox, { backgroundColor: theme.inputBackground, borderColor: theme.inputBorder }]}>
+                  <Ionicons name="call-outline" size={18} color={theme.textSecondary} />
                   <TextInput
-                    style={styles.input}
+                    style={[styles.input, { color: theme.textPrimary }]}
                     placeholder="+27 82 123 4567"
-                    placeholderTextColor={colors.textMuted}
+                    placeholderTextColor={theme.textMuted}
                     keyboardType="phone-pad"
                     value={registerPhone}
                     onChangeText={setRegisterPhone}
@@ -256,7 +257,7 @@ export const AuthScreen: React.FC = () => {
                 </View>
               </View>
 
-              {/* Action: Full-width white button */}
+              {/* Action: Full-width button */}
               <TouchableOpacity
                 activeOpacity={0.85}
                 disabled={isLoading}
@@ -272,19 +273,19 @@ export const AuthScreen: React.FC = () => {
 
               {/* Success Card when OTP is dispatched */}
               {otpSentEmail ? (
-                <View style={styles.successCard}>
-                  <Ionicons name="mail" size={24} color={colors.success} />
+                <View style={[styles.successCard, { backgroundColor: theme.successSurface, borderColor: theme.successBorder }]}>
+                  <Ionicons name="mail" size={24} color={theme.success} />
                   <View style={styles.successTextContainer}>
-                    <Text style={styles.successHeading}>Access Link Dispatched</Text>
-                    <Text style={styles.successMessage}>
-                      We sent a verification link to <Text style={styles.boldText}>{otpSentEmail}</Text>. Check your corporate inbox to continue.
+                    <Text style={[styles.successHeading, { color: theme.success }]}>Access Link Dispatched</Text>
+                    <Text style={[styles.successMessage, { color: theme.textSecondary }]}>
+                      We sent a verification link to <Text style={[styles.boldText, { color: theme.textPrimary }]}>{otpSentEmail}</Text>. Check your corporate inbox to continue.
                     </Text>
                   </View>
                   <TouchableOpacity
                     onPress={openPasswordModalForPendingUser}
-                    style={styles.completeSetupBtn}
+                    style={[styles.completeSetupBtn, { backgroundColor: theme.primary }]}
                   >
-                    <Text style={styles.completeSetupBtnText}>
+                    <Text style={[styles.completeSetupBtnText, { color: theme.textInverse }]}>
                       Set Password & Enter →
                     </Text>
                   </TouchableOpacity>
@@ -294,16 +295,16 @@ export const AuthScreen: React.FC = () => {
           )}
 
           {/* Quick Demo Helper Hint */}
-          <View style={styles.demoPill}>
-            <Ionicons name="information-circle-outline" size={14} color={colors.textMuted} />
-            <Text style={styles.demoPillText}>
-              Whitelisted Demo Domain: <Text style={styles.boldText}>@intellectdesign.com</Text>
+          <View style={[styles.demoPill, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
+            <Ionicons name="information-circle-outline" size={14} color={theme.textMuted} />
+            <Text style={[styles.demoPillText, { color: theme.textSecondary }]}>
+              Whitelisted Demo Domain: <Text style={[styles.boldText, { color: theme.textPrimary }]}>@intellectdesign.com</Text>
             </Text>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
 
-      {/* 4. Post-Link Password Creation Modal / View */}
+      {/* 4. Post-Link Password Creation Modal */}
       <SetPasswordModal
         visible={isPasswordModalVisible}
         email={pendingOtpData?.email || otpSentEmail || ''}
@@ -320,7 +321,6 @@ export const AuthScreen: React.FC = () => {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: colors.background,
   },
   keyboardContainer: {
     flex: 1,
@@ -332,8 +332,6 @@ const styles = StyleSheet.create({
   domainErrorCard: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    backgroundColor: colors.errorSurface,
-    borderColor: colors.errorBorder,
     borderWidth: 1,
     borderRadius: 14,
     padding: 14,
@@ -346,20 +344,16 @@ const styles = StyleSheet.create({
   errorHeading: {
     fontSize: 13,
     fontWeight: '700',
-    color: colors.error,
     marginBottom: 2,
   },
   domainErrorText: {
     fontSize: 13,
     fontWeight: '500',
-    color: '#FECACA',
     lineHeight: 18,
   },
   generalErrorCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.errorSurface,
-    borderColor: colors.errorBorder,
     borderWidth: 1,
     borderRadius: 12,
     padding: 12,
@@ -369,15 +363,12 @@ const styles = StyleSheet.create({
   generalErrorText: {
     fontSize: 13,
     fontWeight: '500',
-    color: colors.error,
     flex: 1,
   },
   formCard: {
-    backgroundColor: colors.surface,
     borderRadius: 20,
     padding: 20,
     borderWidth: 1,
-    borderColor: colors.surfaceBorder,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.25,
@@ -387,8 +378,6 @@ const styles = StyleSheet.create({
   infoBanner: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    backgroundColor: colors.surfaceElevated,
-    borderColor: colors.surfaceBorderLight,
     borderWidth: 1,
     borderRadius: 14,
     padding: 14,
@@ -399,7 +388,6 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 13,
     fontWeight: '500',
-    color: colors.textSecondary,
     lineHeight: 18,
   },
   inputContainer: {
@@ -408,15 +396,12 @@ const styles = StyleSheet.create({
   inputLabel: {
     fontSize: 13,
     fontWeight: '600',
-    color: colors.textSecondary,
     marginBottom: 6,
   },
   inputBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.inputBackground,
     borderWidth: 1,
-    borderColor: colors.inputBorder,
     borderRadius: 12,
     paddingHorizontal: 14,
     height: 50,
@@ -424,19 +409,17 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
-    color: colors.textPrimary,
     fontSize: 15,
   },
   primaryButton: {
-    backgroundColor: colors.primary,
     borderRadius: 14,
     paddingVertical: 16,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 8,
-    shadowColor: colors.primary,
+    shadowColor: '#000000',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.35,
+    shadowOpacity: 0.25,
     shadowRadius: 8,
     elevation: 5,
   },
@@ -477,12 +460,9 @@ const styles = StyleSheet.create({
   forgotPasswordText: {
     fontSize: 13,
     fontWeight: '600',
-    color: colors.textSecondary,
   },
   successCard: {
     marginTop: 18,
-    backgroundColor: colors.successSurface,
-    borderColor: colors.successBorder,
     borderWidth: 1,
     borderRadius: 14,
     padding: 16,
@@ -495,23 +475,19 @@ const styles = StyleSheet.create({
   successHeading: {
     fontSize: 15,
     fontWeight: '700',
-    color: colors.success,
     marginBottom: 4,
   },
   successMessage: {
     fontSize: 13,
     fontWeight: '400',
-    color: colors.textSecondary,
     textAlign: 'center',
     lineHeight: 18,
   },
   boldText: {
     fontWeight: '700',
-    color: colors.textPrimary,
   },
   completeSetupBtn: {
     marginTop: 6,
-    backgroundColor: colors.primary,
     paddingHorizontal: 16,
     paddingVertical: 10,
     borderRadius: 10,
@@ -529,14 +505,11 @@ const styles = StyleSheet.create({
     marginTop: 18,
     paddingVertical: 8,
     paddingHorizontal: 12,
-    backgroundColor: colors.surface,
     borderRadius: 20,
     alignSelf: 'center',
     borderWidth: 1,
-    borderColor: colors.surfaceBorder,
   },
   demoPillText: {
     fontSize: 12,
-    color: colors.textSecondary,
   },
 });

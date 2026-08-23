@@ -17,6 +17,9 @@ interface AuthContextType {
   verifyDomainAndSendOtp: (email: string, phoneNumber: string) => Promise<boolean>;
   signInWithPassword: (email: string, password: string) => Promise<boolean>;
   setPasswordAndCompleteProfile: (password: string, fullName?: string, phoneNumber?: string) => Promise<boolean>;
+  updateDropoffFloor: (newFloor: string) => Promise<void>;
+  updateUserProfile: (updates: Partial<UserProfile>) => Promise<void>;
+  setMockRole: (role: UserRole) => Promise<void>;
   forgotPassword: (email: string) => Promise<boolean>;
   signOut: () => Promise<void>;
   clearErrors: () => void;
@@ -58,26 +61,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setDomainError(null);
   }, []);
 
-  /**
-   * Helper: Extracts and normalizes domain from email.
-   */
   const extractDomain = (email: string): string => {
     const parts = email.trim().toLowerCase().split('@');
     return parts.length === 2 ? parts[1] : '';
   };
 
-  /**
-   * Helper: Checks domain against strictly whitelisted partner (intellectdesign.com).
-   */
   const checkDomainWhitelist = (domain: string) => {
     return WHITELISTED_COMPANY_DOMAINS.find(
       (c) => c.domain.toLowerCase() === domain.toLowerCase() && c.isActive
     );
   };
 
-  /**
-   * Mode B: First-Time Access (Registration with domain gate & phone number)
-   */
   const verifyDomainAndSendOtp = async (email: string, phoneNumber: string): Promise<boolean> => {
     clearErrors();
     setIsLoading(true);
@@ -109,7 +103,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return false;
       }
 
-      // If Supabase is connected, call OTP sign in
       if (isSupabaseConfigured()) {
         const { error: sbError } = await supabase.auth.signInWithOtp({
           email: cleanEmail,
@@ -129,7 +122,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       }
 
-      // Save pending OTP state
       setOtpSentEmail(cleanEmail);
       setPendingOtpData({ email: cleanEmail, phone: phoneNumber.trim() });
       setIsLoading(false);
@@ -141,9 +133,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  /**
-   * Mode A: Sign In Form
-   */
   const signInWithPassword = async (email: string, password: string): Promise<boolean> => {
     clearErrors();
     setIsLoading(true);
@@ -152,7 +141,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const cleanEmail = email.trim().toLowerCase();
       const domain = extractDomain(cleanEmail);
 
-      // Verify domain whitelist
       const matchedCompany = checkDomainWhitelist(domain);
       if (!matchedCompany) {
         setDomainError(
@@ -180,7 +168,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           return false;
         }
 
-        // Fetch user profile from Supabase profiles table
         const { data: profileData } = await supabase
           .from('profiles')
           .select('*')
@@ -197,6 +184,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           companyName: matchedCompany.companyName,
           locationName: matchedCompany.locationName,
           buildingName: matchedCompany.buildingName,
+          deliveryFloor: profileData?.delivery_floor || matchedCompany.deliveryFloor || 'Floor 3 (Reception Pantry)',
           createdAt: new Date().toISOString(),
         };
 
@@ -223,6 +211,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         companyName: matchedCompany.companyName,
         locationName: matchedCompany.locationName,
         buildingName: matchedCompany.buildingName,
+        deliveryFloor: matchedCompany.deliveryFloor || 'Floor 3 (Reception Pantry)',
       };
 
       setCurrentUser(profile);
@@ -236,9 +225,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  /**
-   * Post-Link Password Creation Modal (Finalizes registration & profile with phone number)
-   */
   const setPasswordAndCompleteProfile = async (
     password: string,
     fullName?: string,
@@ -290,6 +276,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         companyName: matchedCompany.companyName,
         locationName: matchedCompany.locationName,
         buildingName: matchedCompany.buildingName,
+        deliveryFloor: matchedCompany.deliveryFloor || 'Floor 3 (Reception Pantry)',
         createdAt: new Date().toISOString(),
       };
 
@@ -305,6 +292,43 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setIsLoading(false);
       return false;
     }
+  };
+
+  const updateDropoffFloor = async (newFloor: string) => {
+    if (!currentUser) return;
+    const updated: UserProfile = {
+      ...currentUser,
+      deliveryFloor: newFloor,
+    };
+    setCurrentUser(updated);
+    await AsyncStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(updated));
+
+    if (isSupabaseConfigured()) {
+      await supabase
+        .from('profiles')
+        .update({ delivery_floor: newFloor })
+        .eq('id', currentUser.id);
+    }
+  };
+
+  const updateUserProfile = async (updates: Partial<UserProfile>) => {
+    if (!currentUser) return;
+    const updated: UserProfile = {
+      ...currentUser,
+      ...updates,
+    };
+    setCurrentUser(updated);
+    await AsyncStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(updated));
+  };
+
+  const setMockRole = async (role: UserRole) => {
+    if (!currentUser) return;
+    const updated: UserProfile = {
+      ...currentUser,
+      role,
+    };
+    setCurrentUser(updated);
+    await AsyncStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(updated));
   };
 
   const forgotPassword = async (email: string): Promise<boolean> => {
@@ -365,6 +389,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         verifyDomainAndSendOtp,
         signInWithPassword,
         setPasswordAndCompleteProfile,
+        updateDropoffFloor,
+        updateUserProfile,
+        setMockRole,
         forgotPassword,
         signOut,
         clearErrors,
