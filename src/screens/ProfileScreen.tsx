@@ -119,8 +119,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateToHistor
           </View>
         </View>
 
-        {/* 2. Workplace & Delivery Preferences Section */}
-        <Text style={[styles.sectionTitle, { color: theme.textSecondary }]}>WORKPLACE LOCATION</Text>
+        {/* 2. Workplace Logistics & Designated Drop-Off Point */}
+        <Text style={[styles.sectionTitle, { color: theme.textSecondary }]}>DESIGNATED DROP-OFF POINT & WORKPLACE</Text>
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
           {/* Assigned Company */}
           <View style={styles.fieldRow}>
@@ -141,6 +141,21 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateToHistor
 
           <View style={[styles.divider, { backgroundColor: theme.surfaceBorder }]} />
 
+          {/* Building Address */}
+          <View style={styles.fieldRow}>
+            <View style={styles.fieldLeft}>
+              <Ionicons name="navigate-outline" size={18} color={theme.primary} />
+              <View>
+                <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Corporate Building Location</Text>
+                <Text style={[styles.fieldValue, { color: theme.textPrimary }]}>
+                  {currentUser?.buildingName || '11 Alice Lane, Sandhurst, Building 1'}
+                </Text>
+              </View>
+            </View>
+          </View>
+
+          <View style={[styles.divider, { backgroundColor: theme.surfaceBorder }]} />
+
           {/* Building Drop-off Floor Picker */}
           <TouchableOpacity
             activeOpacity={0.7}
@@ -150,7 +165,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateToHistor
             <View style={styles.fieldLeft}>
               <Ionicons name="location-outline" size={18} color={theme.primary} />
               <View>
-                <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Building Drop-off Floor</Text>
+                <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Drop-off Floor & Pantry</Text>
                 <Text style={[styles.fieldValue, { color: theme.textPrimary }]}>
                   {currentUser?.deliveryFloor || 'Floor 3 (Reception Pantry)'}
                 </Text>
@@ -161,6 +176,15 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateToHistor
               <Ionicons name="chevron-forward" size={16} color={theme.primary} />
             </View>
           </TouchableOpacity>
+
+          <View style={[styles.divider, { backgroundColor: theme.surfaceBorder }]} />
+
+          <View style={[styles.pantryNotice, { backgroundColor: theme.surfaceHighlight }]}>
+            <Ionicons name="information-circle-outline" size={16} color={theme.primary} />
+            <Text style={[styles.pantryNoticeText, { color: theme.textSecondary }]}>
+              All corporate lunches are delivered at 12:00 PM SAST into your selected floor pantry cooler.
+            </Text>
+          </View>
         </View>
 
         {/* 3. App Appearance & Theme Setting */}
@@ -245,56 +269,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateToHistor
               </Text>
             </TouchableOpacity>
           </View>
-        </View>
-
-        {/* 4. Order History & Invoices */}
-        <View style={styles.sectionHeaderRow}>
-          <Text style={[styles.sectionTitle, { color: theme.textSecondary }]}>PAST ORDERS & INVOICES</Text>
-          {onNavigateToHistory && (
-            <TouchableOpacity onPress={onNavigateToHistory}>
-              <Text style={[styles.viewAllLink, { color: theme.primary }]}>View All →</Text>
-            </TouchableOpacity>
-          )}
-        </View>
-        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
-          {orderHistory.length === 0 ? (
-            <Text style={[styles.emptyOrdersText, { color: theme.textSecondary }]}>No past orders recorded yet.</Text>
-          ) : (
-            orderHistory.map((order, index) => (
-              <View key={order.id}>
-                {index > 0 && <View style={[styles.divider, { backgroundColor: theme.surfaceBorder }]} />}
-                <TouchableOpacity
-                  activeOpacity={0.7}
-                  onPress={() => setSelectedInvoice(order)}
-                  style={styles.orderHistoryRow}
-                >
-                  <View style={styles.orderLeft}>
-                    <View style={styles.orderHeaderRow}>
-                      <Text style={[styles.orderNumber, { color: theme.textPrimary }]}>{order.orderNumber}</Text>
-                      <View style={[styles.statusPill, { backgroundColor: theme.successSurface }]}>
-                        <Text style={[styles.statusPillText, { color: theme.success }]}>
-                          {order.status === 'paid_scheduled' ? 'Scheduled' : 'Delivered'}
-                        </Text>
-                      </View>
-                    </View>
-                    <Text style={[styles.orderDate, { color: theme.textSecondary }]}>
-                      {order.deliveryDateFormatted} • {order.items.length} items
-                    </Text>
-                    <Text style={[styles.invoiceLink, { color: theme.primary }]}>
-                      View Tax Invoice ({order.taxInvoiceNumber})
-                    </Text>
-                  </View>
-
-                  <View style={styles.orderRight}>
-                    <Text style={[styles.orderTotal, { color: theme.textPrimary }]}>
-                      R {order.totalPaid.toFixed(2)}
-                    </Text>
-                    <Ionicons name="receipt-outline" size={18} color={theme.textSecondary} />
-                  </View>
-                </TouchableOpacity>
-              </View>
-            ))
-          )}
         </View>
 
         {/* 5. Support & Legal */}
@@ -537,6 +511,18 @@ const styles = StyleSheet.create({
   },
   themeBtnTextActive: {
     fontWeight: '800',
+  },
+  pantryNotice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    padding: 10,
+    borderRadius: 8,
+  },
+  pantryNoticeText: {
+    fontSize: 11,
+    flex: 1,
+    lineHeight: 16,
   },
   emptyOrdersText: {
     fontSize: 13,

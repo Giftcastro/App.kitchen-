@@ -143,7 +143,7 @@ export const PayFastModal: React.FC<PayFastModalProps> = ({
               SELECT PAYMENT METHOD
             </Text>
 
-            {/* 1. Instant EFT */}
+            {/* 1. Instant PayFast Gateway */}
             <TouchableOpacity
               activeOpacity={0.8}
               onPress={() => setSelectedMethod('eft')}
@@ -155,77 +155,31 @@ export const PayFastModal: React.FC<PayFastModalProps> = ({
             >
               <View style={styles.methodLeft}>
                 <View style={[styles.iconCircle, { backgroundColor: theme.surfaceHighlight }]}>
-                  <Ionicons name="flash" size={18} color={theme.textPrimary} />
+                  <Ionicons name="shield-checkmark" size={18} color={theme.textPrimary} />
                 </View>
                 <View>
-                  <Text style={[styles.methodTitle, { color: theme.textPrimary }]}>Instant EFT (Capitec Pay / Ozow)</Text>
+                  <Text style={[styles.methodTitle, { color: theme.textPrimary }]}>PayFast Secure Gateway</Text>
                   <Text style={[styles.methodDesc, { color: theme.textSecondary }]}>
-                    Capitec, FNB, Standard Bank, Nedbank, Absa, Investec
+                    Instant EFT (Capitec Pay / Ozow), Card & Masterpass
                   </Text>
                 </View>
               </View>
               <Ionicons
-                name={selectedMethod === 'eft' ? 'radio-button-on' : 'radio-button-off'}
+                name="checkmark-circle"
                 size={20}
-                color={selectedMethod === 'eft' ? theme.textPrimary : theme.textMuted}
+                color={theme.primary}
               />
             </TouchableOpacity>
 
-            {/* 2. Credit / Debit Card */}
-            <TouchableOpacity
-              activeOpacity={0.8}
-              onPress={() => setSelectedMethod('card')}
-              style={[
-                styles.methodCard,
-                { backgroundColor: theme.surface, borderColor: theme.surfaceBorder },
-                selectedMethod === 'card' && { borderColor: theme.textPrimary, backgroundColor: theme.primaryMuted },
-              ]}
-            >
-              <View style={styles.methodLeft}>
-                <View style={[styles.iconCircle, { backgroundColor: theme.surfaceHighlight }]}>
-                  <Ionicons name="card-outline" size={18} color={theme.textPrimary} />
-                </View>
-                <View>
-                  <Text style={[styles.methodTitle, { color: theme.textPrimary }]}>Debit / Credit Card</Text>
-                  <Text style={[styles.methodDesc, { color: theme.textSecondary }]}>
-                    Visa, Mastercard (3D Secure Protected)
-                  </Text>
-                </View>
-              </View>
-              <Ionicons
-                name={selectedMethod === 'card' ? 'radio-button-on' : 'radio-button-off'}
-                size={20}
-                color={selectedMethod === 'card' ? theme.textPrimary : theme.textMuted}
-              />
+            {/* Note: Debit / Credit Card and Masterpass QR options commented out for sandbox simplicity */}
+            {/*
+            <TouchableOpacity onPress={() => setSelectedMethod('card')} style={styles.methodCard}>
+              <Text>Debit / Credit Card</Text>
             </TouchableOpacity>
-
-            {/* 3. Masterpass QR */}
-            <TouchableOpacity
-              activeOpacity={0.8}
-              onPress={() => setSelectedMethod('masterpass')}
-              style={[
-                styles.methodCard,
-                { backgroundColor: theme.surface, borderColor: theme.surfaceBorder },
-                selectedMethod === 'masterpass' && { borderColor: theme.textPrimary, backgroundColor: theme.primaryMuted },
-              ]}
-            >
-              <View style={styles.methodLeft}>
-                <View style={[styles.iconCircle, { backgroundColor: theme.surfaceHighlight }]}>
-                  <Ionicons name="qr-code-outline" size={18} color={theme.textPrimary} />
-                </View>
-                <View>
-                  <Text style={[styles.methodTitle, { color: theme.textPrimary }]}>Masterpass / SnapScan QR</Text>
-                  <Text style={[styles.methodDesc, { color: theme.textSecondary }]}>
-                    Scan and pay with your banking app
-                  </Text>
-                </View>
-              </View>
-              <Ionicons
-                name={selectedMethod === 'masterpass' ? 'radio-button-on' : 'radio-button-off'}
-                size={20}
-                color={selectedMethod === 'masterpass' ? theme.textPrimary : theme.textMuted}
-              />
+            <TouchableOpacity onPress={() => setSelectedMethod('masterpass')} style={styles.methodCard}>
+              <Text>Masterpass / SnapScan QR</Text>
             </TouchableOpacity>
+            */}
 
             {/* Security Guarantee Pill */}
             <View style={[styles.securityBadge, { backgroundColor: theme.surfaceHighlight }]}>

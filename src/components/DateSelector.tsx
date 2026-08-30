@@ -14,12 +14,14 @@ interface DateSelectorProps {
   deliveryDates: DeliveryDateOption[];
   selectedDate: string;
   onSelectDate: (dateString: string) => void;
+  isCompact?: boolean;
 }
 
 export const DateSelector: React.FC<DateSelectorProps> = ({
   deliveryDates,
   selectedDate,
   onSelectDate,
+  isCompact = false,
 }) => {
   const { theme, isDark } = useTheme();
   const scrollViewRef = useRef<ScrollView>(null);
@@ -29,11 +31,11 @@ export const DateSelector: React.FC<DateSelectorProps> = ({
     const selectedIndex = deliveryDates.findIndex((d) => d.dateString === selectedDate);
     if (selectedIndex > 0 && scrollViewRef.current) {
       scrollViewRef.current.scrollTo({
-        x: Math.max(0, (selectedIndex - 1) * 68),
+        x: Math.max(0, (selectedIndex - 1) * (isCompact ? 48 : 68)),
         animated: true,
       });
     }
-  }, [selectedDate, deliveryDates]);
+  }, [selectedDate, deliveryDates, isCompact]);
 
   return (
     <View
@@ -43,18 +45,66 @@ export const DateSelector: React.FC<DateSelectorProps> = ({
           backgroundColor: theme.background,
           borderBottomColor: theme.surfaceBorder,
         },
+        isCompact && styles.containerCompact,
       ]}
     >
       <ScrollView
         ref={scrollViewRef}
         horizontal
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, isCompact && styles.scrollContentCompact]}
       >
         {deliveryDates.map((item) => {
           const isSelected = item.dateString === selectedDate;
           const isLocked = item.isLocked;
           const isHoliday = item.isHoliday;
+
+          if (isCompact) {
+            return (
+              <TouchableOpacity
+                key={item.dateString}
+                activeOpacity={isLocked ? 0.9 : 0.7}
+                disabled={isLocked}
+                onPress={() => onSelectDate(item.dateString)}
+                style={[
+                  styles.chipCompact,
+                  {
+                    backgroundColor: theme.surface,
+                    borderColor: theme.surfaceBorder,
+                  },
+                  isSelected && {
+                    backgroundColor: isDark ? '#FFFFFF' : '#000000',
+                    borderColor: isDark ? '#FFFFFF' : '#000000',
+                  },
+                  isLocked && {
+                    backgroundColor: theme.surfaceHighlight,
+                    opacity: 0.4,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.dayNumberCompact,
+                    { color: theme.textPrimary },
+                    isSelected && { color: isDark ? '#000000' : '#FFFFFF', fontWeight: '900' },
+                    isLocked && { color: theme.textMuted },
+                  ]}
+                >
+                  {item.dayNumber}
+                </Text>
+                <Text
+                  style={[
+                    styles.dayInitialCompact,
+                    { color: theme.textSecondary },
+                    isSelected && { color: isDark ? '#000000' : '#FFFFFF', fontWeight: '700' },
+                    isLocked && { color: theme.textMuted },
+                  ]}
+                >
+                  {item.dayName[0]}
+                </Text>
+              </TouchableOpacity>
+            );
+          }
 
           return (
             <TouchableOpacity
@@ -135,48 +185,93 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderBottomWidth: 1,
   },
+  containerCompact: {
+    paddingVertical: 3,
+  },
   scrollContent: {
     paddingHorizontal: 12,
     gap: 6,
+    alignItems: 'center',
+  },
+  scrollContentCompact: {
+    paddingHorizontal: 12,
+    gap: 5,
+    alignItems: 'center',
   },
   chip: {
     width: 60,
     height: 64,
-    borderRadius: 12,
+    borderRadius: 14,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 4,
-    paddingHorizontal: 2,
+    position: 'relative',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.1,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  chipCompact: {
+    width: 42,
+    height: 38,
+    borderRadius: 10,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.1,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  dayNumberCompact: {
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  dayInitialCompact: {
+    fontSize: 10,
+    fontWeight: '600',
   },
   dayName: {
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: '700',
-    letterSpacing: 0.5,
+    letterSpacing: 0.2,
+    marginBottom: 1,
   },
   dayNumber: {
-    fontSize: 16,
+    fontSize: 18,
     fontWeight: '800',
-    marginTop: 1,
+    letterSpacing: -0.5,
+    lineHeight: 22,
   },
   monthName: {
     fontSize: 9,
     fontWeight: '600',
-    marginTop: -1,
+    textTransform: 'uppercase',
+    letterSpacing: 0.2,
+    marginTop: 1,
   },
   statusDot: {
     width: 4,
     height: 4,
     borderRadius: 2,
-    marginTop: 2,
+    position: 'absolute',
+    bottom: 3,
   },
   lockIcon: {
-    marginTop: 2,
+    position: 'absolute',
+    top: 4,
+    right: 4,
   },
   selectedIndicator: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
-    marginTop: 2,
+    width: 14,
+    height: 2,
+    borderRadius: 1,
+    position: 'absolute',
+    bottom: 3,
   },
 });

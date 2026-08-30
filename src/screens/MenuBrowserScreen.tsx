@@ -25,7 +25,7 @@ import { AllergyModal } from '../components/AllergyModal';
 import { FloatingCartBar } from '../components/FloatingCartBar';
 import { CartModal } from '../components/CartModal';
 import { MenuItem, MenuType, MenuAddOn } from '../types';
-import { getChefsChoiceDishesForDate, INITIAL_CYCLE_WEEKS } from '../data/mockData';
+import { getChefsChoiceDishesForDate, getCycleWeekForDate, INITIAL_CYCLE_WEEKS } from '../data/mockData';
 
 interface MenuBrowserScreenProps {
   onNavigateToCheckout?: () => void;
@@ -64,6 +64,7 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedDishForModal, setSelectedDishForModal] = useState<MenuItem | null>(null);
   const [isAllergyModalVisible, setIsAllergyModalVisible] = useState<boolean>(false);
+  const [isHeaderCollapsed, setIsHeaderCollapsed] = useState<boolean>(false);
 
   // Cart summary for the active selected delivery date
   const dateTotals = getActiveDateTotals(selectedDate);
@@ -82,7 +83,7 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
     setSelectedCategoryTab('all');
   };
 
-  // Generate or retrieve dishes matching the active menu type & date
+  // Generate or retrieve dishes matching the active menu type & date (dynamically calculating cycle week)
   const effectiveDishes = useMemo(() => {
     if (activeMenuType === 'chefs_choice') {
       return getChefsChoiceDishesForDate(activeCycleWeekNumber || 1, selectedDate);
@@ -90,10 +91,14 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
     return menuItems.filter((dish) => dish.menuType === 'standard' && dish.isAvailable !== false);
   }, [activeMenuType, activeCycleWeekNumber, selectedDate, menuItems]);
 
-  // Active Cycle Week title info
+  // Dynamically compute the active cycle week based on the selected target date
+  const currentWeekNumber = useMemo(() => {
+    return getCycleWeekForDate(activeCycleWeekNumber || 1, selectedDate);
+  }, [activeCycleWeekNumber, selectedDate]);
+
   const activeCycleWeekInfo = useMemo(() => {
-    return INITIAL_CYCLE_WEEKS.find((w) => w.weekNumber === (activeCycleWeekNumber || 1)) || INITIAL_CYCLE_WEEKS[0];
-  }, [activeCycleWeekNumber]);
+    return INITIAL_CYCLE_WEEKS.find((w) => w.weekNumber === currentWeekNumber) || INITIAL_CYCLE_WEEKS[0];
+  }, [currentWeekNumber]);
 
   // Filtered categories with dishes, accounting for category slider selection and search query
   const filteredCategoriesWithDishes = useMemo(() => {
@@ -128,7 +133,7 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
           activeMenuType === 'chefs_choice'
             ? {
                 ...category,
-                name: `Week ${activeCycleWeekInfo.weekNumber}: ${activeCycleWeekInfo.title}`,
+                name: `Week ${currentWeekNumber}: ${activeCycleWeekInfo.title}`,
               }
             : category;
 
@@ -144,6 +149,7 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
     effectiveDishes,
     activeMenuType,
     activeCycleWeekInfo,
+    currentWeekNumber,
     searchQuery,
   ]);
 
@@ -171,6 +177,15 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
     selectedAddOns: MenuAddOn[] = []
   ) => {
     addItem(item, quantity, notes, selectedDate, size, selectedAddOns);
+  };
+
+  const handleScroll = (event: any) => {
+    const scrollY = event.nativeEvent.contentOffset.y;
+    if (scrollY > 30 && !isHeaderCollapsed) {
+      setIsHeaderCollapsed(true);
+    } else if (scrollY <= 30 && isHeaderCollapsed) {
+      setIsHeaderCollapsed(false);
+    }
   };
 
   return (
@@ -216,15 +231,19 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
         placeholder="Search dishes, ingredients (e.g. Pasta, Salmon, Wrap)..."
       />
 
-      {/* 3. Minimal Compressed Date Selector */}
+      {/* 3. Minimal Date Selector (Switches to compact numbers on scroll) */}
       <DateSelector
         deliveryDates={deliveryDates}
         selectedDate={selectedDate}
         onSelectDate={setSelectedDate}
+        isCompact={isHeaderCollapsed}
       />
 
-      {/* 4. Cutoff Notice Banner */}
-      <CutoffBanner selectedOption={selectedDateOption} />
+      {/* 4. Cutoff Notice Banner (Smoothly collapses on scroll) */}
+      <CutoffBanner
+        selectedOption={selectedDateOption}
+        isCollapsed={isHeaderCollapsed}
+      />
 
       {/* 5. Menu Segment Toggle (Standard Classics vs Chef's Choice) */}
       <MenuSegmentToggle
@@ -243,6 +262,8 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
 
       <ScrollView
         showsVerticalScrollIndicator={false}
+        onScroll={handleScroll}
+        scrollEventThrottle={16}
         contentContainerStyle={styles.scrollContainer}
       >
         {/* Search Results Summary when Query is Active */}

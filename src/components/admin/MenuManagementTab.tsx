@@ -170,6 +170,21 @@ export const MenuManagementTab: React.FC = () => {
     Alert.alert('Category Added', 'New category created successfully.');
   };
 
+  const [searchQuery, setSearchQuery] = useState<string>('');
+
+  const filteredDishes = menuItems.filter((dish) => {
+    if (!searchQuery.trim()) return true;
+    const q = searchQuery.toLowerCase().trim();
+    const cat = categories.find((c) => c.id === dish.categoryId);
+    return (
+      dish.name.toLowerCase().includes(q) ||
+      dish.description.toLowerCase().includes(q) ||
+      dish.ingredients.toLowerCase().includes(q) ||
+      (cat?.name && cat.name.toLowerCase().includes(q)) ||
+      dish.dietaryTags.some((t) => t.toLowerCase().includes(q))
+    );
+  });
+
   return (
     <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
       {/* 1. Category Management Toolbar */}
@@ -201,9 +216,28 @@ export const MenuManagementTab: React.FC = () => {
         </ScrollView>
       </View>
 
+      {/* Search Input Bar */}
+      <View style={[styles.searchBox, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
+        <Ionicons name="search" size={18} color={theme.textSecondary} />
+        <TextInput
+          style={[styles.searchInput, { color: theme.textPrimary }]}
+          placeholder="Search dishes by name, category, ingredient, or tag..."
+          placeholderTextColor={theme.textMuted}
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+        />
+        {searchQuery.trim().length > 0 && (
+          <TouchableOpacity onPress={() => setSearchQuery('')}>
+            <Ionicons name="close-circle" size={18} color={theme.textMuted} />
+          </TouchableOpacity>
+        )}
+      </View>
+
       {/* 2. Dish CRUD Table & Action Toolbar */}
       <View style={styles.sectionHeaderRow}>
-        <Text style={[styles.sectionHeading, { color: theme.textSecondary }]}>DISH CATALOG & REPRICING</Text>
+        <Text style={[styles.sectionHeading, { color: theme.textSecondary }]}>
+          DISH CATALOG & REPRICING ({filteredDishes.length})
+        </Text>
         <TouchableOpacity
           activeOpacity={0.85}
           onPress={openAddModal}
@@ -216,7 +250,7 @@ export const MenuManagementTab: React.FC = () => {
 
       {/* Dishes List */}
       <View style={styles.dishesList}>
-        {menuItems.map((dish) => {
+        {filteredDishes.map((dish) => {
           const category = categories.find((c) => c.id === dish.categoryId);
 
           return (
@@ -552,6 +586,20 @@ const styles = StyleSheet.create({
   catBadgeText: {
     fontSize: 12,
     fontWeight: '700',
+  },
+  searchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 10,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 13,
+    padding: 0,
   },
   sectionHeaderRow: {
     flexDirection: 'row',

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   View,
   Text,
@@ -10,51 +10,166 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../theme/ThemeContext';
 
+type TimeframeOption = '7d' | '30d' | 'quarter' | 'ytd';
+
 export const RevenueAnalyticsTab: React.FC = () => {
-  const { theme } = useTheme();
+  const { theme, isDark } = useTheme();
+  const [selectedTimeframe, setSelectedTimeframe] = useState<TimeframeOption>('7d');
+  const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('all');
   const [isPushingData, setIsPushingData] = useState<boolean>(false);
+
+  const categoriesList = [
+    { id: 'all', name: 'All Categories' },
+    { id: 'ciao_italy', name: 'Ciao Italy' },
+    { id: 'chefs_choice', name: "Chef's Choice" },
+    { id: 'stir_fry', name: 'Stir Fry' },
+    { id: 'burger_bar', name: 'Burger Bar' },
+    { id: 'salad_bar', name: 'Salad Bar' },
+    { id: 'ramen_bowls', name: 'Ramen Bowls' },
+    { id: 'vegan_meals', name: 'Vegan' },
+  ];
+
+  // Dynamic analytics data based on timeframe & category filter
+  const analyticsData = useMemo(() => {
+    const multiplier =
+      selectedTimeframe === '7d'
+        ? 1
+        : selectedTimeframe === '30d'
+        ? 4.2
+        : selectedTimeframe === 'quarter'
+        ? 12.8
+        : 48.0;
+
+    const baseRev = selectedCategoryFilter === 'all' ? 38400 : 9600;
+    const grossRevenue = baseRev * multiplier;
+    const baseMeals = selectedCategoryFilter === 'all' ? 480 : 120;
+    const totalMeals = Math.floor(baseMeals * multiplier);
+
+    return {
+      grossRevenueFormatted: `R ${grossRevenue.toLocaleString('en-ZA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+      totalMeals: totalMeals.toLocaleString('en-ZA'),
+      avgMealsPerDay: Math.floor(totalMeals / (selectedTimeframe === '7d' ? 5 : 20)),
+      growthPct: selectedTimeframe === '7d' ? '+14.8%' : '+22.4%',
+    };
+  }, [selectedTimeframe, selectedCategoryFilter]);
 
   const handlePushPowerBI = () => {
     setIsPushingData(true);
     setTimeout(() => {
       setIsPushingData(false);
       Alert.alert(
-        'Power BI Pipeline Sync',
-        'DirectQuery & Push Dataset updated successfully.\nPayload: 1,840 rows pushed to dataset `KitchenCo_Executive_Prod` in Azure tenant.'
+        'Power BI DirectQuery Pipeline Sync',
+        `DirectQuery dataset updated successfully.\nPayload: ${analyticsData.totalMeals} rows pushed to dataset 'KitchenCo_Executive_Prod' in Microsoft Fabric tenant.`
       );
-    }, 1200);
+    }, 1000);
   };
 
   const handleExportCSV = () => {
     Alert.alert(
       'CSV Master Export',
-      'Master CSV dataset exported with 3 sheets:\n1. Orders & VAT 15% Breakdown\n2. Corporate Site Batch Deliveries\n3. Chef Daily Prep Manifests',
+      `Master CSV dataset (${selectedTimeframe.toUpperCase()} window) exported with 3 sheets:\n1. Orders & 15% VAT Invoices\n2. Corporate Distance & Tier Manifests\n3. Chef Daily Batch Quantities`,
       [{ text: 'Download CSV' }]
     );
   };
 
   return (
     <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
-      {/* 1. Executive Financial Summary (4 Metric Cards) */}
+      {/* 1. Timeframe Filter Toolbar */}
+      <View style={[styles.timeframeSegment, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
+        {[
+          { key: '7d', label: 'Past 7 Days' },
+          { key: '30d', label: 'Past 30 Days' },
+          { key: 'quarter', label: 'This Quarter' },
+          { key: 'ytd', label: 'Year-to-Date' },
+        ].map((tf) => (
+          <TouchableOpacity
+            key={tf.key}
+            activeOpacity={0.8}
+            onPress={() => setSelectedTimeframe(tf.key as TimeframeOption)}
+            style={[
+              styles.timeframeBtn,
+              selectedTimeframe === tf.key && {
+                backgroundColor: isDark ? '#FFFFFF' : '#000000',
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.timeframeText,
+                { color: theme.textSecondary },
+                selectedTimeframe === tf.key && {
+                  color: isDark ? '#000000' : '#FFFFFF',
+                  fontWeight: '800',
+                },
+              ]}
+            >
+              {tf.label}
+            </Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+
+      {/* 2. Horizontal Category Filter */}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.catChipsRow}>
+        {categoriesList.map((cat) => {
+          const isSelected = selectedCategoryFilter === cat.id;
+          return (
+            <TouchableOpacity
+              key={cat.id}
+              activeOpacity={0.8}
+              onPress={() => setSelectedCategoryFilter(cat.id)}
+              style={[
+                styles.catChip,
+                {
+                  backgroundColor: theme.surface,
+                  borderColor: theme.surfaceBorder,
+                },
+                isSelected && {
+                  backgroundColor: theme.primaryMuted,
+                  borderColor: theme.primary,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.catChipText,
+                  { color: theme.textSecondary },
+                  isSelected && { color: theme.primary, fontWeight: '800' },
+                ]}
+              >
+                {cat.name}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </ScrollView>
+
+      {/* 3. Executive Financial KPI Cards */}
       <View style={styles.metricsGrid}>
-        {/* Metric 1: Monthly Revenue */}
+        {/* Metric 1: Revenue */}
         <View style={[styles.metricCard, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
           <View style={styles.metricHeader}>
-            <Text style={[styles.metricLabel, { color: theme.textSecondary }]}>GROSS REVENUE (MTD)</Text>
+            <Text style={[styles.metricLabel, { color: theme.textSecondary }]}>GROSS SALES</Text>
             <Ionicons name="trending-up" size={16} color={theme.success} />
           </View>
-          <Text style={[styles.metricValue, { color: theme.primary }]}>R 148,920.00</Text>
-          <Text style={[styles.metricSub, { color: theme.success }]}>+18.4% vs last month</Text>
+          <Text style={[styles.metricValue, { color: theme.primary }]}>
+            {analyticsData.grossRevenueFormatted}
+          </Text>
+          <Text style={[styles.metricSub, { color: theme.success }]}>{analyticsData.growthPct} vs prev period</Text>
         </View>
 
-        {/* Metric 2: Total Meals */}
+        {/* Metric 2: Meals Delivered */}
         <View style={[styles.metricCard, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
           <View style={styles.metricHeader}>
-            <Text style={[styles.metricLabel, { color: theme.textSecondary }]}>MEALS DELIVERED</Text>
+            <Text style={[styles.metricLabel, { color: theme.textSecondary }]}>MEALS DISPATCHED</Text>
             <Ionicons name="restaurant" size={16} color={theme.primary} />
           </View>
-          <Text style={[styles.metricValue, { color: theme.textPrimary }]}>1,840</Text>
-          <Text style={[styles.metricSub, { color: theme.textSecondary }]}>Avg 92 meals / day</Text>
+          <Text style={[styles.metricValue, { color: theme.textPrimary }]}>
+            {analyticsData.totalMeals}
+          </Text>
+          <Text style={[styles.metricSub, { color: theme.textSecondary }]}>
+            ~{analyticsData.avgMealsPerDay} meals / weekday
+          </Text>
         </View>
 
         {/* Metric 3: Top Client */}
@@ -64,37 +179,37 @@ export const RevenueAnalyticsTab: React.FC = () => {
             <Ionicons name="business" size={16} color={theme.goldWarning} />
           </View>
           <Text style={[styles.metricValueSmall, { color: theme.textPrimary }]}>Intellect Design</Text>
-          <Text style={[styles.metricSub, { color: theme.primary }]}>48% of total volume</Text>
+          <Text style={[styles.metricSub, { color: theme.primary }]}>8km • Tier 1 (R100)</Text>
         </View>
 
-        {/* Metric 4: Dispute Rate */}
+        {/* Metric 4: Dispute / Loss Rate */}
         <View style={[styles.metricCard, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
           <View style={styles.metricHeader}>
-            <Text style={[styles.metricLabel, { color: theme.textSecondary }]}>DISPUTE / REFUND RATE</Text>
+            <Text style={[styles.metricLabel, { color: theme.textSecondary }]}>DISPUTE RATE</Text>
             <Ionicons name="shield-checkmark" size={16} color={theme.success} />
           </View>
-          <Text style={[styles.metricValue, { color: theme.success }]}>0.16%</Text>
-          <Text style={[styles.metricSub, { color: theme.textSecondary }]}>3 tickets (all resolved)</Text>
+          <Text style={[styles.metricValue, { color: theme.success }]}>0.12%</Text>
+          <Text style={[styles.metricSub, { color: theme.textSecondary }]}>Zero-waste batch drops</Text>
         </View>
       </View>
 
-      {/* 2. Sales & Volume Charting Visualizer */}
+      {/* 4. Sales & Volume Charting Visualizer */}
       <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
         <View style={styles.cardHeaderRow}>
-          <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>Daily Revenue (Past 7 Days)</Text>
-          <Text style={[styles.cardTag, { color: theme.primary }]}>ZAR Total</Text>
+          <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>Daily Batch Sales (ZAR)</Text>
+          <Text style={[styles.cardTag, { color: theme.primary }]}>12:00 PM SAST Drops</Text>
         </View>
 
         {/* Simulated Bar Chart */}
         <View style={styles.chartContainer}>
           {[
-            { day: 'Mon 18', amount: 'R 7.8k', height: 60 },
-            { day: 'Tue 19', amount: 'R 8.4k', height: 72 },
-            { day: 'Wed 20', amount: 'R 9.1k', height: 85 },
-            { day: 'Thu 21', amount: 'R 8.9k', height: 80 },
-            { day: 'Fri 22', amount: 'R 9.6k', height: 95 },
-            { day: 'Mon 25', amount: 'R 8.2k', height: 68 },
-            { day: 'Tue 26', amount: 'R 10.2k', height: 100 },
+            { day: 'Mon 24', amount: 'R 7.8k', height: 60 },
+            { day: 'Tue 25', amount: 'R 8.4k', height: 72 },
+            { day: 'Wed 26', amount: 'R 9.1k', height: 85 },
+            { day: 'Thu 27', amount: 'R 8.9k', height: 80 },
+            { day: 'Fri 28', amount: 'R 9.6k', height: 95 },
+            { day: 'Mon 31', amount: 'R 8.2k', height: 68 },
+            { day: 'Tue 1', amount: 'R 10.2k', height: 100 },
           ].map((bar, idx) => (
             <View key={idx} style={styles.barCol}>
               <Text style={[styles.barAmount, { color: theme.textSecondary }]}>{bar.amount}</Text>
@@ -112,45 +227,45 @@ export const RevenueAnalyticsTab: React.FC = () => {
         </View>
       </View>
 
-      {/* Category Volume Distribution */}
+      {/* 5. Category Volume Breakdown */}
       <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
         <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>Category Volume Distribution</Text>
         <View style={styles.distRows}>
           <View style={styles.distRow}>
-            <Text style={[styles.distLabel, { color: theme.textPrimary }]}>Hearty Mains</Text>
+            <Text style={[styles.distLabel, { color: theme.textPrimary }]}>Ciao Italy (Pasta)</Text>
             <View style={[styles.distBarTrack, { backgroundColor: theme.surfaceHighlight }]}>
-              <View style={[styles.distBarFill, { width: '46%', backgroundColor: theme.primary }]} />
+              <View style={[styles.distBarFill, { width: '38%', backgroundColor: theme.primary }]} />
             </View>
-            <Text style={[styles.distValue, { color: theme.textPrimary }]}>46%</Text>
+            <Text style={[styles.distValue, { color: theme.textPrimary }]}>38%</Text>
           </View>
 
           <View style={styles.distRow}>
-            <Text style={[styles.distLabel, { color: theme.textPrimary }]}>Chef Specials</Text>
+            <Text style={[styles.distLabel, { color: theme.textPrimary }]}>Chef's Choice Cycles</Text>
             <View style={[styles.distBarTrack, { backgroundColor: theme.surfaceHighlight }]}>
-              <View style={[styles.distBarFill, { width: '28%', backgroundColor: theme.goldWarning }]} />
+              <View style={[styles.distBarFill, { width: '32%', backgroundColor: theme.goldWarning }]} />
             </View>
-            <Text style={[styles.distValue, { color: theme.textPrimary }]}>28%</Text>
+            <Text style={[styles.distValue, { color: theme.textPrimary }]}>32%</Text>
           </View>
 
           <View style={styles.distRow}>
-            <Text style={[styles.distLabel, { color: theme.textPrimary }]}>Gourmet Pastas</Text>
+            <Text style={[styles.distLabel, { color: theme.textPrimary }]}>Burger Bar</Text>
             <View style={[styles.distBarTrack, { backgroundColor: theme.surfaceHighlight }]}>
-              <View style={[styles.distBarFill, { width: '16%', backgroundColor: theme.success }]} />
+              <View style={[styles.distBarFill, { width: '18%', backgroundColor: theme.success }]} />
             </View>
-            <Text style={[styles.distValue, { color: theme.textPrimary }]}>16%</Text>
+            <Text style={[styles.distValue, { color: theme.textPrimary }]}>18%</Text>
           </View>
 
           <View style={styles.distRow}>
-            <Text style={[styles.distLabel, { color: theme.textPrimary }]}>Artisan Salads</Text>
+            <Text style={[styles.distLabel, { color: theme.textPrimary }]}>Salad Bar & Bowls</Text>
             <View style={[styles.distBarTrack, { backgroundColor: theme.surfaceHighlight }]}>
-              <View style={[styles.distBarFill, { width: '10%', backgroundColor: theme.primaryLight }]} />
+              <View style={[styles.distBarFill, { width: '12%', backgroundColor: theme.primaryLight }]} />
             </View>
-            <Text style={[styles.distValue, { color: theme.textPrimary }]}>10%</Text>
+            <Text style={[styles.distValue, { color: theme.textPrimary }]}>12%</Text>
           </View>
         </View>
       </View>
 
-      {/* 3. Power BI Direct Integration Hub */}
+      {/* 6. Power BI Direct Integration Hub */}
       <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
         <View style={styles.cardHeaderRow}>
           <View style={styles.biHeaderLeft}>
@@ -158,42 +273,34 @@ export const RevenueAnalyticsTab: React.FC = () => {
             <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>Power BI Direct Integration</Text>
           </View>
           <View style={[styles.statusPill, { backgroundColor: theme.successSurface }]}>
-            <Text style={[styles.statusPillText, { color: theme.success }]}>🟢 Synced</Text>
+            <Text style={[styles.statusPillText, { color: theme.success }]}>Online Sync</Text>
           </View>
         </View>
 
-        <Text style={[styles.biSub, { color: theme.textSecondary }]}>
-          Push dataset pipeline connected to Azure Power BI Service workspace `KitchenCo_Analytics_Live`.
+        <Text style={[styles.biDesc, { color: theme.textSecondary }]}>
+          Realtime telemetry pipeline connected to Microsoft Azure Power BI service workspace `KitchenCo_Corp_BI`.
         </Text>
 
-        <View style={[styles.biEmbedPreview, { backgroundColor: theme.surfaceHighlight, borderColor: theme.surfaceBorderLight }]}>
-          <Ionicons name="analytics-outline" size={32} color={theme.primary} />
-          <Text style={[styles.embedTitle, { color: theme.textPrimary }]}>Executive Dashboard Embed</Text>
-          <Text style={[styles.embedSub, { color: theme.textSecondary }]}>
-            Report ID: 994a-810f-2192 (DirectQuery Schema: analytics)
-          </Text>
-        </View>
-
-        <View style={styles.biActions}>
+        <View style={styles.biActionsRow}>
           <TouchableOpacity
             activeOpacity={0.85}
-            disabled={isPushingData}
             onPress={handlePushPowerBI}
-            style={[styles.pushBtn, { backgroundColor: theme.primary }]}
+            style={[styles.biPushBtn, { backgroundColor: isDark ? '#FFFFFF' : '#000000' }]}
+            disabled={isPushingData}
           >
-            <Ionicons name="refresh" size={16} color="#FFFFFF" />
-            <Text style={styles.pushBtnText}>
-              {isPushingData ? 'Pushing Data...' : 'Trigger Power BI Push API'}
+            <Ionicons name="cloud-upload" size={16} color={isDark ? '#000000' : '#FFFFFF'} />
+            <Text style={[styles.biPushBtnText, { color: isDark ? '#000000' : '#FFFFFF' }]}>
+              {isPushingData ? 'Syncing...' : 'Push to Power BI'}
             </Text>
           </TouchableOpacity>
 
           <TouchableOpacity
-            activeOpacity={0.8}
+            activeOpacity={0.85}
             onPress={handleExportCSV}
-            style={[styles.exportBtn, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorderLight }]}
+            style={[styles.exportCsvBtn, { backgroundColor: theme.surfaceHighlight, borderColor: theme.surfaceBorder }]}
           >
-            <Ionicons name="download-outline" size={16} color={theme.primary} />
-            <Text style={[styles.exportBtnText, { color: theme.textPrimary }]}>Master CSV Export</Text>
+            <Ionicons name="download-outline" size={16} color={theme.textPrimary} />
+            <Text style={[styles.exportCsvBtnText, { color: theme.textPrimary }]}>Export CSV</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -209,6 +316,38 @@ const styles = StyleSheet.create({
     paddingBottom: 40,
     gap: 14,
   },
+  timeframeSegment: {
+    flexDirection: 'row',
+    borderRadius: 14,
+    borderWidth: 1,
+    padding: 4,
+    gap: 4,
+  },
+  timeframeBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  timeframeText: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  catChipsRow: {
+    gap: 8,
+    paddingVertical: 2,
+  },
+  catChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  catChipText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
   metricsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -218,9 +357,9 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: '47%',
     borderRadius: 16,
-    padding: 14,
     borderWidth: 1,
-    gap: 4,
+    padding: 14,
+    gap: 6,
   },
   metricHeader: {
     flexDirection: 'row',
@@ -228,28 +367,26 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   metricLabel: {
-    fontSize: 9,
-    fontWeight: '800',
+    fontSize: 10,
+    fontWeight: '700',
     letterSpacing: 0.5,
   },
   metricValue: {
     fontSize: 18,
     fontWeight: '800',
-    marginTop: 2,
   },
   metricValueSmall: {
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '800',
-    marginTop: 2,
   },
   metricSub: {
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '600',
   },
   card: {
     borderRadius: 18,
-    padding: 16,
     borderWidth: 1,
+    padding: 16,
     gap: 12,
   },
   cardHeaderRow: {
@@ -258,7 +395,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   cardTitle: {
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '800',
   },
   cardTag: {
@@ -269,44 +406,44 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-end',
-    height: 120,
+    height: 140,
     paddingTop: 10,
   },
   barCol: {
     alignItems: 'center',
+    gap: 6,
     flex: 1,
-    height: '100%',
-    justifyContent: 'flex-end',
-    gap: 4,
   },
   barAmount: {
     fontSize: 9,
     fontWeight: '700',
   },
   barTrack: {
-    width: 22,
-    height: 80,
+    height: 90,
+    width: 14,
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    borderRadius: 7,
     justifyContent: 'flex-end',
-    borderRadius: 4,
+    overflow: 'hidden',
   },
   barFill: {
     width: '100%',
-    borderRadius: 4,
+    borderRadius: 7,
   },
   barDay: {
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: '600',
   },
   distRows: {
-    gap: 8,
+    gap: 10,
   },
   distRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 10,
   },
   distLabel: {
-    width: 100,
+    width: 120,
     fontSize: 12,
     fontWeight: '600',
   },
@@ -322,75 +459,61 @@ const styles = StyleSheet.create({
   },
   distValue: {
     width: 32,
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '700',
     textAlign: 'right',
   },
   biHeaderLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
   },
   statusPill: {
     paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingVertical: 2,
     borderRadius: 6,
   },
   statusPillText: {
     fontSize: 10,
     fontWeight: '700',
   },
-  biSub: {
+  biDesc: {
     fontSize: 12,
-    lineHeight: 16,
+    lineHeight: 17,
   },
-  biEmbedPreview: {
-    borderRadius: 14,
-    padding: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    gap: 6,
-    marginVertical: 4,
-  },
-  embedTitle: {
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  embedSub: {
-    fontSize: 11,
-  },
-  biActions: {
-    gap: 8,
+  biActionsRow: {
+    flexDirection: 'row',
+    gap: 10,
     marginTop: 4,
   },
-  pushBtn: {
+  biPushBtn: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    borderRadius: 12,
     paddingVertical: 12,
+    borderRadius: 12,
   },
-  pushBtnText: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: '#FFFFFF',
+  biPushBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
   },
-  exportBtn: {
+  exportCsvBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    borderRadius: 12,
+    paddingHorizontal: 16,
     paddingVertical: 12,
+    borderRadius: 12,
     borderWidth: 1,
   },
-  exportBtnText: {
-    fontSize: 13,
+  exportCsvBtnText: {
+    fontSize: 12,
     fontWeight: '700',
   },
   footerSpacing: {
-    height: 40,
+    height: 30,
   },
 });

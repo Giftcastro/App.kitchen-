@@ -11,6 +11,7 @@ import {
   AggregatedPrepItem,
   BatchSiteGroup,
   MenuAddOn,
+  CycleDayPlan,
 } from '../types';
 import {
   MOCK_ORDER_HISTORY,
@@ -18,6 +19,8 @@ import {
   MENU_ITEMS as INITIAL_ITEMS,
   INITIAL_CYCLE_WEEKS,
   INITIAL_CORPORATE_ACCOUNTS,
+  getDeliveryFeeForDistance,
+  EIGHT_WEEK_CYCLE_DATA,
 } from '../data/mockData';
 import { useAuth } from './AuthContext';
 
@@ -86,8 +89,10 @@ interface CartContextType {
   updateCategory: (id: string, updates: Partial<MenuCategory>) => Promise<void>;
   setActiveCycleWeek: (weekNumber: number) => Promise<void>;
   toggleAdvanceCycleLock: () => Promise<void>;
-  addCorporateAccount: (name: string, domain: string, locations: string[]) => Promise<CorporateAccount>;
+  addCorporateAccount: (name: string, domain: string, locations: string[], distanceKm?: number) => Promise<CorporateAccount>;
+  updateCorporateAccountDistance: (accountId: string, distanceKm: number) => Promise<void>;
   addDomainToAccount: (accountId: string, domain: string) => Promise<void>;
+  updateCycleDayPlan: (weekNumber: number, dayName: string, updates: Partial<CycleDayPlan>) => Promise<void>;
 }
 
 const CartContext = createContext<CartContextType | undefined>(undefined);
@@ -236,9 +241,17 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const items = activeDateCartItems(deliveryDate);
     const itemCount = items.reduce((sum, item) => sum + item.quantity, 0);
     const subtotalZar = items.reduce((sum, item) => sum + item.totalPrice, 0);
-    const deliveryFee = 0.0;
-    const vatAmount = subtotalZar * 0.15;
+
+    // Calculate delivery fee based on corporate partner distance (Intellect Design is 8.0km -> R100.00)
+    const userCompany = corporateAccounts.find(
+      (c) => c.id === currentUser?.companyId || c.domains.includes(currentUser?.email?.split('@')[1] || '')
+    ) || corporateAccounts[0];
+    const distanceKm = userCompany?.distanceKm !== undefined ? userCompany.distanceKm : 8.0;
+    const deliveryFee = itemCount > 0 ? getDeliveryFeeForDistance(distanceKm) : 0.0;
+
     const totalZar = subtotalZar + deliveryFee;
+    // 15% VAT included in total ZAR
+    const vatAmount = totalZar * (15 / 115);
 
     return {
       itemCount,
@@ -571,7 +584,8 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const addCorporateAccount = async (
     name: string,
     domain: string,
-    locations: string[]
+    locations: string[],
+    distanceKm: number = 8.0
   ): Promise<CorporateAccount> => {
     const newAccount: CorporateAccount = {
       id: `corp_${Date.now()}`,
@@ -579,12 +593,24 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       domains: [domain],
       activeUsersCount: 1,
       locations,
+      distanceKm,
       createdAt: new Date().toISOString(),
     };
     const updated = [...corporateAccounts, newAccount];
     setCorporateAccounts(updated);
     await AsyncStorage.setItem(CORPORATE_STORAGE_KEY, JSON.stringify(updated));
     return newAccount;
+  };
+
+  const updateCorporateAccountDistance = async (accountId: string, distanceKm: number) => {
+    const updated = corporateAccounts.map((acc) => {
+      if (acc.id === accountId) {
+        return { ...acc, distanceKm };
+      }
+      return acc;
+    });
+    setCorporateAccounts(updated);
+    await AsyncStorage.setItem(CORPORATE_STORAGE_KEY, JSON.stringify(updated));
   };
 
   const addDomainToAccount = async (accountId: string, domain: string) => {
@@ -599,6 +625,19 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
     setCorporateAccounts(updated);
     await AsyncStorage.setItem(CORPORATE_STORAGE_KEY, JSON.stringify(updated));
+  };
+
+  const updateCycleDayPlan = async (weekNumber: number, dayName: string, updates: Partial<CycleDayPlan>) => {
+    const weekIndex = EIGHT_WEEK_CYCLE_DATA.findIndex((w) => w.week === weekNumber);
+    if (weekIndex > -1) {
+      const dayIndex = EIGHT_WEEK_CYCLE_DATA[weekIndex].days.findIndex((d) => d.day === dayName);
+      if (dayIndex > -1) {
+        EIGHT_WEEK_CYCLE_DATA[weekIndex].days[dayIndex] = {
+          ...EIGHT_WEEK_CYCLE_DATA[weekIndex].days[dayIndex],
+          ...updates,
+        };
+      }
+    }
   };
 
   return (
@@ -640,7 +679,9 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setActiveCycleWeek,
         toggleAdvanceCycleLock,
         addCorporateAccount,
+        updateCorporateAccountDistance,
         addDomainToAccount,
+        updateCycleDayPlan,
       }}
     >
       {children}

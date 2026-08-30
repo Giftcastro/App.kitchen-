@@ -5,6 +5,7 @@ export interface CompanyDomain {
   locationName: string;
   buildingName: string;
   deliveryFloor?: string;
+  distanceKm?: number;
   isActive: boolean;
 }
 
@@ -253,5 +254,13 @@ export interface CorporateAccount {
   domains: string[];
   activeUsersCount: number;
   locations: string[];
+  distanceKm: number;
   createdAt: string;
+}
+
+export interface DeliveryFeeTier {
+  minKm: number;
+  maxKm: number;
+  feeZar: number;
+  label: string;
 }

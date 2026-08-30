@@ -8,47 +8,61 @@ import {
   Modal,
   StyleSheet,
   Alert,
-  Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../theme/ThemeContext';
 import { useCart } from '../../context/CartContext';
-import { CorporateAccount } from '../../types';
+import { getDeliveryFeeForDistance } from '../../data/mockData';
 
 export const CorporateWhitelistTab: React.FC = () => {
-  const { theme } = useTheme();
-  const { corporateAccounts, addCorporateAccount, addDomainToAccount } = useCart();
+  const { theme, isDark } = useTheme();
+  const {
+    corporateAccounts,
+    addCorporateAccount,
+    updateCorporateAccountDistance,
+    addDomainToAccount,
+  } = useCart();
 
   // Modal states
   const [isAddAccountOpen, setIsAddAccountOpen] = useState<boolean>(false);
   const [isAddDomainOpen, setIsAddDomainOpen] = useState<boolean>(false);
+  const [isEditDistanceOpen, setIsEditDistanceOpen] = useState<boolean>(false);
   const [selectedAccountId, setSelectedAccountId] = useState<string>('');
 
   // Form states
   const [companyName, setCompanyName] = useState<string>('');
   const [primaryDomain, setPrimaryDomain] = useState<string>('');
   const [deliveryLocation, setDeliveryLocation] = useState<string>('');
+  const [distanceKmInput, setDistanceKmInput] = useState<string>('8.0');
   const [newDomainSuffix, setNewDomainSuffix] = useState<string>('');
+  const [editDistanceValue, setEditDistanceValue] = useState<string>('8.0');
 
   const handleCreateAccount = async () => {
-    if (!companyName.trim() || !primaryDomain.trim()) {
-      Alert.alert('Missing Fields', 'Please enter company name and domain suffix.');
+    if (!companyName.trim() || !primaryDomain.trim() || !distanceKmInput.trim()) {
+      Alert.alert('Missing Fields', 'Please enter company name, domain suffix, and delivery distance (km).');
+      return;
+    }
+
+    const distNum = parseFloat(distanceKmInput);
+    if (isNaN(distNum) || distNum <= 0) {
+      Alert.alert('Invalid Distance', 'Please enter a valid distance in kilometers.');
       return;
     }
 
     const cleanDomain = primaryDomain.replace(/^@/, '').trim().toLowerCase();
     const loc = deliveryLocation.trim() || 'Sandhurst Building 1, Floor 3';
 
-    await addCorporateAccount(companyName.trim(), cleanDomain, [loc]);
+    await addCorporateAccount(companyName.trim(), cleanDomain, [loc], distNum);
 
     setCompanyName('');
     setPrimaryDomain('');
     setDeliveryLocation('');
+    setDistanceKmInput('8.0');
     setIsAddAccountOpen(false);
 
     Alert.alert(
       'Corporate Partner Registered',
-      `${companyName} is now registered. All employees with @${cleanDomain} can register.`
+      `${companyName} is registered (${distNum}km, R${getDeliveryFeeForDistance(distNum)} delivery fee tier). Employees with @${cleanDomain} can now register.`
     );
   };
 
@@ -66,6 +80,18 @@ export const CorporateWhitelistTab: React.FC = () => {
     Alert.alert('Domain Whitelisted', `@${cleanDomain} is now whitelisted for this corporate account.`);
   };
 
+  const handleUpdateDistance = async () => {
+    const distNum = parseFloat(editDistanceValue);
+    if (isNaN(distNum) || distNum <= 0 || !selectedAccountId) {
+      Alert.alert('Invalid Distance', 'Please enter a valid positive distance in km.');
+      return;
+    }
+
+    await updateCorporateAccountDistance(selectedAccountId, distNum);
+    setIsEditDistanceOpen(false);
+    Alert.alert('Distance Updated', `Distance set to ${distNum} km. Delivery fee is now R${getDeliveryFeeForDistance(distNum).toFixed(2)}.`);
+  };
+
   return (
     <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
       {/* Header & Add Button */}
@@ -75,124 +101,179 @@ export const CorporateWhitelistTab: React.FC = () => {
             Corporate Partner Accounts ({corporateAccounts.length})
           </Text>
           <Text style={[styles.sectionSub, { color: theme.textSecondary }]}>
-            Domain-gated corporate access & building drop-off points
+            Domain-gated corporate access, distance tiers & pantries
           </Text>
         </View>
 
         <TouchableOpacity
           activeOpacity={0.85}
           onPress={() => setIsAddAccountOpen(true)}
-          style={[styles.addAccountBtn, { backgroundColor: theme.primary }]}
+          style={[styles.addAccountBtn, { backgroundColor: isDark ? '#FFFFFF' : '#000000' }]}
         >
-          <Ionicons name="add" size={16} color="#FFFFFF" />
-          <Text style={styles.addAccountBtnText}>+ New Client</Text>
+          <Ionicons name="add" size={16} color={isDark ? '#000000' : '#FFFFFF'} />
+          <Text style={[styles.addAccountBtnText, { color: isDark ? '#000000' : '#FFFFFF' }]}>+ New Client</Text>
         </TouchableOpacity>
       </View>
 
       {/* Corporate Accounts List */}
       <View style={styles.accountsList}>
-        {corporateAccounts.map((account) => (
-          <View
-            key={account.id}
-            style={[styles.accountCard, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}
-          >
-            {/* Top Row: Company Name & Active Users */}
-            <View style={styles.accountTopRow}>
-              <View style={styles.companyTitleCol}>
-                <View style={styles.companyNameRow}>
-                  <Ionicons name="business" size={18} color={theme.primary} />
-                  <Text style={[styles.companyNameText, { color: theme.textPrimary }]}>
-                    {account.companyName}
+        {corporateAccounts.map((account) => {
+          const dist = account.distanceKm !== undefined ? account.distanceKm : 8.0;
+          const fee = getDeliveryFeeForDistance(dist);
+
+          return (
+            <View
+              key={account.id}
+              style={[styles.accountCard, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
+              {/* Top Row: Company Name & Active Users */}
+              <View style={styles.accountTopRow}>
+                <View style={styles.companyTitleCol}>
+                  <View style={styles.companyNameRow}>
+                    <Ionicons name="business" size={18} color={theme.primary} />
+                    <Text style={[styles.companyNameText, { color: theme.textPrimary }]}>
+                      {account.companyName}
+                    </Text>
+                  </View>
+                  <Text style={[styles.createdText, { color: theme.textMuted }]}>
+                    Partner since {new Date(account.createdAt).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })}
                   </Text>
                 </View>
-                <Text style={[styles.createdText, { color: theme.textMuted }]}>
-                  Partner since {new Date(account.createdAt).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })}
-                </Text>
+
+                <View style={[styles.usersBadge, { backgroundColor: theme.primaryMuted }]}>
+                  <Text style={[styles.usersBadgeText, { color: theme.primary }]}>
+                    {account.activeUsersCount} Active Profiles
+                  </Text>
+                </View>
               </View>
 
-              <View style={[styles.usersBadge, { backgroundColor: theme.primaryMuted }]}>
-                <Text style={[styles.usersBadgeText, { color: theme.primary }]}>
-                  {account.activeUsersCount} Active Profiles
-                </Text>
-              </View>
-            </View>
-
-            {/* Allowed Domain Suffixes */}
-            <View style={styles.domainSection}>
-              <Text style={[styles.blockLabel, { color: theme.textSecondary }]}>APPROVED EMAIL DOMAINS:</Text>
-              <View style={styles.domainsRow}>
-                {account.domains.map((dom) => (
-                  <View
-                    key={dom}
-                    style={[styles.domainPill, { backgroundColor: theme.surfaceHighlight, borderColor: theme.surfaceBorderLight }]}
-                  >
-                    <Ionicons name="shield-checkmark" size={12} color={theme.success} />
-                    <Text style={[styles.domainText, { color: theme.textPrimary }]}>@{dom}</Text>
+              {/* Distance & Delivery Fee Tier Box */}
+              <View style={[styles.tierBox, { backgroundColor: theme.surfaceHighlight, borderColor: theme.surfaceBorderLight }]}>
+                <View style={styles.tierLeft}>
+                  <Ionicons name="navigate-circle" size={18} color={theme.primary} />
+                  <View>
+                    <Text style={[styles.tierTitle, { color: theme.textPrimary }]}>
+                      Distance: {dist.toFixed(1)} km from Central Kitchen
+                    </Text>
+                    <Text style={[styles.tierSub, { color: theme.textSecondary }]}>
+                      Delivery Tier Fee: <Text style={[styles.tierFeeBold, { color: theme.primary }]}>R {fee.toFixed(2)}</Text>
+                    </Text>
                   </View>
-                ))}
+                </View>
 
                 <TouchableOpacity
                   onPress={() => {
                     setSelectedAccountId(account.id);
-                    setIsAddDomainOpen(true);
+                    setEditDistanceValue(dist.toString());
+                    setIsEditDistanceOpen(true);
                   }}
-                  style={[styles.addDomainBtn, { borderColor: theme.primary }]}
+                  style={[styles.editDistBtn, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}
                 >
-                  <Ionicons name="add" size={12} color={theme.primary} />
-                  <Text style={[styles.addDomainBtnText, { color: theme.primary }]}>+ Domain</Text>
+                  <Ionicons name="pencil" size={12} color={theme.textPrimary} />
+                  <Text style={[styles.editDistBtnText, { color: theme.textPrimary }]}>Edit km</Text>
                 </TouchableOpacity>
               </View>
-            </View>
 
-            <View style={[styles.divider, { backgroundColor: theme.surfaceBorder }]} />
+              {/* Allowed Domain Suffixes */}
+              <View style={styles.domainSection}>
+                <Text style={[styles.blockLabel, { color: theme.textSecondary }]}>APPROVED EMAIL DOMAINS:</Text>
+                <View style={styles.domainsRow}>
+                  {account.domains.map((dom) => (
+                    <View
+                      key={dom}
+                      style={[styles.domainPill, { backgroundColor: theme.surfaceHighlight, borderColor: theme.surfaceBorderLight }]}
+                    >
+                      <Ionicons name="shield-checkmark" size={12} color={theme.success} />
+                      <Text style={[styles.domainText, { color: theme.textPrimary }]}>@{dom}</Text>
+                    </View>
+                  ))}
 
-            {/* Designated Delivery Locations */}
-            <View style={styles.locationsSection}>
-              <Text style={[styles.blockLabel, { color: theme.textSecondary }]}>DESIGNATED PANTRY DROP-OFF POINTS:</Text>
-              {account.locations.map((loc, idx) => (
-                <View key={idx} style={styles.locationItemRow}>
-                  <Ionicons name="location-outline" size={14} color={theme.primary} />
-                  <Text style={[styles.locationItemText, { color: theme.textSecondary }]}>{loc}</Text>
+                  <TouchableOpacity
+                    onPress={() => {
+                      setSelectedAccountId(account.id);
+                      setIsAddDomainOpen(true);
+                    }}
+                    style={[styles.addDomainBtn, { borderColor: theme.primary }]}
+                  >
+                    <Ionicons name="add" size={12} color={theme.primary} />
+                    <Text style={[styles.addDomainBtnText, { color: theme.primary }]}>+ Domain</Text>
+                  </TouchableOpacity>
                 </View>
-              ))}
+              </View>
+
+              <View style={[styles.divider, { backgroundColor: theme.surfaceBorder }]} />
+
+              {/* Designated Delivery Locations */}
+              <View style={styles.locationsSection}>
+                <Text style={[styles.blockLabel, { color: theme.textSecondary }]}>DESIGNATED PANTRY DROP-OFF POINTS:</Text>
+                {account.locations.map((loc, idx) => (
+                  <View key={idx} style={styles.locationItemRow}>
+                    <Ionicons name="location-outline" size={14} color={theme.primary} />
+                    <Text style={[styles.locationItemText, { color: theme.textSecondary }]}>{loc}</Text>
+                  </View>
+                ))}
+              </View>
             </View>
-          </View>
-        ))}
+          );
+        })}
       </View>
 
-      {/* Add Account Modal */}
-      <Modal visible={isAddAccountOpen} transparent animationType="slide">
+      {/* ========================================================================= */}
+      {/* MODAL: ADD CORPORATE CLIENT (WITH DISTANCE KM)                            */}
+      {/* ========================================================================= */}
+      <Modal visible={isAddAccountOpen} transparent animationType="slide" onRequestClose={() => setIsAddAccountOpen(false)}>
         <View style={styles.modalOverlay}>
-          <View style={[styles.modalSheet, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorderLight }]}>
-            <View style={[styles.handleBar, { backgroundColor: theme.surfaceBorderLight }]} />
-            <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>
-              + Register Corporate Partner
-            </Text>
+          <View style={[styles.modalCard, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorderLight }]}>
+            <View style={styles.modalHeader}>
+              <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>Add Corporate Partner</Text>
+              <TouchableOpacity onPress={() => setIsAddAccountOpen(false)}>
+                <Ionicons name="close" size={20} color={theme.textPrimary} />
+              </TouchableOpacity>
+            </View>
 
             <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.modalScroll}>
               <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Company Legal Name</Text>
               <TextInput
-                style={[styles.modalInput, { backgroundColor: theme.inputBackground, borderColor: theme.inputBorder, color: theme.textPrimary }]}
-                placeholder="e.g. Discovery Health Sandton"
+                style={[styles.modalInput, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder, color: theme.textPrimary }]}
+                placeholder="e.g. Intellect Design Arena"
                 placeholderTextColor={theme.textMuted}
                 value={companyName}
                 onChangeText={setCompanyName}
               />
 
-              <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Primary Whitelisted Domain</Text>
+              <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Primary Email Domain (@domain.com)</Text>
               <TextInput
-                style={[styles.modalInput, { backgroundColor: theme.inputBackground, borderColor: theme.inputBorder, color: theme.textPrimary }]}
-                placeholder="e.g. discovery.co.za"
+                style={[styles.modalInput, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder, color: theme.textPrimary }]}
+                placeholder="e.g. intellectdesign.com"
                 placeholderTextColor={theme.textMuted}
-                autoCapitalize="none"
                 value={primaryDomain}
                 onChangeText={setPrimaryDomain}
+                autoCapitalize="none"
               />
 
-              <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Primary Building Drop-off Floor</Text>
+              <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>
+                Distance from Kitchen (km) — Compulsory for Tiered Delivery Fee
+              </Text>
               <TextInput
-                style={[styles.modalInput, { backgroundColor: theme.inputBackground, borderColor: theme.inputBorder, color: theme.textPrimary }]}
-                placeholder="e.g. 1 Discovery Place, Sandhurst, Level 3 Pantry"
+                style={[styles.modalInput, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder, color: theme.textPrimary }]}
+                placeholder="e.g. 8.0"
+                placeholderTextColor={theme.textMuted}
+                value={distanceKmInput}
+                onChangeText={setDistanceKmInput}
+                keyboardType="numeric"
+              />
+
+              {distanceKmInput && !isNaN(parseFloat(distanceKmInput)) && (
+                <View style={[styles.feePreviewBox, { backgroundColor: theme.surfaceHighlight }]}>
+                  <Text style={[styles.feePreviewText, { color: theme.primary }]}>
+                    Calculated Delivery Fee: R {getDeliveryFeeForDistance(parseFloat(distanceKmInput)).toFixed(2)}
+                  </Text>
+                </View>
+              )}
+
+              <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Corporate Building & Floor Location</Text>
+              <TextInput
+                style={[styles.modalInput, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder, color: theme.textPrimary }]}
+                placeholder="e.g. 11 Alice Lane, Sandhurst, Building 1, Floor 3"
                 placeholderTextColor={theme.textMuted}
                 value={deliveryLocation}
                 onChangeText={setDeliveryLocation}
@@ -201,54 +282,90 @@ export const CorporateWhitelistTab: React.FC = () => {
               <TouchableOpacity
                 activeOpacity={0.85}
                 onPress={handleCreateAccount}
-                style={[styles.modalSaveBtn, { backgroundColor: theme.primary }]}
+                style={[styles.saveBtn, { backgroundColor: isDark ? '#FFFFFF' : '#000000' }]}
               >
-                <Text style={styles.modalSaveBtnText}>Register Corporate Partner</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                onPress={() => setIsAddAccountOpen(false)}
-                style={styles.cancelLink}
-              >
-                <Text style={[styles.cancelLinkText, { color: theme.textSecondary }]}>Cancel</Text>
+                <Text style={[styles.saveBtnText, { color: isDark ? '#000000' : '#FFFFFF' }]}>
+                  Register Partner Account
+                </Text>
               </TouchableOpacity>
             </ScrollView>
           </View>
         </View>
       </Modal>
 
-      {/* Add Domain Modal */}
-      <Modal visible={isAddDomainOpen} transparent animationType="slide">
+      {/* ========================================================================= */}
+      {/* MODAL: EDIT CLIENT DISTANCE KM                                            */}
+      {/* ========================================================================= */}
+      <Modal visible={isEditDistanceOpen} transparent animationType="fade" onRequestClose={() => setIsEditDistanceOpen(false)}>
         <View style={styles.modalOverlay}>
-          <View style={[styles.modalSheet, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorderLight, maxHeight: '50%' }]}>
-            <View style={[styles.handleBar, { backgroundColor: theme.surfaceBorderLight }]} />
-            <Text style={[styles.modalTitle, { color: theme.textPrimary, marginBottom: 12 }]}>
-              + Add Whitelisted Domain Extension
-            </Text>
+          <View style={[styles.modalCard, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorderLight, maxHeight: '60%' }]}>
+            <View style={styles.modalHeader}>
+              <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>Update Client Distance</Text>
+              <TouchableOpacity onPress={() => setIsEditDistanceOpen(false)}>
+                <Ionicons name="close" size={20} color={theme.textPrimary} />
+              </TouchableOpacity>
+            </View>
+
+            <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Distance in Kilometers (km)</Text>
+            <TextInput
+              style={[styles.modalInput, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder, color: theme.textPrimary }]}
+              value={editDistanceValue}
+              onChangeText={setEditDistanceValue}
+              keyboardType="numeric"
+            />
+
+            {editDistanceValue && !isNaN(parseFloat(editDistanceValue)) && (
+              <View style={[styles.feePreviewBox, { backgroundColor: theme.surfaceHighlight }]}>
+                <Text style={[styles.feePreviewText, { color: theme.primary }]}>
+                  New Delivery Fee: R {getDeliveryFeeForDistance(parseFloat(editDistanceValue)).toFixed(2)}
+                </Text>
+              </View>
+            )}
+
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={handleUpdateDistance}
+              style={[styles.saveBtn, { backgroundColor: isDark ? '#FFFFFF' : '#000000', marginTop: 12 }]}
+            >
+              <Text style={[styles.saveBtnText, { color: isDark ? '#000000' : '#FFFFFF' }]}>
+                Save Distance & Recalculate Fee
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      {/* ========================================================================= */}
+      {/* MODAL: ADD DOMAIN SUFFIX                                                  */}
+      {/* ========================================================================= */}
+      <Modal visible={isAddDomainOpen} transparent animationType="fade" onRequestClose={() => setIsAddDomainOpen(false)}>
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalCard, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorderLight, maxHeight: '50%' }]}>
+            <View style={styles.modalHeader}>
+              <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>Whitelist New Domain</Text>
+              <TouchableOpacity onPress={() => setIsAddDomainOpen(false)}>
+                <Ionicons name="close" size={20} color={theme.textPrimary} />
+              </TouchableOpacity>
+            </View>
 
             <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Domain Suffix</Text>
             <TextInput
-              style={[styles.modalInput, { backgroundColor: theme.inputBackground, borderColor: theme.inputBorder, color: theme.textPrimary, marginBottom: 14 }]}
-              placeholder="e.g. intellectdesign.com"
+              style={[styles.modalInput, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder, color: theme.textPrimary }]}
+              placeholder="e.g. intellectdesign.co.za"
               placeholderTextColor={theme.textMuted}
-              autoCapitalize="none"
               value={newDomainSuffix}
               onChangeText={setNewDomainSuffix}
+              autoCapitalize="none"
             />
 
             <TouchableOpacity
               activeOpacity={0.85}
               onPress={handleAddDomain}
-              style={[styles.modalSaveBtn, { backgroundColor: theme.primary }]}
+              style={[styles.saveBtn, { backgroundColor: isDark ? '#FFFFFF' : '#000000', marginTop: 12 }]}
             >
-              <Text style={styles.modalSaveBtnText}>Add to Whitelist</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={() => setIsAddDomainOpen(false)}
-              style={styles.cancelLink}
-            >
-              <Text style={[styles.cancelLinkText, { color: theme.textSecondary }]}>Cancel</Text>
+              <Text style={[styles.saveBtnText, { color: isDark ? '#000000' : '#FFFFFF' }]}>
+                Add Domain Suffix
+              </Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -269,14 +386,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginHorizontal: 4,
   },
   sectionTitle: {
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '800',
   },
   sectionSub: {
-    fontSize: 11,
+    fontSize: 12,
     marginTop: 2,
   },
   addAccountBtn: {
@@ -289,17 +405,16 @@ const styles = StyleSheet.create({
   },
   addAccountBtnText: {
     fontSize: 12,
-    fontWeight: '800',
-    color: '#FFFFFF',
+    fontWeight: '700',
   },
   accountsList: {
-    gap: 12,
+    gap: 14,
   },
   accountCard: {
     borderRadius: 18,
-    padding: 16,
     borderWidth: 1,
-    gap: 10,
+    padding: 16,
+    gap: 12,
   },
   accountTopRow: {
     flexDirection: 'row',
@@ -308,15 +423,14 @@ const styles = StyleSheet.create({
   },
   companyTitleCol: {
     flex: 1,
-    paddingRight: 8,
   },
   companyNameRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
   },
   companyNameText: {
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '800',
   },
   createdText: {
@@ -325,12 +439,50 @@ const styles = StyleSheet.create({
   },
   usersBadge: {
     paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
   },
   usersBadgeText: {
     fontSize: 11,
     fontWeight: '700',
+  },
+  tierBox: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  tierLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+  },
+  tierTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  tierSub: {
+    fontSize: 11,
+    marginTop: 1,
+  },
+  tierFeeBold: {
+    fontWeight: '800',
+  },
+  editDistBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    borderWidth: 1,
+  },
+  editDistBtnText: {
+    fontSize: 11,
+    fontWeight: '600',
   },
   domainSection: {
     gap: 6,
@@ -370,7 +522,7 @@ const styles = StyleSheet.create({
   },
   addDomainBtnText: {
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '600',
   },
   divider: {
     height: 1,
@@ -382,74 +534,69 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    paddingVertical: 2,
   },
   locationItemText: {
     fontSize: 12,
-    flex: 1,
+  },
+  footerSpacing: {
+    height: 30,
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.7)',
-    justifyContent: 'flex-end',
+    backgroundColor: 'rgba(0, 0, 0, 0.75)',
+    justifyContent: 'center',
+    padding: 20,
   },
-  modalSheet: {
-    borderTopLeftRadius: 26,
-    borderTopRightRadius: 26,
-    paddingHorizontal: 20,
-    paddingTop: 12,
-    paddingBottom: Platform.OS === 'ios' ? 36 : 24,
-    maxHeight: '80%',
-    borderTopWidth: 1,
+  modalCard: {
+    borderRadius: 20,
+    borderWidth: 1,
+    maxHeight: '85%',
+    padding: 18,
   },
-  handleBar: {
-    width: 44,
-    height: 4,
-    borderRadius: 2,
-    alignSelf: 'center',
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
     marginBottom: 14,
   },
   modalTitle: {
-    fontSize: 18,
+    fontSize: 16,
     fontWeight: '800',
-    marginBottom: 8,
   },
   modalScroll: {
-    paddingBottom: 20,
-    gap: 8,
+    paddingBottom: 10,
   },
   inputLabel: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '700',
-    marginTop: 4,
+    marginTop: 10,
+    marginBottom: 4,
   },
   modalInput: {
     borderWidth: 1,
     borderRadius: 10,
-    paddingHorizontal: 12,
-    height: 46,
+    padding: 10,
     fontSize: 13,
   },
-  modalSaveBtn: {
+  feePreviewBox: {
+    padding: 8,
+    borderRadius: 6,
+    marginTop: 6,
+  },
+  feePreviewText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  saveBtn: {
     borderRadius: 12,
-    paddingVertical: 14,
+    paddingVertical: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 10,
+    marginTop: 18,
   },
-  modalSaveBtnText: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: '#FFFFFF',
-  },
-  cancelLink: {
-    alignItems: 'center',
-    paddingVertical: 10,
-  },
-  cancelLinkText: {
+  saveBtnText: {
     fontSize: 13,
-    fontWeight: '600',
-  },
-  footerSpacing: {
-    height: 40,
+    fontWeight: '700',
   },
 });

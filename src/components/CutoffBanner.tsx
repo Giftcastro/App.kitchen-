@@ -6,12 +6,13 @@ import { useTheme } from '../theme/ThemeContext';
 
 interface CutoffBannerProps {
   selectedOption?: DeliveryDateOption;
+  isCollapsed?: boolean;
 }
 
-export const CutoffBanner: React.FC<CutoffBannerProps> = ({ selectedOption }) => {
+export const CutoffBanner: React.FC<CutoffBannerProps> = ({ selectedOption, isCollapsed = false }) => {
   const { theme } = useTheme();
 
-  if (!selectedOption) return null;
+  if (!selectedOption || isCollapsed) return null;
 
   const isHoliday = selectedOption.isHoliday;
   const isLocked = selectedOption.isLocked;
@@ -92,8 +93,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: 12,
     marginHorizontal: 16,
-    marginVertical: 10,
-    padding: 12,
+    marginVertical: 6,
+    padding: 10,
     gap: 10,
   },
   iconBadge: {
@@ -105,18 +106,16 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 12,
     fontWeight: '700',
-    letterSpacing: 0.3,
     marginBottom: 2,
-    textTransform: 'uppercase',
   },
   noticeText: {
-    fontSize: 13,
+    fontSize: 11,
     fontWeight: '500',
-    lineHeight: 18,
+    lineHeight: 15,
   },
   subtitle: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '400',
-    lineHeight: 16,
+    lineHeight: 15,
   },
 });

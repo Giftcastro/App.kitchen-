@@ -6,6 +6,7 @@ import {
   TouchableOpacity,
   StyleSheet,
   Alert,
+  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -29,7 +30,7 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
   onNavigateToProfile,
   onNavigateToTracker,
 }) => {
-  const { theme } = useTheme();
+  const { theme, isDark } = useTheme();
   const { currentUser } = useAuth();
   const {
     cartItems,
@@ -87,7 +88,11 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
     );
 
     setConfirmedOrder(placed);
-    setIsConfirmationOpen(true);
+    if (onNavigateToTracker) {
+      onNavigateToTracker();
+    } else {
+      setIsConfirmationOpen(true);
+    }
   };
 
   const handleViewInvoice = (order: OrderHistoryItem) => {
@@ -120,35 +125,30 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
         {/* 2. Delivery Site Verification Card */}
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
           <View style={styles.cardHeaderRow}>
-            <View style={styles.cardIconWrapper}>
-              <Ionicons name="business" size={18} color={theme.primary} />
-            </View>
-            <View style={styles.cardHeaderText}>
-              <Text style={[styles.cardSectionLabel, { color: theme.textSecondary }]}>CORPORATE DROP-OFF POINT</Text>
-              <Text style={[styles.companyName, { color: theme.textPrimary }]}>
+            <Ionicons name="business" size={18} color={theme.primary} />
+            <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>Delivery Destination</Text>
+          </View>
+
+          <View style={[styles.siteBox, { backgroundColor: theme.surfaceHighlight }]}>
+            <Ionicons name="location-sharp" size={16} color={theme.primary} />
+            <View style={styles.siteInfo}>
+              <Text style={[styles.siteName, { color: theme.textPrimary }]}>
                 {currentUser?.companyName || 'Intellect Design Arena'}
+              </Text>
+              <Text style={[styles.siteAddress, { color: theme.textSecondary }]}>
+                {currentUser?.buildingName || '11 Alice Lane, Sandhurst, Building 1'}
+              </Text>
+              <Text style={[styles.siteFloor, { color: theme.primary }]}>
+                {currentUser?.deliveryFloor || 'Floor 3 (Reception Pantry)'}
               </Text>
             </View>
           </View>
-
-          <View style={[styles.locationDetailBox, { backgroundColor: theme.surfaceHighlight }]}>
-            <Ionicons name="location-sharp" size={16} color={theme.primary} />
-            <Text style={[styles.locationDetailText, { color: theme.textPrimary }]}>
-              {currentUser?.buildingName || '11 Alice Lane, Sandhurst, Building 1'}, {currentUser?.deliveryFloor || 'Floor 3 (Reception Pantry)'}
-            </Text>
-          </View>
-
-          <TouchableOpacity onPress={onNavigateToProfile} style={styles.changeFloorLink}>
-            <Text style={[styles.changeFloorText, { color: theme.primary }]}>
-              Change default floor in Profile →
-            </Text>
-          </TouchableOpacity>
         </View>
 
         {/* 3. Scheduled Items List */}
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
           <View style={styles.cardHeaderRow}>
-            <Ionicons name="basket-outline" size={18} color={theme.primary} />
+            <Ionicons name="restaurant" size={18} color={theme.primary} />
             <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>
               Scheduled Items ({totals.itemCount})
             </Text>
@@ -156,7 +156,7 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
 
           {dateItems.length === 0 ? (
             <View style={styles.emptyCartBox}>
-              <Ionicons name="cart-outline" size={42} color={theme.textMuted} />
+              <Ionicons name="cart-outline" size={36} color={theme.textMuted} />
               <Text style={[styles.emptyCartTitle, { color: theme.textPrimary }]}>No meals scheduled for this date</Text>
               <Text style={[styles.emptyCartSubtitle, { color: theme.textSecondary }]}>
                 Browse our advance 14-weekday menu to schedule your lunch.
@@ -254,8 +254,8 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
             </View>
 
             <View style={styles.summaryRow}>
-              <Text style={[styles.summaryLabel, { color: theme.textSecondary }]}>Corporate Delivery Fee</Text>
-              <Text style={[styles.summaryValue, { color: theme.success }]}>FREE (Standard Batch Drop)</Text>
+              <Text style={[styles.summaryLabel, { color: theme.textSecondary }]}>Corporate Delivery Fee (0–15km)</Text>
+              <Text style={[styles.summaryValue, { color: theme.textPrimary }]}>R {totals.deliveryFee.toFixed(2)}</Text>
             </View>
 
             <View style={styles.summaryRow}>
@@ -292,13 +292,13 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
           <TouchableOpacity
             activeOpacity={0.85}
             onPress={handlePayPress}
-            style={[styles.payBtn, { backgroundColor: theme.primary }]}
+            style={[styles.payBtn, { backgroundColor: isDark ? '#FFFFFF' : '#000000' }]}
           >
-            <Text style={[styles.payBtnText, { color: theme.textInverse }]}>
+            <Text style={[styles.payBtnText, { color: isDark ? '#000000' : '#FFFFFF' }]}>
               Pay {totals.formattedTotalZar} with PayFast →
             </Text>
-            <Text style={[styles.payBtnSublabel, { color: theme.textInverse, opacity: 0.8 }]}>
-              Instant EFT • Debit / Credit Card • Masterpass
+            <Text style={[styles.payBtnSublabel, { color: isDark ? '#000000' : '#FFFFFF', opacity: 0.8 }]}>
+              PayFast Sandbox • Instant EFT & Card
             </Text>
           </TouchableOpacity>
         </View>
@@ -404,6 +404,30 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '800',
     marginTop: 1,
+  },
+  siteBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    padding: 12,
+    borderRadius: 12,
+    marginTop: 6,
+  },
+  siteInfo: {
+    flex: 1,
+    gap: 2,
+  },
+  siteName: {
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  siteAddress: {
+    fontSize: 12,
+  },
+  siteFloor: {
+    fontSize: 12,
+    fontWeight: '700',
+    marginTop: 2,
   },
   locationDetailBox: {
     flexDirection: 'row',
@@ -603,15 +627,15 @@ const styles = StyleSheet.create({
     lineHeight: 17,
   },
   bottomSpacer: {
-    height: 40,
+    height: 140,
   },
   bottomBar: {
     position: 'absolute',
-    bottom: 0,
+    bottom: Platform.OS === 'ios' ? 76 : 64,
     left: 0,
     right: 0,
     paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingVertical: 10,
     borderTopWidth: 1,
   },
   payBtn: {

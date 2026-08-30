@@ -19,6 +19,7 @@ export const WHITELISTED_COMPANY_DOMAINS: CompanyDomain[] = [
     locationName: 'Intellect Design • Sandhurst Building 1',
     buildingName: '11 Alice Lane, Sandhurst, Building 1',
     deliveryFloor: 'Floor 3 (Reception Pantry)',
+    distanceKm: 8.0,
     isActive: true,
   },
   {
@@ -28,6 +29,7 @@ export const WHITELISTED_COMPANY_DOMAINS: CompanyDomain[] = [
     locationName: 'Intellect Design • Sandhurst Building 1',
     buildingName: '11 Alice Lane, Sandhurst, Building 1',
     deliveryFloor: 'Floor 3 (Reception Pantry)',
+    distanceKm: 8.0,
     isActive: true,
   },
 ];
@@ -43,6 +45,7 @@ export const INITIAL_CORPORATE_ACCOUNTS: CorporateAccount[] = [
       '11 Alice Lane, Sandhurst, Building 1, Floor 4 (Engineering)',
       '11 Alice Lane, Sandhurst, Building 1, Floor 5 (Operations)',
     ],
+    distanceKm: 8.0,
     createdAt: '2026-01-15T08:00:00Z',
   },
   {
@@ -54,9 +57,25 @@ export const INITIAL_CORPORATE_ACCOUNTS: CorporateAccount[] = [
       '135 West Street, Sandown, Level 2 Pantry',
       '135 West Street, Sandown, Executive Boardroom Staging',
     ],
+    distanceKm: 18.5,
     createdAt: '2026-03-10T08:00:00Z',
   },
 ];
+
+export const DELIVERY_FEE_TIERS = [
+  { minKm: 0, maxKm: 15.0, feeZar: 100.0, label: '0 – 15 km (R100)' },
+  { minKm: 15.01, maxKm: 20.0, feeZar: 140.0, label: '15.01 – 20 km (R140)' },
+  { minKm: 20.01, maxKm: 30.0, feeZar: 200.0, label: '20.01 – 30 km (R200)' },
+  { minKm: 30.01, maxKm: 50.0, feeZar: 350.0, label: '30.01 – 50 km (R350)' },
+];
+
+export function getDeliveryFeeForDistance(distanceKm: number = 8.0): number {
+  if (distanceKm <= 15.0) return 100.0;
+  if (distanceKm <= 20.0) return 140.0;
+  if (distanceKm <= 30.0) return 200.0;
+  if (distanceKm <= 50.0) return 350.0;
+  return 350.0;
+}
 
 export const INITIAL_CYCLE_WEEKS: CycleWeekConfig[] = [
   {
@@ -548,8 +567,39 @@ export function getWeekdayNameFromDate(dateString: string): 'Monday' | 'Tuesday'
   return 'Monday';
 }
 
+// Helper to dynamically calculate the 1-8 cycle week based on base active week and target date offset
+export function getCycleWeekForDate(baseWeekNumber: number = 1, targetDateString?: string): number {
+  if (!targetDateString) return baseWeekNumber;
+  try {
+    const today = new Date();
+    // Normalize to midnight
+    const todayMidnight = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    const parts = targetDateString.split('-');
+    if (parts.length !== 3) return baseWeekNumber;
+    const targetMidnight = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
+
+    // Calculate day difference
+    const diffTime = targetMidnight.getTime() - todayMidnight.getTime();
+    const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
+
+    // Today's day of week (0 = Sunday, 1 = Monday, ...)
+    const todayDay = today.getDay();
+    const daysSinceMonday = todayDay === 0 ? 6 : todayDay - 1;
+
+    // Week offset from current Monday
+    const weekOffset = Math.floor((diffDays + daysSinceMonday) / 7);
+
+    // Compute cycle week in 1..8 range
+    const effectiveWeek = (((baseWeekNumber - 1) + Math.max(0, weekOffset)) % 8) + 1;
+    return effectiveWeek;
+  } catch (e) {
+    return baseWeekNumber;
+  }
+}
+
 // Generate the 5 Chef's Choice dishes for a given week and date
-export function getChefsChoiceDishesForDate(weekNumber: number, dateString: string): MenuItem[] {
+export function getChefsChoiceDishesForDate(baseWeekNumber: number, dateString: string): MenuItem[] {
+  const weekNumber = getCycleWeekForDate(baseWeekNumber, dateString);
   const weekData = EIGHT_WEEK_CYCLE_DATA.find((w) => w.week === weekNumber) || EIGHT_WEEK_CYCLE_DATA[0];
   const weekday = getWeekdayNameFromDate(dateString);
   const dayPlan = weekData.days.find((d) => d.day === weekday) || weekData.days[0];
@@ -564,7 +614,7 @@ export function getChefsChoiceDishesForDate(weekNumber: number, dateString: stri
       dietaryTags: ['Halaal'],
       price: 80.0,
       prices: { standard: 80.0 },
-      categoryName: "Chef's Choice",
+      categoryName: `Chef's Choice (Week ${weekNumber})`,
       menuType: 'chefs_choice',
       isAvailable: true,
     },
