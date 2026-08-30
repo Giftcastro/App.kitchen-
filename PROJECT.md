@@ -20,7 +20,7 @@
 8. [Monochromatic Minimalist Design System & Liquid Glass UI](#8-monochromatic-minimalist-design-system--liquid-glass-ui)
 9. [Mobile Application Structure (Screens 1 through 7)](#9-mobile-application-structure-screens-1-through-7)
 
----
+--- 
 
 ## 1. Executive Architecture & Multi-Tenant Model
 
@@ -511,9 +511,11 @@ Kitchen Co. features a **pure black & white luxury monochromatic design system**
   - `glassBorder`: `rgba(255, 255, 255, 0.15)` (Dark) / `rgba(0, 0, 0, 0.09)` (Light).
   - Luminous floating pill elevation with 24px corner radius.
 
-### Cutoff Auto-Assignment Rules
-- **48-Hour Business Day Cutoff:** Orders for Thursday 12:00 PM must be placed before Tuesday 10:00 AM SAST.
-- **Automatic Rollover:** Once the 10:00 AM deadline passes, Thursday is locked, and the app automatically pre-selects the earliest available day (Friday).
+### Menu Sizing & Customization Engine
+- **Portion Sizing:** Instant toggle between Standard and Large portion sizes with real-time base price calculation.
+- **Category Add-Ons:** Modular side and extra additions scoped per category (e.g. Extra Mozzarella, Potato Wedges, Sirloin Steak) with dynamic additive subtotal recalculation.
+- **Horizontal Category Slider:** Fast, sleek text tab strip with active bottom indicator bar allowing users to filter categories horizontally without visual clutter.
+- **8-Week Rotating Cycle Engine:** Full 8-week cycle with Monday-to-Friday recipes (Main Meal, Vegetarian Meal, Healthy Meal, Curry of the Day, Gourmet Sandwich) dynamically linked to calendar days and administrative week switches.
 
 ---
 
@@ -523,12 +525,13 @@ Kitchen Co. features a **pure black & white luxury monochromatic design system**
 KitchenCoV1/
 ├── App.tsx                     # Master Safe Area, ThemeProvider & Streamlined Navigation
 ├── PROJECT.md                  # Master database & architecture blueprint
+├── walkthrough.md              # Executive presentation walkthrough & developer guide
 ├── assets/
 │   └── logo.png                # Official Kitchen Co. Logo Mark
 ├── src/
 │   ├── screens/
 │   │   ├── AuthScreen.tsx            # Screen 1: Domain-Gated Auth & Phone Capture
-│   │   ├── MenuBrowserScreen.tsx     # Screen 2: Centered Logo, Search & Compressed Calendar
+│   │   ├── MenuBrowserScreen.tsx     # Screen 2: Centered Logo, Category Slider, Search & Calendar
 │   │   ├── CheckoutScreen.tsx        # Screen 3: Cart Review & PayFast Checkout
 │   │   ├── ProfileScreen.tsx         # Screen 4: Workplace Floor, Theme Engine & Settings
 │   │   ├── OrderHistoryScreen.tsx    # Screen 5: Past Orders, Invoices, Ratings & Disputes
@@ -539,7 +542,12 @@ KitchenCoV1/
 │   │   ├── BrandHeader.tsx           # Official Logo & Minimalist Typography
 │   │   ├── SearchInput.tsx           # 48px rounded universal menu search bar
 │   │   ├── DateSelector.tsx          # Compressed, minimal 64px date selector
+│   │   ├── CategorySlider.tsx        # Horizontal sliding category filter bar with active indicator
+│   │   ├── CategorySection.tsx       # Category Hero Image Banner & Dish Cards
+│   │   ├── DishCard.tsx              # Standard & Large pricing display and add button
 │   │   ├── FloatingCartBar.tsx       # Floating high-contrast cart pill with date badge
+│   │   ├── AllergyModal.tsx          # Dish Customizer Sheet (Portion Size, Add-Ons, Notes, Stepper)
+│   │   ├── CartModal.tsx             # Cart Review sheet with size & add-on line items
 │   │   ├── PayFastModal.tsx          # PayFast checkout sheet (EFT, Card, Masterpass)
 │   │   ├── OrderConfirmationModal.tsx # Post-payment confirmation with Tracker shortcut
 │   │   ├── TaxInvoiceModal.tsx       # SARS 15% VAT compliant tax invoice modal

@@ -40,13 +40,13 @@ export const AuthScreen: React.FC = () => {
   const [mode, setMode] = useState<AuthMode>('sign_in');
 
   // Sign In Form States
-  const [signInEmail, setSignInEmail] = useState<string>('alex.vanderberg@intellectdesign.com');
-  const [signInPassword, setSignInPassword] = useState<string>('corporate123');
+  const [signInEmail, setSignInEmail] = useState<string>('@intellectdesign.com');
+  const [signInPassword, setSignInPassword] = useState<string>('');
   const [showSignInPassword, setShowSignInPassword] = useState<boolean>(false);
 
   // First-Time Access Form States (with added phone number field per user request)
   const [registerEmail, setRegisterEmail] = useState<string>('');
-  const [registerPhone, setRegisterPhone] = useState<string>('+27 82 555 0192');
+  const [registerPhone, setRegisterPhone] = useState<string>('');
 
   // Forgot password state
   const [isForgotPasswordLoading, setIsForgotPasswordLoading] = useState<boolean>(false);
@@ -295,12 +295,12 @@ export const AuthScreen: React.FC = () => {
           )}
 
           {/* Quick Demo Helper Hint */}
-          <View style={[styles.demoPill, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
-            <Ionicons name="information-circle-outline" size={14} color={theme.textMuted} />
-            <Text style={[styles.demoPillText, { color: theme.textSecondary }]}>
-              Whitelisted Demo Domain: <Text style={[styles.boldText, { color: theme.textPrimary }]}>@intellectdesign.com</Text>
-            </Text>
-          </View>
+          {/*<View style={[styles.demoPill, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>*/}
+          {/*  <Ionicons name="information-circle-outline" size={14} color={theme.textMuted} />*/}
+          {/*  <Text style={[styles.demoPillText, { color: theme.textSecondary }]}>*/}
+          {/*    Whitelisted Demo Domain: <Text style={[styles.boldText, { color: theme.textPrimary }]}>@intellectdesign.com</Text>*/}
+          {/*  </Text>*/}
+          {/*</View>*/}
         </ScrollView>
       </KeyboardAvoidingView>
 

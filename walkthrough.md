@@ -64,13 +64,18 @@ graph LR
    - Access is strictly restricted to employees of verified partner companies (e.g. `@intellectdesign.com`).
    - Captures full name, work email, and corporate phone number.
    - Email verification with password initialization and recovery workflows.
-2. **14-Weekday Advance Menu Browser & Universal Search**:
+2. **14-Weekday Advance Menu Browser, Category Slider & Universal Search**:
    - **Centered Brand Identity**: Official Kitchen Co. logo centered in top header with quick-access cart counter.
    - **48-Hour SAST 10:00 AM Cutoff Engine**: Real-time cutoff calculation anchored to South Africa Standard Time (UTC+2). Orders for Thursday close strictly on Tuesday at 10:00 AM SAST. Once passed, the calendar locks that day and automatically advances to Friday.
    - **Compressed Calendar Selector**: Ultra-minimalist ~64px date selector chips showing Day, Date Number, and Month.
+   - **Horizontal Sliding Category Slider (`CategorySlider.tsx`)**: Fast, pure-text horizontal tab strip with active bottom indicator bar allowing rapid filtering across all 16 culinary categories (Ciao Italy, Stir Fry, Poke Bowl, Wraps, Burger Bar, etc.).
    - **Universal Real-Time Search**: Instant client-side search across dish titles, culinary descriptions, ingredients, and dietary categories.
    - **Dietary Classification Flags**: Halaal, Vegetarian, Vegan, Gluten-Free, Dairy-Free, Low Carb, Nut-Free tags.
-   - **Special Instructions & Allergy Modal**: Custom bottom sheet to add critical allergy alerts (e.g. peanut or shellfish warnings).
+   - **Dish Customizer & Allergy Modal (`AllergyModal.tsx`)**:
+     - **Portion Size Selection**: Standard Size vs Large Size with instant automatic base price adjustment.
+     - **Category-Scoped Add-Ons**: Modular checkboxes for category add-ons (e.g. Extra Mozzarella, Potato Wedges, Grilled Sirloin Steak) with live additive price calculations.
+     - **Special Notes / Severe Allergies**: Optional custom notes for kitchen chefs.
+     - **Dynamic Stepper & Subtotal**: Live total calculations.
 3. **Cart Review & PayFast Checkout**:
    - Date-scoped cart ensuring scheduled meals are strictly locked to their delivery weekday.
    - Free corporate delivery calculation + 15% South African VAT computation.

@@ -35,6 +35,16 @@ export type DietaryTag =
 
 export type MenuType = 'standard' | 'chefs_choice';
 
+export interface MenuAddOn {
+  name: string;
+  price: number;
+}
+
+export interface MenuItemPrices {
+  standard: number;
+  large?: number;
+}
+
 export interface MenuCategory {
   id: string;
   name: string;
@@ -43,6 +53,7 @@ export interface MenuCategory {
   heroImage: string;
   displayOrder: number;
   isActive?: boolean;
+  addOns?: MenuAddOn[];
 }
 
 export interface MenuItem {
@@ -52,7 +63,10 @@ export interface MenuItem {
   description: string;
   ingredients: string;
   dietaryTags: DietaryTag[];
-  price: number;
+  price: number; // Base standard price
+  prices?: MenuItemPrices;
+  addOns?: MenuAddOn[];
+  categoryName?: string;
   menuType: MenuType;
   isAvailable: boolean;
   calories?: number;
@@ -62,10 +76,26 @@ export interface CartItem {
   id: string;
   menuItem: MenuItem;
   quantity: number;
+  size?: 'standard' | 'large';
+  selectedAddOns?: MenuAddOn[];
   allergyNotes?: string;
   targetDeliveryDate: string; // YYYY-MM-DD
   unitPrice: number;
   totalPrice: number;
+}
+
+export interface CycleDayPlan {
+  day: 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday';
+  main_meal: string;
+  vegetarian_meal: string;
+  healthy_meal: string;
+  curry_of_the_day: string;
+  gourmet_sandwich: string;
+}
+
+export interface CycleWeekPlan {
+  week: number;
+  days: CycleDayPlan[];
 }
 
 export interface DeliveryDateOption {

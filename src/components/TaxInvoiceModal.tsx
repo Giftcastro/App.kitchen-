@@ -83,7 +83,7 @@ export const TaxInvoiceModal: React.FC<TaxInvoiceModalProps> = ({
                 <View key={item.id} style={styles.tableRow}>
                   <View style={styles.itemCol}>
                     <Text style={[styles.itemTitle, { color: theme.textPrimary }]}>
-                      {item.quantity}x {item.menuItem.name}
+                      {item.quantity}x {item.menuItem.name}{item.size === 'large' ? ' (Large)' : ''}{item.selectedAddOns && item.selectedAddOns.length > 0 ? ` (+${item.selectedAddOns.map((a) => a.name).join(', ')})` : ''}
                     </Text>
                     {item.allergyNotes ? (
                       <Text style={[styles.itemNotes, { color: theme.goldWarning }]}>

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
@@ -9,9 +9,10 @@ import {
   KeyboardAvoidingView,
   Platform,
   TouchableWithoutFeedback,
+  ScrollView,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { MenuItem, DeliveryDateOption } from '../types';
+import { MenuItem, DeliveryDateOption, MenuAddOn } from '../types';
 import { useTheme } from '../theme/ThemeContext';
 
 interface AllergyModalProps {
@@ -21,7 +22,13 @@ interface AllergyModalProps {
   selectedDateOption?: DeliveryDateOption;
   selectedDateFormatted?: string;
   onClose: () => void;
-  onConfirm: (item: MenuItem, quantity: number, notes: string) => void;
+  onConfirm: (
+    item: MenuItem,
+    quantity: number,
+    notes: string,
+    size?: 'standard' | 'large',
+    selectedAddOns?: MenuAddOn[]
+  ) => void;
 }
 
 export const AllergyModal: React.FC<AllergyModalProps> = ({
@@ -34,27 +41,61 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
   onConfirm,
 }) => {
   const activeDish = dish || item || null;
-  const { theme } = useTheme();
+  const { theme, isDark } = useTheme();
+
   const [quantity, setQuantity] = useState<number>(1);
   const [notes, setNotes] = useState<string>('');
+  const [selectedSize, setSelectedSize] = useState<'standard' | 'large'>('standard');
+  const [selectedAddOns, setSelectedAddOns] = useState<MenuAddOn[]>([]);
 
   useEffect(() => {
     if (visible) {
       setQuantity(1);
       setNotes('');
+      setSelectedSize('standard');
+      setSelectedAddOns([]);
     }
   }, [visible, activeDish]);
 
   if (!activeDish) return null;
 
+  const hasLargeOption = !!activeDish.prices?.large;
+  const standardPrice = activeDish.prices?.standard || activeDish.price;
+  const largePrice = activeDish.prices?.large || standardPrice;
+  const basePrice = selectedSize === 'large' ? largePrice : standardPrice;
+
+  const availableAddOns: MenuAddOn[] = activeDish.addOns || [];
+
+  const handleToggleAddOn = (addOn: MenuAddOn) => {
+    setSelectedAddOns((prev) => {
+      const exists = prev.some((a) => a.name === addOn.name);
+      if (exists) {
+        return prev.filter((a) => a.name !== addOn.name);
+      } else {
+        return [...prev, addOn];
+      }
+    });
+  };
+
+  const isAddOnSelected = (addOnName: string) => {
+    return selectedAddOns.some((a) => a.name === addOnName);
+  };
+
+  const addOnsTotal = selectedAddOns.reduce((sum, a) => sum + a.price, 0);
+  const singlePortionTotal = basePrice + addOnsTotal;
+  const totalCalculated = (quantity * singlePortionTotal).toFixed(2);
+
+  const dateFormatted =
+    selectedDateFormatted ||
+    (selectedDateOption
+      ? `${selectedDateOption.dayName}, ${selectedDateOption.dayNumber} ${selectedDateOption.monthName}`
+      : 'Selected Date');
+
   const handleIncrement = () => setQuantity((q) => Math.min(20, q + 1));
   const handleDecrement = () => setQuantity((q) => Math.max(1, q - 1));
 
-  const totalCalculated = (quantity * activeDish.price).toFixed(2);
-  const dateFormatted = selectedDateFormatted || (selectedDateOption ? `${selectedDateOption.dayName}, ${selectedDateOption.dayNumber} ${selectedDateOption.monthName}` : 'Selected Date');
-
   const handleAdd = () => {
-    onConfirm(activeDish, quantity, notes);
+    onConfirm(activeDish, quantity, notes, selectedSize, selectedAddOns);
     onClose();
   };
 
@@ -81,122 +122,258 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
               {/* Handle Bar */}
               <View style={[styles.handleBar, { backgroundColor: theme.surfaceBorderLight }]} />
 
-              {/* Header */}
-              <View style={styles.headerRow}>
-                <View style={styles.titleWrapper}>
-                  <Text style={[styles.dishTitle, { color: theme.textPrimary }]}>{activeDish.name}</Text>
-                  <Text style={[styles.unitPriceText, { color: theme.primary }]}>
-                    R {activeDish.price.toFixed(2)} each
-                  </Text>
+              <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
+                {/* Header */}
+                <View style={styles.headerRow}>
+                  <View style={styles.titleWrapper}>
+                    {activeDish.categoryName && (
+                      <View style={[styles.categoryBadge, { backgroundColor: theme.surfaceHighlight, borderColor: theme.surfaceBorder }]}>
+                        <Text style={[styles.categoryBadgeText, { color: theme.textSecondary }]}>
+                          {activeDish.categoryName}
+                        </Text>
+                      </View>
+                    )}
+                    <Text style={[styles.dishTitle, { color: theme.textPrimary }]}>{activeDish.name}</Text>
+                    <Text style={[styles.unitPriceText, { color: theme.primary }]}>
+                      R {singlePortionTotal.toFixed(2)} each
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    onPress={onClose}
+                    style={[styles.closeButton, { backgroundColor: theme.surface }]}
+                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                  >
+                    <Ionicons name="close" size={22} color={theme.textSecondary} />
+                  </TouchableOpacity>
                 </View>
-                <TouchableOpacity
-                  onPress={onClose}
-                  style={[styles.closeButton, { backgroundColor: theme.surface }]}
-                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                >
-                  <Ionicons name="close" size={22} color={theme.textSecondary} />
-                </TouchableOpacity>
-              </View>
 
-              {/* Fixed Recipe Notice Banner */}
-              <View
-                style={[
-                  styles.noticeBanner,
-                  {
-                    backgroundColor: theme.primaryMuted,
-                    borderColor: theme.primary,
-                  },
-                ]}
-              >
-                <Ionicons name="information-circle" size={18} color={theme.primary} />
-                <Text style={[styles.noticeText, { color: theme.textPrimary }]}>
-                  Dishes are prepared fresh to standardized recipes. Add-ons or ingredient additions are not supported.
-                </Text>
-              </View>
+                {/* 1. Size Selection (Standard vs Large) */}
+                {hasLargeOption && (
+                  <View style={styles.sectionContainer}>
+                    <Text style={[styles.sectionHeading, { color: theme.textSecondary }]}>
+                      SELECT PORTION SIZE
+                    </Text>
+                    <View style={styles.sizeRow}>
+                      <TouchableOpacity
+                        activeOpacity={0.8}
+                        onPress={() => setSelectedSize('standard')}
+                        style={[
+                          styles.sizeChip,
+                          {
+                            backgroundColor: theme.surface,
+                            borderColor: theme.surfaceBorder,
+                          },
+                          selectedSize === 'standard' && {
+                            backgroundColor: isDark ? '#FFFFFF' : '#000000',
+                            borderColor: isDark ? '#FFFFFF' : '#000000',
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.sizeChipTitle,
+                            { color: theme.textPrimary },
+                            selectedSize === 'standard' && { color: isDark ? '#000000' : '#FFFFFF' },
+                          ]}
+                        >
+                          Standard Size
+                        </Text>
+                        <Text
+                          style={[
+                            styles.sizeChipPrice,
+                            { color: theme.textSecondary },
+                            selectedSize === 'standard' && { color: isDark ? '#000000' : '#FFFFFF' },
+                          ]}
+                        >
+                          R {standardPrice.toFixed(2)}
+                        </Text>
+                      </TouchableOpacity>
 
-              {/* Special Notes & Severe Allergies Textarea */}
-              <View style={styles.fieldSection}>
-                <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>
-                  Special Notes / Severe Allergies (Optional)
-                </Text>
-                <TextInput
+                      <TouchableOpacity
+                        activeOpacity={0.8}
+                        onPress={() => setSelectedSize('large')}
+                        style={[
+                          styles.sizeChip,
+                          {
+                            backgroundColor: theme.surface,
+                            borderColor: theme.surfaceBorder,
+                          },
+                          selectedSize === 'large' && {
+                            backgroundColor: isDark ? '#FFFFFF' : '#000000',
+                            borderColor: isDark ? '#FFFFFF' : '#000000',
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.sizeChipTitle,
+                            { color: theme.textPrimary },
+                            selectedSize === 'large' && { color: isDark ? '#000000' : '#FFFFFF' },
+                          ]}
+                        >
+                          Large Size
+                        </Text>
+                        <Text
+                          style={[
+                            styles.sizeChipPrice,
+                            { color: theme.textSecondary },
+                            selectedSize === 'large' && { color: isDark ? '#000000' : '#FFFFFF' },
+                          ]}
+                        >
+                          R {largePrice.toFixed(2)}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                )}
+
+                {/* 2. Category Add-Ons (Optional) */}
+                {availableAddOns.length > 0 && (
+                  <View style={styles.sectionContainer}>
+                    <View style={styles.sectionHeaderRow}>
+                      <Text style={[styles.sectionHeading, { color: theme.textSecondary }]}>
+                        CUSTOMIZE & ADD-ONS
+                      </Text>
+                      <Text style={[styles.optionalTag, { color: theme.textMuted }]}>Optional</Text>
+                    </View>
+
+                    <View style={styles.addOnsGrid}>
+                      {availableAddOns.map((addOn) => {
+                        const selected = isAddOnSelected(addOn.name);
+                        return (
+                          <TouchableOpacity
+                            key={addOn.name}
+                            activeOpacity={0.75}
+                            onPress={() => handleToggleAddOn(addOn)}
+                            style={[
+                              styles.addOnItem,
+                              {
+                                backgroundColor: theme.surface,
+                                borderColor: theme.surfaceBorder,
+                              },
+                              selected && {
+                                borderColor: theme.primary,
+                                backgroundColor: theme.primaryMuted,
+                              },
+                            ]}
+                          >
+                            <View style={styles.addOnLeft}>
+                              <Ionicons
+                                name={selected ? 'checkbox' : 'square-outline'}
+                                size={18}
+                                color={selected ? theme.primary : theme.textMuted}
+                              />
+                              <Text style={[styles.addOnName, { color: theme.textPrimary }]}>
+                                {addOn.name}
+                              </Text>
+                            </View>
+                            <Text style={[styles.addOnPrice, { color: theme.primary }]}>
+                              +R {addOn.price.toFixed(2)}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  </View>
+                )}
+
+                {/* 3. Special Notes / Severe Allergies Textarea */}
+                <View style={styles.sectionContainer}>
+                  <Text style={[styles.sectionHeading, { color: theme.textSecondary }]}>
+                    SPECIAL NOTES / SEVERE ALLERGIES (OPTIONAL)
+                  </Text>
+                  <TextInput
+                    style={[
+                      styles.notesInput,
+                      {
+                        backgroundColor: theme.inputBackground,
+                        borderColor: theme.inputBorder,
+                        color: theme.textPrimary,
+                      },
+                    ]}
+                    placeholder="e.g. Severe peanut allergy (Chef alert only)..."
+                    placeholderTextColor={theme.textMuted}
+                    multiline
+                    numberOfLines={3}
+                    value={notes}
+                    onChangeText={setNotes}
+                    maxLength={180}
+                    textAlignVertical="top"
+                  />
+                </View>
+
+                {/* 4. Quantity Stepper */}
+                <View
                   style={[
-                    styles.notesInput,
+                    styles.stepperSection,
                     {
-                      backgroundColor: theme.inputBackground,
-                      borderColor: theme.inputBorder,
-                      color: theme.textPrimary,
+                      backgroundColor: theme.surface,
+                      borderColor: theme.surfaceBorder,
                     },
                   ]}
-                  placeholder="e.g. Severe peanut allergy (Chef alert only)..."
-                  placeholderTextColor={theme.textMuted}
-                  multiline
-                  numberOfLines={3}
-                  value={notes}
-                  onChangeText={setNotes}
-                  maxLength={180}
-                  textAlignVertical="top"
-                />
-              </View>
+                >
+                  <View>
+                    <Text style={[styles.stepperLabel, { color: theme.textPrimary }]}>
+                      Quantity
+                    </Text>
+                    <Text style={[styles.stepperSublabel, { color: theme.textSecondary }]}>
+                      Scheduled for: {dateFormatted}
+                    </Text>
+                  </View>
 
-              {/* Quantity Stepper */}
-              <View
-                style={[
-                  styles.stepperSection,
-                  {
-                    backgroundColor: theme.surface,
-                    borderColor: theme.surfaceBorder,
-                  },
-                ]}
-              >
-                <Text style={[styles.stepperLabel, { color: theme.textPrimary }]}>Quantity</Text>
-                <View style={styles.stepperControls}>
-                  <TouchableOpacity
-                    onPress={handleDecrement}
-                    disabled={quantity <= 1}
-                    style={[
-                      styles.stepperButton,
-                      {
-                        backgroundColor: theme.surfaceHighlight,
-                        borderColor: theme.surfaceBorderLight,
-                      },
-                      quantity <= 1 && styles.stepperButtonDisabled,
-                    ]}
-                  >
-                    <Ionicons
-                      name="remove"
-                      size={20}
-                      color={quantity <= 1 ? theme.buttonDisabledText : theme.textPrimary}
-                    />
-                  </TouchableOpacity>
+                  <View style={styles.stepperControls}>
+                    <TouchableOpacity
+                      onPress={handleDecrement}
+                      disabled={quantity <= 1}
+                      style={[
+                        styles.stepButton,
+                        {
+                          backgroundColor: theme.surfaceHighlight,
+                          borderColor: theme.surfaceBorder,
+                        },
+                        quantity <= 1 && styles.stepButtonDisabled,
+                      ]}
+                    >
+                      <Ionicons
+                        name="remove"
+                        size={18}
+                        color={quantity <= 1 ? theme.textMuted : theme.textPrimary}
+                      />
+                    </TouchableOpacity>
 
-                  <Text style={[styles.quantityNumber, { color: theme.textPrimary }]}>{quantity}</Text>
+                    <Text style={[styles.quantityValue, { color: theme.textPrimary }]}>
+                      {quantity}
+                    </Text>
 
-                  <TouchableOpacity
-                    onPress={handleIncrement}
-                    style={[
-                      styles.stepperButton,
-                      {
-                        backgroundColor: theme.surfaceHighlight,
-                        borderColor: theme.surfaceBorderLight,
-                      },
-                    ]}
-                  >
-                    <Ionicons name="add" size={20} color={theme.textPrimary} />
-                  </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={handleIncrement}
+                      style={[
+                        styles.stepButton,
+                        {
+                          backgroundColor: theme.surfaceHighlight,
+                          borderColor: theme.surfaceBorder,
+                        },
+                      ]}
+                    >
+                      <Ionicons name="add" size={18} color={theme.textPrimary} />
+                    </TouchableOpacity>
+                  </View>
                 </View>
-              </View>
 
-              {/* CTA Button */}
-              <TouchableOpacity
-                activeOpacity={0.85}
-                onPress={handleAdd}
-                style={[styles.ctaButton, { backgroundColor: theme.primary }]}
-              >
-                <Text style={[styles.ctaText, { color: theme.textInverse }]}>
-                  Add to {dateFormatted} Order • R {totalCalculated}
-                </Text>
-              </TouchableOpacity>
+                {/* 5. Add to Order Button */}
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  onPress={handleAdd}
+                  style={[
+                    styles.confirmButton,
+                    { backgroundColor: isDark ? '#FFFFFF' : '#000000' },
+                  ]}
+                >
+                  <Text style={[styles.confirmButtonText, { color: isDark ? '#000000' : '#FFFFFF' }]}>
+                    Add to Order • R {totalCalculated}
+                  </Text>
+                </TouchableOpacity>
+              </ScrollView>
             </KeyboardAvoidingView>
           </TouchableWithoutFeedback>
         </View>
@@ -208,38 +385,51 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.7)',
+    backgroundColor: 'rgba(0, 0, 0, 0.7)',
     justifyContent: 'flex-end',
   },
   bottomSheet: {
-    borderTopLeftRadius: 26,
-    borderTopRightRadius: 26,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
     paddingHorizontal: 20,
     paddingTop: 12,
-    paddingBottom: Platform.OS === 'ios' ? 38 : 24,
+    paddingBottom: Platform.OS === 'ios' ? 36 : 24,
+    maxHeight: '92%',
     borderTopWidth: 1,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: -4 },
-    shadowOpacity: 0.35,
-    shadowRadius: 10,
-    elevation: 12,
   },
   handleBar: {
     width: 44,
     height: 4,
     borderRadius: 2,
     alignSelf: 'center',
-    marginBottom: 16,
+    marginBottom: 14,
+  },
+  scrollContent: {
+    paddingBottom: 10,
   },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     justifyContent: 'space-between',
-    marginBottom: 14,
+    marginBottom: 16,
   },
   titleWrapper: {
     flex: 1,
     paddingRight: 12,
+    gap: 4,
+  },
+  categoryBadge: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    borderWidth: 1,
+    marginBottom: 2,
+  },
+  categoryBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.5,
   },
   dishTitle: {
     fontSize: 18,
@@ -247,84 +437,133 @@ const styles = StyleSheet.create({
     lineHeight: 24,
   },
   unitPriceText: {
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '700',
-    marginTop: 4,
+    marginTop: 2,
   },
   closeButton: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  noticeBanner: {
+  sectionContainer: {
+    marginBottom: 16,
+  },
+  sectionHeaderRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    borderWidth: 0.8,
-    borderRadius: 12,
-    padding: 12,
-    gap: 10,
-    marginBottom: 16,
-  },
-  noticeText: {
-    flex: 1,
-    fontSize: 12,
-    fontWeight: '500',
-    lineHeight: 17,
-  },
-  fieldSection: {
-    marginBottom: 16,
-  },
-  fieldLabel: {
-    fontSize: 13,
-    fontWeight: '600',
+    justifyContent: 'space-between',
+    alignItems: 'center',
     marginBottom: 8,
   },
-  notesInput: {
-    borderWidth: 1,
-    borderRadius: 12,
-    padding: 12,
+  sectionHeading: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+    marginBottom: 8,
+  },
+  optionalTag: {
+    fontSize: 11,
+    fontWeight: '500',
+  },
+  sizeRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  sizeChip: {
+    flex: 1,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+  },
+  sizeChipTitle: {
     fontSize: 14,
-    minHeight: 74,
+    fontWeight: '700',
+  },
+  sizeChipPrice: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  addOnsGrid: {
+    gap: 8,
+  },
+  addOnItem: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  addOnLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1,
+  },
+  addOnName: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  addOnPrice: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  notesInput: {
+    borderRadius: 12,
+    borderWidth: 1,
+    padding: 12,
+    fontSize: 13,
+    minHeight: 70,
   },
   stepperSection: {
     flexDirection: 'row',
-    alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 20,
-    padding: 12,
+    alignItems: 'center',
+    padding: 14,
     borderRadius: 14,
     borderWidth: 1,
+    marginBottom: 16,
   },
   stepperLabel: {
     fontSize: 15,
     fontWeight: '700',
   },
+  stepperSublabel: {
+    fontSize: 11,
+    fontWeight: '500',
+    marginTop: 2,
+  },
   stepperControls: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
+    gap: 12,
   },
-  stepperButton: {
+  stepButton: {
     width: 36,
     height: 36,
     borderRadius: 18,
-    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    borderWidth: 1,
   },
-  stepperButtonDisabled: {
+  stepButtonDisabled: {
     opacity: 0.4,
   },
-  quantityNumber: {
-    fontSize: 17,
+  quantityValue: {
+    fontSize: 16,
     fontWeight: '800',
     minWidth: 20,
     textAlign: 'center',
   },
-  ctaButton: {
-    borderRadius: 14,
+  confirmButton: {
+    borderRadius: 16,
     paddingVertical: 16,
     alignItems: 'center',
     justifyContent: 'center',
@@ -333,11 +572,11 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.25,
     shadowRadius: 8,
     elevation: 6,
+    marginTop: 4,
   },
-  ctaText: {
+  confirmButtonText: {
     fontSize: 15,
     fontWeight: '800',
-    color: '#FFFFFF',
     letterSpacing: 0.2,
   },
 });

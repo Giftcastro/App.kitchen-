@@ -188,8 +188,8 @@ export const OrderHistoryScreen: React.FC<OrderHistoryScreenProps> = ({
                 <View style={styles.itemsSummary}>
                   {order.items.map((item) => (
                     <View key={item.id} style={styles.itemRow}>
-                      <Text style={[styles.itemText, { color: theme.textPrimary }]}>
-                        {item.quantity}x {item.menuItem.name}
+                      <Text style={[styles.itemText, { color: theme.textPrimary }]} numberOfLines={2}>
+                        {item.quantity}x {item.menuItem.name}{item.size === 'large' ? ' (Large)' : ''}{item.selectedAddOns && item.selectedAddOns.length > 0 ? ` (+${item.selectedAddOns.map((a) => a.name).join(', ')})` : ''}
                       </Text>
                       <Text style={[styles.itemPriceText, { color: theme.textSecondary }]}>
                         R {item.totalPrice.toFixed(2)}

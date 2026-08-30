@@ -139,9 +139,23 @@ export const CartModal: React.FC<CartModalProps> = ({
                 >
                   <View style={styles.itemTopRow}>
                     <View style={styles.itemInfo}>
-                      <Text style={[styles.itemName, { color: theme.textPrimary }]}>
-                        {cartItem.menuItem.name}
-                      </Text>
+                      <View style={styles.itemNameRow}>
+                        <Text style={[styles.itemName, { color: theme.textPrimary }]}>
+                          {cartItem.menuItem.name}
+                        </Text>
+                        {cartItem.size === 'large' && (
+                          <View style={[styles.sizeTag, { backgroundColor: theme.surfaceHighlight, borderColor: theme.surfaceBorder }]}>
+                            <Text style={[styles.sizeTagText, { color: theme.textPrimary }]}>Large</Text>
+                          </View>
+                        )}
+                      </View>
+
+                      {cartItem.selectedAddOns && cartItem.selectedAddOns.length > 0 && (
+                        <Text style={[styles.itemAddOnsText, { color: theme.textSecondary }]}>
+                          + {cartItem.selectedAddOns.map((a) => `${a.name} (+R${a.price.toFixed(0)})`).join(', ')}
+                        </Text>
+                      )}
+
                       <Text style={[styles.itemUnit, { color: theme.textSecondary }]}>
                         R {cartItem.unitPrice.toFixed(2)} each
                       </Text>
@@ -330,6 +344,28 @@ const styles = StyleSheet.create({
   itemInfo: {
     flex: 1,
     paddingRight: 8,
+  },
+  itemNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  sizeTag: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+    borderWidth: 1,
+  },
+  sizeTagText: {
+    fontSize: 9,
+    fontWeight: '800',
+    letterSpacing: 0.2,
+  },
+  itemAddOnsText: {
+    fontSize: 11,
+    fontWeight: '500',
+    marginTop: 2,
   },
   itemName: {
     fontSize: 14,

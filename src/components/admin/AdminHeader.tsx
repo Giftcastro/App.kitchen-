@@ -73,7 +73,7 @@ export const AdminHeader: React.FC = () => {
               { color: role === 'admin' ? theme.goldWarning : theme.success },
             ]}
           >
-            {role === 'admin' ? '👑 System Administrator' : '👨‍🍳 Head Chef / Dispatch Lead'}
+            {role === 'admin' ? 'System Administrator' : '👨‍🍳 Head Chef / Dispatch Lead'}
           </Text>
         </View>
 

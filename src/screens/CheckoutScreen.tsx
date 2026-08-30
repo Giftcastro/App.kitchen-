@@ -176,9 +176,23 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
                   style={[styles.itemRow, { borderBottomColor: theme.surfaceBorder }]}
                 >
                   <View style={styles.itemInfo}>
-                    <Text style={[styles.itemTitle, { color: theme.textPrimary }]}>
-                      {cartItem.menuItem.name}
-                    </Text>
+                    <View style={styles.itemNameRow}>
+                      <Text style={[styles.itemTitle, { color: theme.textPrimary }]}>
+                        {cartItem.menuItem.name}
+                      </Text>
+                      {cartItem.size === 'large' && (
+                        <View style={[styles.sizeTag, { backgroundColor: theme.surfaceHighlight, borderColor: theme.surfaceBorder }]}>
+                          <Text style={[styles.sizeTagText, { color: theme.textPrimary }]}>Large</Text>
+                        </View>
+                      )}
+                    </View>
+
+                    {cartItem.selectedAddOns && cartItem.selectedAddOns.length > 0 && (
+                      <Text style={[styles.itemAddOnsText, { color: theme.textSecondary }]}>
+                        + {cartItem.selectedAddOns.map((a) => `${a.name} (+R${a.price.toFixed(0)})`).join(', ')}
+                      </Text>
+                    )}
+
                     <Text style={[styles.itemPrice, { color: theme.primary }]}>
                       R {cartItem.totalPrice.toFixed(2)} ({cartItem.quantity} x R {cartItem.unitPrice.toFixed(2)})
                     </Text>
@@ -455,6 +469,28 @@ const styles = StyleSheet.create({
   itemInfo: {
     flex: 1,
     paddingRight: 10,
+  },
+  itemNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  sizeTag: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+    borderWidth: 1,
+  },
+  sizeTagText: {
+    fontSize: 9,
+    fontWeight: '800',
+    letterSpacing: 0.2,
+  },
+  itemAddOnsText: {
+    fontSize: 11,
+    fontWeight: '500',
+    marginTop: 2,
   },
   itemTitle: {
     fontSize: 14,

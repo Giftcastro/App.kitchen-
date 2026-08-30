@@ -64,6 +64,11 @@ export const DishCard: React.FC<DishCardProps> = ({
         <Text style={[styles.price, { color: theme.primary }]}>
           R {item.price.toFixed(2)}
         </Text>
+        {item.prices?.large && (
+          <Text style={[styles.largeSubPrice, { color: theme.textSecondary }]}>
+            Large R {item.prices.large.toFixed(2)}
+          </Text>
+        )}
 
         <TouchableOpacity
           activeOpacity={0.7}
@@ -153,8 +158,13 @@ const styles = StyleSheet.create({
   price: {
     fontSize: 16,
     fontWeight: '800',
-    marginBottom: 10,
+    marginBottom: 2,
     letterSpacing: -0.3,
+  },
+  largeSubPrice: {
+    fontSize: 10,
+    fontWeight: '600',
+    marginBottom: 8,
   },
   addButton: {
     width: 40,

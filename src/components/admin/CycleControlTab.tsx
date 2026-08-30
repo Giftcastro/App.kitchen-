@@ -36,7 +36,7 @@ export const CycleControlTab: React.FC = () => {
     );
   };
 
-  const activeWeek = cycleWeeks.find((w) => w.weekNumber === activeCycleWeekNumber) || cycleWeeks[2];
+  const activeWeek = cycleWeeks.find((w) => w.weekNumber === activeCycleWeekNumber) || cycleWeeks[0];
 
   return (
     <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>

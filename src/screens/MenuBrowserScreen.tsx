@@ -19,11 +19,13 @@ import { SearchInput } from '../components/SearchInput';
 import { DateSelector } from '../components/DateSelector';
 import { CutoffBanner } from '../components/CutoffBanner';
 import { MenuSegmentToggle } from '../components/MenuSegmentToggle';
+import { CategorySlider } from '../components/CategorySlider';
 import { CategorySection } from '../components/CategorySection';
 import { AllergyModal } from '../components/AllergyModal';
 import { FloatingCartBar } from '../components/FloatingCartBar';
 import { CartModal } from '../components/CartModal';
-import { MenuItem, MenuType } from '../types';
+import { MenuItem, MenuType, MenuAddOn } from '../types';
+import { getChefsChoiceDishesForDate, INITIAL_CYCLE_WEEKS } from '../data/mockData';
 
 interface MenuBrowserScreenProps {
   onNavigateToCheckout?: () => void;
@@ -46,6 +48,7 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
     activeDateCartItems,
     menuItems,
     categories: allCategories,
+    activeCycleWeekNumber,
   } = useCart();
 
   const {
@@ -57,6 +60,7 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
   } = useDeliveryCalendar();
 
   const [activeMenuType, setActiveMenuType] = useState<MenuType>('standard');
+  const [selectedCategoryTab, setSelectedCategoryTab] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedDishForModal, setSelectedDishForModal] = useState<MenuItem | null>(null);
   const [isAllergyModalVisible, setIsAllergyModalVisible] = useState<boolean>(false);
@@ -66,22 +70,46 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
   const dateItems = activeDateCartItems(selectedDate);
 
   // Filter categories matching active menu type
-  const categories = useMemo(() => {
-    return allCategories.filter((cat) => cat.menuType === activeMenuType).sort(
-      (a, b) => a.displayOrder - b.displayOrder
-    );
+  const availableCategories = useMemo(() => {
+    return allCategories
+      .filter((cat) => cat.menuType === activeMenuType && cat.isActive !== false)
+      .sort((a, b) => a.displayOrder - b.displayOrder);
   }, [allCategories, activeMenuType]);
 
-  // Real-time client-side search across name, description, ingredients, and category
+  // Reset selected category tab when switching menu type
+  const handleMenuTypeChange = (type: MenuType) => {
+    setActiveMenuType(type);
+    setSelectedCategoryTab('all');
+  };
+
+  // Generate or retrieve dishes matching the active menu type & date
+  const effectiveDishes = useMemo(() => {
+    if (activeMenuType === 'chefs_choice') {
+      return getChefsChoiceDishesForDate(activeCycleWeekNumber || 1, selectedDate);
+    }
+    return menuItems.filter((dish) => dish.menuType === 'standard' && dish.isAvailable !== false);
+  }, [activeMenuType, activeCycleWeekNumber, selectedDate, menuItems]);
+
+  // Active Cycle Week title info
+  const activeCycleWeekInfo = useMemo(() => {
+    return INITIAL_CYCLE_WEEKS.find((w) => w.weekNumber === (activeCycleWeekNumber || 1)) || INITIAL_CYCLE_WEEKS[0];
+  }, [activeCycleWeekNumber]);
+
+  // Filtered categories with dishes, accounting for category slider selection and search query
   const filteredCategoriesWithDishes = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
 
-    return categories
+    const targetCategories =
+      selectedCategoryTab === 'all'
+        ? availableCategories
+        : availableCategories.filter((c) => c.id === selectedCategoryTab);
+
+    return targetCategories
       .map((category) => {
         const categoryMatches = category.name.toLowerCase().includes(query);
 
-        const matchingDishes = menuItems.filter((dish) => {
-          if (dish.categoryId !== category.id || dish.menuType !== activeMenuType || !dish.isAvailable) {
+        const matchingDishes = effectiveDishes.filter((dish) => {
+          if (activeMenuType === 'standard' && dish.categoryId !== category.id) {
             return false;
           }
           if (!query) return true;
@@ -95,13 +123,29 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
           );
         });
 
+        // For Chef's Choice, dynamically update category name to display active week
+        const displayCategory =
+          activeMenuType === 'chefs_choice'
+            ? {
+                ...category,
+                name: `Week ${activeCycleWeekInfo.weekNumber}: ${activeCycleWeekInfo.title}`,
+              }
+            : category;
+
         return {
-          category,
+          category: displayCategory,
           dishes: matchingDishes,
         };
       })
       .filter((group) => group.dishes.length > 0);
-  }, [categories, menuItems, activeMenuType, searchQuery]);
+  }, [
+    availableCategories,
+    selectedCategoryTab,
+    effectiveDishes,
+    activeMenuType,
+    activeCycleWeekInfo,
+    searchQuery,
+  ]);
 
   const totalMatchingDishesCount = useMemo(() => {
     return filteredCategoriesWithDishes.reduce((acc, g) => acc + g.dishes.length, 0);
@@ -119,8 +163,14 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
     setIsAllergyModalVisible(true);
   };
 
-  const handleConfirmAddToCart = (item: MenuItem, quantity: number, notes: string) => {
-    addItem(item, quantity, notes, selectedDate);
+  const handleConfirmAddToCart = (
+    item: MenuItem,
+    quantity: number,
+    notes: string,
+    size: 'standard' | 'large' = 'standard',
+    selectedAddOns: MenuAddOn[] = []
+  ) => {
+    addItem(item, quantity, notes, selectedDate, size, selectedAddOns);
   };
 
   return (
@@ -163,7 +213,7 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
         value={searchQuery}
         onChangeText={setSearchQuery}
         onClear={() => setSearchQuery('')}
-        placeholder="Search dishes, ingredients (e.g. Curry, Salmon, Vegan)..."
+        placeholder="Search dishes, ingredients (e.g. Pasta, Salmon, Wrap)..."
       />
 
       {/* 3. Minimal Compressed Date Selector */}
@@ -176,16 +226,25 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
       {/* 4. Cutoff Notice Banner */}
       <CutoffBanner selectedOption={selectedDateOption} />
 
+      {/* 5. Menu Segment Toggle (Standard Classics vs Chef's Choice) */}
+      <MenuSegmentToggle
+        activeMenuType={activeMenuType}
+        onMenuTypeChange={handleMenuTypeChange}
+      />
+
+      {/* 6. Horizontal Sliding Category Filter Bar */}
+      {availableCategories.length > 1 && (
+        <CategorySlider
+          categories={availableCategories}
+          selectedCategoryId={selectedCategoryTab}
+          onSelectCategory={setSelectedCategoryTab}
+        />
+      )}
+
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContainer}
       >
-        {/* 5. Menu Segment Toggle */}
-        <MenuSegmentToggle
-          activeMenuType={activeMenuType}
-          onMenuTypeChange={setActiveMenuType}
-        />
-
         {/* Search Results Summary when Query is Active */}
         {searchQuery.trim().length > 0 && (
           <View style={styles.searchSummaryRow}>
@@ -195,7 +254,7 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
           </View>
         )}
 
-        {/* 6. Category & Dish List or Empty Search State */}
+        {/* 7. Category & Dish List or Empty Search State */}
         {filteredCategoriesWithDishes.length === 0 ? (
           <View style={[styles.emptySearchContainer, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
             <Ionicons name="search" size={40} color={theme.textMuted} />
@@ -203,10 +262,13 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
               No dishes found for '{searchQuery}'
             </Text>
             <Text style={[styles.emptySearchSubtitle, { color: theme.textSecondary }]}>
-              Try checking your spelling or exploring our categories above.
+              Try checking your spelling or exploring other categories.
             </Text>
             <TouchableOpacity
-              onPress={() => setSearchQuery('')}
+              onPress={() => {
+                setSearchQuery('');
+                setSelectedCategoryTab('all');
+              }}
               style={[styles.clearSearchBtn, { backgroundColor: isDark ? '#FFFFFF' : '#000000' }]}
             >
               <Text style={[styles.clearSearchBtnText, { color: isDark ? '#000000' : '#FFFFFF' }]}>
@@ -239,7 +301,7 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
         />
       )}
 
-      {/* Allergy & Special Instructions Bottom Sheet Modal */}
+      {/* Dish Customizer & Allergy Modal (Portion Size, Add-Ons, Notes, Stepper) */}
       <AllergyModal
         visible={isAllergyModalVisible}
         dish={selectedDishForModal}
@@ -294,17 +356,17 @@ const styles = StyleSheet.create({
     height: 28,
   },
   headerBrandText: {
-    fontSize: 17,
-    fontWeight: '900',
-    letterSpacing: -0.4,
+    fontSize: 18,
+    fontWeight: '800',
+    letterSpacing: -0.3,
   },
   cartIconBtn: {
     width: 38,
     height: 38,
-    borderRadius: 12,
-    borderWidth: 1,
+    borderRadius: 19,
     alignItems: 'center',
     justifyContent: 'center',
+    borderWidth: 1,
     position: 'relative',
   },
   cartBadge: {
@@ -321,26 +383,26 @@ const styles = StyleSheet.create({
   },
   cartBadgeText: {
     fontSize: 10,
-    fontWeight: '900',
+    fontWeight: '800',
   },
   scrollContainer: {
-    paddingBottom: 110,
+    paddingBottom: 90,
   },
   searchSummaryRow: {
     paddingHorizontal: 16,
-    paddingVertical: 8,
+    paddingVertical: 6,
   },
   searchSummaryText: {
     fontSize: 13,
   },
   searchSummaryBold: {
-    fontWeight: '800',
+    fontWeight: '700',
   },
   emptySearchContainer: {
     marginHorizontal: 16,
-    marginTop: 24,
-    padding: 28,
-    borderRadius: 18,
+    marginTop: 20,
+    padding: 30,
+    borderRadius: 16,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -348,17 +410,17 @@ const styles = StyleSheet.create({
   },
   emptySearchTitle: {
     fontSize: 16,
-    fontWeight: '800',
+    fontWeight: '700',
+    marginTop: 6,
     textAlign: 'center',
   },
   emptySearchSubtitle: {
     fontSize: 13,
     textAlign: 'center',
-    lineHeight: 18,
+    marginBottom: 12,
   },
   clearSearchBtn: {
-    marginTop: 12,
-    paddingHorizontal: 18,
+    paddingHorizontal: 16,
     paddingVertical: 10,
     borderRadius: 10,
   },
@@ -367,6 +429,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   footerSpacing: {
-    height: 40,
+    height: 30,
   },
 });

@@ -10,6 +10,7 @@ import {
   CorporateAccount,
   AggregatedPrepItem,
   BatchSiteGroup,
+  MenuAddOn,
 } from '../types';
 import {
   MOCK_ORDER_HISTORY,
@@ -38,7 +39,14 @@ interface CartContextType {
   latestPlacedOrder: OrderHistoryItem | null;
   activeTrackerOrder: OrderHistoryItem | null;
   activeDateCartItems: (deliveryDate: string) => CartItem[];
-  addItem: (menuItem: MenuItem, quantity: number, allergyNotes?: string, deliveryDate?: string) => void;
+  addItem: (
+    menuItem: MenuItem,
+    quantity: number,
+    allergyNotes?: string,
+    deliveryDate?: string,
+    size?: 'standard' | 'large',
+    selectedAddOns?: MenuAddOn[]
+  ) => void;
   updateQuantity: (itemId: string, newQuantity: number) => void;
   removeItem: (itemId: string) => void;
   clearCartForDate: (deliveryDate: string) => void;
@@ -92,7 +100,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [categories, setCategories] = useState<MenuCategory[]>(INITIAL_CATEGORIES);
   const [cycleWeeks, setCycleWeeks] = useState<CycleWeekConfig[]>(INITIAL_CYCLE_WEEKS);
   const [corporateAccounts, setCorporateAccounts] = useState<CorporateAccount[]>(INITIAL_CORPORATE_ACCOUNTS);
-  const [activeCycleWeekNumber, setActiveCycleWeekNumber] = useState<number>(3);
+  const [activeCycleWeekNumber, setActiveCycleWeekNumber] = useState<number>(1);
   const [isAdvanceCycleLocked, setIsAdvanceCycleLocked] = useState<boolean>(false);
   const [latestPlacedOrder, setLatestPlacedOrder] = useState<OrderHistoryItem | null>(null);
   const [isCartModalOpen, setIsCartModalOpen] = useState<boolean>(false);
@@ -139,15 +147,27 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     menuItem: MenuItem,
     quantity: number,
     allergyNotes?: string,
-    deliveryDate?: string
+    deliveryDate?: string,
+    size: 'standard' | 'large' = 'standard',
+    selectedAddOns: MenuAddOn[] = []
   ) => {
     if (quantity <= 0 || !deliveryDate) return;
+
+    const basePrice = (size === 'large' && menuItem.prices?.large)
+      ? menuItem.prices.large
+      : (menuItem.prices?.standard || menuItem.price);
+    const addOnsTotal = (selectedAddOns || []).reduce((sum, a) => sum + a.price, 0);
+    const unitPrice = basePrice + addOnsTotal;
+
+    const addOnsKey = (selectedAddOns || []).map((a) => a.name).sort().join('|');
 
     setCartItems((prevItems) => {
       const existingIndex = prevItems.findIndex(
         (item) =>
           item.menuItem.id === menuItem.id &&
           item.targetDeliveryDate === deliveryDate &&
+          (item.size || 'standard') === size &&
+          ((item.selectedAddOns || []).map((a) => a.name).sort().join('|') === addOnsKey) &&
           (item.allergyNotes || '').trim() === (allergyNotes || '').trim()
       );
 
@@ -167,10 +187,12 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         id: `cart_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
         menuItem,
         quantity,
+        size,
+        selectedAddOns: selectedAddOns.length > 0 ? selectedAddOns : undefined,
         allergyNotes: allergyNotes?.trim() || undefined,
         targetDeliveryDate: deliveryDate,
-        unitPrice: menuItem.price,
-        totalPrice: quantity * menuItem.price,
+        unitPrice,
+        totalPrice: quantity * unitPrice,
       };
 
       return [...prevItems, newItem];
