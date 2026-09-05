@@ -51,16 +51,16 @@ export function parseDateISO(isoStr: string): Date {
 
 /**
  * Calculates the exact cutoff deadline timestamp for a given delivery date.
- * Rule: 48 business hours advance notice + 10:00 AM SAST cutoff.
- * If delivery is Wednesday -> Cutoff is Monday 10:00 AM SAST (2 business days prior).
- * If delivery is Thursday -> Cutoff is Tuesday 10:00 AM SAST.
- * If delivery is Friday -> Cutoff is Wednesday 10:00 AM SAST.
- * If delivery is Monday -> Cutoff is Thursday 10:00 AM SAST (2 business days prior).
- * If delivery is Tuesday -> Cutoff is Friday 10:00 AM SAST (2 business days prior).
+ * Rule: 48 business hours advance notice + 9:00 AM SAST cutoff.
+ * If delivery is Wednesday -> Cutoff is Monday 9:00 AM SAST (2 business days prior).
+ * If delivery is Thursday -> Cutoff is Tuesday 9:00 AM SAST.
+ * If delivery is Friday -> Cutoff is Wednesday 9:00 AM SAST.
+ * If delivery is Monday -> Cutoff is Thursday 9:00 AM SAST (2 business days prior).
+ * If delivery is Tuesday -> Cutoff is Friday 9:00 AM SAST (2 business days prior).
  */
 export function calculateCutoffDate(deliveryDate: Date): Date {
   const cutoff = new Date(deliveryDate);
-  cutoff.setHours(10, 0, 0, 0);
+  cutoff.setHours(9, 0, 0, 0);
 
   let businessDaysToSubtract = 2;
   while (businessDaysToSubtract > 0) {
@@ -75,18 +75,18 @@ export function calculateCutoffDate(deliveryDate: Date): Date {
 }
 
 /**
- * Generates the list of 14 valid upcoming weekdays (Monday to Friday) in SAST,
- * evaluating 48-hour cutoff and public holidays.
+ * Generates the list of valid upcoming weekdays (Monday to Friday) in SAST for 1 whole week in advance (5 weekdays),
+ * evaluating 48-hour 9:00 AM SAST cutoff and public holidays.
  */
-export function generate14WeekdayOptions(referenceDate?: Date): DeliveryDateOption[] {
+export function generateWeekdayOptions(referenceDate?: Date, count: number = 5): DeliveryDateOption[] {
   const nowSAST = referenceDate || getNowInSAST();
   const options: DeliveryDateOption[] = [];
 
   let candidateDate = new Date(nowSAST);
   candidateDate.setHours(0, 0, 0, 0);
 
-  // We want the next 14 business weekdays (Mon-Fri)
-  while (options.length < 14) {
+  // Next 5 business weekdays (1 whole week advance)
+  while (options.length < count) {
     candidateDate.setDate(candidateDate.getDate() + 1);
     const dayOfWeek = candidateDate.getDay();
 
@@ -115,13 +115,13 @@ export function generate14WeekdayOptions(referenceDate?: Date): DeliveryDateOpti
 
     const fullFormattedDate = `${fullDayName}, ${dayNumber} ${monthName} ${year}`;
 
-    // Cutoff deadline description
+    // Cutoff deadline description (9:00 AM SAST)
     const cutoffDayOfWeek = FULL_DAY_NAMES[cutoffDate.getDay()];
     const cutoffDayNum = cutoffDate.getDate();
     const cutoffMonth = MONTH_NAMES[cutoffDate.getMonth()];
-    const cutoffDeadlineFormatted = `${cutoffDayOfWeek}, ${cutoffDayNum} ${cutoffMonth} at 10:00 AM SAST`;
+    const cutoffDeadlineFormatted = `${cutoffDayOfWeek}, ${cutoffDayNum} ${cutoffMonth} at 9:00 AM SAST`;
 
-    const noticeBannerText = `Orders for ${fullDayName}, ${dayNumber} ${fullMonthName} 12:00 PM must be placed before ${cutoffDayOfWeek} 10:00 AM SAST.`;
+    const noticeBannerText = `Orders for ${fullDayName}, ${dayNumber} ${fullMonthName} 12:00 PM must be placed before ${cutoffDayOfWeek} 9:00 AM SAST.`;
 
     options.push({
       dateString: isoString,
@@ -141,3 +141,6 @@ export function generate14WeekdayOptions(referenceDate?: Date): DeliveryDateOpti
 
   return options;
 }
+
+// Alias for backwards compatibility with existing imports
+export const generate14WeekdayOptions = generateWeekdayOptions;

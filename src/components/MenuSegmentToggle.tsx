@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { MenuType } from '../types';
 import { useTheme } from '../theme/ThemeContext';
+import { typography } from '../theme';
 
 interface MenuSegmentToggleProps {
   activeMenuType: MenuType;
@@ -12,7 +13,7 @@ export const MenuSegmentToggle: React.FC<MenuSegmentToggleProps> = ({
   activeMenuType,
   onMenuTypeChange,
 }) => {
-  const { theme } = useTheme();
+  const { theme, isDark } = useTheme();
 
   return (
     <View
@@ -32,8 +33,8 @@ export const MenuSegmentToggle: React.FC<MenuSegmentToggleProps> = ({
           activeMenuType === 'standard' && [
             styles.buttonActive,
             {
-              backgroundColor: theme.surfaceElevated,
-              borderColor: theme.surfaceBorderLight,
+              backgroundColor: isDark ? '#242426' : '#121212',
+              borderColor: isDark ? '#3C3C42' : '#000000',
             },
           ],
         ]}
@@ -41,10 +42,10 @@ export const MenuSegmentToggle: React.FC<MenuSegmentToggleProps> = ({
         <Text
           style={[
             styles.text,
-            { color: theme.textSecondary },
+            { color: theme.textSecondary, fontFamily: typography.bodyBold },
             activeMenuType === 'standard' && [
               styles.textActive,
-              { color: theme.textPrimary },
+              { color: isDark ? '#F7F2E8' : '#FFFFFF' },
             ],
           ]}
         >
@@ -60,8 +61,8 @@ export const MenuSegmentToggle: React.FC<MenuSegmentToggleProps> = ({
           activeMenuType === 'chefs_choice' && [
             styles.buttonActive,
             {
-              backgroundColor: theme.surfaceElevated,
-              borderColor: theme.surfaceBorderLight,
+              backgroundColor: isDark ? '#242426' : '#121212',
+              borderColor: isDark ? '#3C3C42' : '#000000',
             },
           ],
         ]}
@@ -70,10 +71,10 @@ export const MenuSegmentToggle: React.FC<MenuSegmentToggleProps> = ({
           <Text
             style={[
               styles.text,
-              { color: theme.textSecondary },
+              { color: theme.textSecondary, fontFamily: typography.bodyBold },
               activeMenuType === 'chefs_choice' && [
                 styles.textActive,
-                { color: theme.textPrimary },
+                { color: isDark ? '#F7F2E8' : '#FFFFFF' },
               ],
             ]}
           >
@@ -83,12 +84,22 @@ export const MenuSegmentToggle: React.FC<MenuSegmentToggleProps> = ({
             style={[
               styles.cycleBadge,
               {
-                backgroundColor: theme.primaryMuted,
-                borderColor: theme.primary,
+                backgroundColor: activeMenuType === 'chefs_choice' ? (isDark ? '#333336' : '#2A2A2E') : theme.surfaceHighlight,
+                borderColor: theme.surfaceBorder,
               },
             ]}
           >
-            <Text style={[styles.cycleBadgeText, { color: theme.primary }]}>Week Cycle</Text>
+            <Text
+              style={[
+                styles.cycleBadgeText,
+                {
+                  color: activeMenuType === 'chefs_choice' ? '#FFFFFF' : theme.textPrimary,
+                  fontFamily: typography.bodyBold,
+                },
+              ]}
+            >
+              Week Cycle
+            </Text>
           </View>
         </View>
       </TouchableOpacity>
@@ -116,7 +127,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.2,
+    shadowOpacity: 0.15,
     shadowRadius: 3,
     elevation: 2,
   },
@@ -126,8 +137,8 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   text: {
-    fontSize: 13,
-    fontWeight: '600',
+    fontSize: 14,
+    letterSpacing: 0.2,
   },
   textActive: {
     fontWeight: '700',
@@ -139,7 +150,7 @@ const styles = StyleSheet.create({
     borderWidth: 0.5,
   },
   cycleBadgeText: {
-    fontSize: 9,
+    fontSize: 10,
     fontWeight: '700',
   },
 });

@@ -3,6 +3,7 @@ import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { MenuItem } from '../types';
 import { useTheme } from '../theme/ThemeContext';
+import { typography } from '../theme';
 
 interface DishCardProps {
   item: MenuItem;
@@ -30,13 +31,17 @@ export const DishCard: React.FC<DishCardProps> = ({
     >
       {/* Left Column: Title, Ingredients & Tags */}
       <View style={styles.leftColumn}>
-        <Text style={[styles.title, { color: theme.textPrimary }]}>{item.name}</Text>
-        <Text style={[styles.description, { color: theme.textSecondary }]}>{item.description}</Text>
+        <Text style={[styles.title, { color: theme.textPrimary, fontFamily: typography.heading }]}>{item.name}</Text>
+        {Boolean(item.description && item.description.trim()) && (
+          <Text style={[styles.description, { color: theme.textSecondary, fontFamily: typography.body }]}>{item.description}</Text>
+        )}
 
-        <Text style={[styles.ingredientsLabel, { color: theme.textMuted }]}>
-          <Text style={[styles.ingredientsPrefix, { color: theme.textSecondary }]}>Ingredients: </Text>
-          {item.ingredients}
-        </Text>
+        {Boolean(item.ingredients && item.ingredients.trim()) && (
+          <Text style={[styles.ingredientsLabel, { color: theme.textMuted, fontFamily: typography.body }]}>
+            <Text style={[styles.ingredientsPrefix, { color: theme.textSecondary, fontFamily: typography.bodyBold }]}>Ingredients: </Text>
+            {item.ingredients}
+          </Text>
+        )}
 
         {/* Dietary Tag Badges */}
         {item.dietaryTags && item.dietaryTags.length > 0 && (

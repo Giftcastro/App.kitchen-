@@ -1,7 +1,13 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { View, ActivityIndicator, StyleSheet } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
+import { useFonts } from 'expo-font';
+import {
+  RobotoCondensed_400Regular,
+  RobotoCondensed_500Medium,
+  RobotoCondensed_700Bold,
+} from '@expo-google-fonts/roboto-condensed';
 import { ThemeProvider, useTheme } from './src/theme/ThemeContext';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { CartProvider, useCart } from './src/context/CartContext';
@@ -22,12 +28,28 @@ const MainNavigator: React.FC = () => {
   const { cartItems } = useCart();
   const [activeView, setActiveView] = useState<ActiveView>('menu');
 
+  // Enforce menu view as initial active view upon user authentication
+  useEffect(() => {
+    if (currentUser) {
+      setActiveView('menu');
+    }
+  }, [currentUser?.email]);
+
+  const [fontsLoaded] = useFonts({
+    GotchaGothic: require('./assets/fonts/Gotcha Gothic Regular.ttf'),
+    'GotchaGothic-Light': require('./assets/fonts/Gotcha Gothic Light.ttf'),
+    'GotchaGothic-StampBasic': require('./assets/fonts/Gotcha Gothic Stamp Basic.ttf'),
+    RobotoCondensed_400Regular,
+    RobotoCondensed_500Medium,
+    RobotoCondensed_700Bold,
+  });
+
   const totalCartCount = cartItems.reduce((sum, item) => sum + item.quantity, 0);
 
-  if (isLoading) {
+  if (isLoading || !fontsLoaded) {
     return (
       <View style={[styles.loadingContainer, { backgroundColor: theme.background }]}>
-        <ActivityIndicator size="large" color={theme.textPrimary} />
+        <ActivityIndicator size="large" color={theme.primary} />
       </View>
     );
   }

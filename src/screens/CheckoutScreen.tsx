@@ -11,12 +11,14 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeContext';
+import { typography } from '../theme';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { useDeliveryCalendar } from '../hooks/useDeliveryCalendar';
 import { PayFastModal } from '../components/PayFastModal';
 import { OrderConfirmationModal } from '../components/OrderConfirmationModal';
 import { TaxInvoiceModal } from '../components/TaxInvoiceModal';
+import { FloorPickerModal } from '../components/FloorPickerModal';
 import { OrderHistoryItem } from '../types';
 
 interface CheckoutScreenProps {
@@ -31,9 +33,10 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
   onNavigateToTracker,
 }) => {
   const { theme, isDark } = useTheme();
-  const { currentUser } = useAuth();
+  const { currentUser, updateDropoffFloor } = useAuth();
   const {
     cartItems,
+    corporateAccounts,
     activeDateCartItems,
     updateQuantity,
     removeItem,
@@ -48,6 +51,18 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
   const [isConfirmationOpen, setIsConfirmationOpen] = useState<boolean>(false);
   const [selectedInvoiceOrder, setSelectedInvoiceOrder] = useState<OrderHistoryItem | null>(null);
   const [isInvoiceOpen, setIsInvoiceOpen] = useState<boolean>(false);
+
+  // Dynamic corporate floor selection
+  const userCompany = corporateAccounts.find(
+    (c) => c.id === currentUser?.companyId || c.domains.includes(currentUser?.email?.split('@')[1] || '')
+  ) || corporateAccounts[0];
+
+  const availableFloors = userCompany?.locations || [];
+  const canChangeFloor = availableFloors.length > 1;
+  const [selectedOrderFloor, setSelectedOrderFloor] = useState<string>(
+    currentUser?.deliveryFloor || 'Floor 3 (Reception Pantry)'
+  );
+  const [isFloorPickerOpen, setIsFloorPickerOpen] = useState<boolean>(false);
 
   // Get items for the currently selected target delivery date
   const dateItems = activeDateCartItems(selectedDate);
@@ -66,7 +81,7 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
     if (!isOrderable) {
       Alert.alert(
         'Ordering Locked',
-        'Ordering for this delivery date is closed due to the 48-hour 10:00 AM SAST cutoff or public holiday.'
+        'Ordering for this delivery date is closed due to the 48-hour 9:00 AM SAST cutoff or public holiday.'
       );
       return;
     }
@@ -84,7 +99,8 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
       selectedDate,
       formattedDateLabel,
       method,
-      paymentRef
+      paymentRef,
+      selectedOrderFloor
     );
 
     setConfirmedOrder(placed);
@@ -122,25 +138,44 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
       >
-        {/* 2. Delivery Site Verification Card */}
+        {/* 2. Delivery Site Verification Card with Floor Selection */}
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
           <View style={styles.cardHeaderRow}>
-            <Ionicons name="business" size={18} color={theme.primary} />
-            <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>Delivery Destination</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <Ionicons name="business" size={18} color={theme.textPrimary} />
+              <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>Delivery Destination</Text>
+            </View>
+            {canChangeFloor && (
+              <TouchableOpacity
+                activeOpacity={0.7}
+                onPress={() => setIsFloorPickerOpen(true)}
+                style={[styles.changeFloorPill, { backgroundColor: theme.surfaceHighlight, borderColor: theme.surfaceBorder }]}
+              >
+                <Ionicons name="swap-vertical" size={13} color={theme.textPrimary} />
+                <Text style={[styles.changeFloorPillText, { color: theme.textPrimary }]}>Change Floor</Text>
+              </TouchableOpacity>
+            )}
           </View>
 
           <View style={[styles.siteBox, { backgroundColor: theme.surfaceHighlight }]}>
-            <Ionicons name="location-sharp" size={16} color={theme.primary} />
+            <Ionicons name="location-sharp" size={18} color={theme.textPrimary} />
             <View style={styles.siteInfo}>
               <Text style={[styles.siteName, { color: theme.textPrimary }]}>
-                {currentUser?.companyName || 'Intellect Design Arena'}
+                {userCompany?.companyName || currentUser?.companyName || 'Intellect Design Arena'}
               </Text>
               <Text style={[styles.siteAddress, { color: theme.textSecondary }]}>
-                {currentUser?.buildingName || '11 Alice Lane, Sandhurst, Building 1'}
+                {currentUser?.buildingName || '11 Alice Lane, Sandhurst, Building 1'} (Static Address)
               </Text>
-              <Text style={[styles.siteFloor, { color: theme.primary }]}>
-                {currentUser?.deliveryFloor || 'Floor 3 (Reception Pantry)'}
-              </Text>
+              <View style={styles.floorRow}>
+                <Text style={[styles.siteFloor, { color: theme.textPrimary, fontWeight: '700' }]}>
+                  {selectedOrderFloor}
+                </Text>
+                {canChangeFloor && (
+                  <TouchableOpacity onPress={() => setIsFloorPickerOpen(true)}>
+                    <Text style={[styles.editFloorLink, { color: theme.textSecondary }]}>• Edit Floor</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
             </View>
           </View>
         </View>
@@ -148,7 +183,7 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
         {/* 3. Scheduled Items List */}
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
           <View style={styles.cardHeaderRow}>
-            <Ionicons name="restaurant" size={18} color={theme.primary} />
+            <Ionicons name="restaurant" size={18} color={theme.textPrimary} />
             <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>
               Scheduled Items ({totals.itemCount})
             </Text>
@@ -193,7 +228,7 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
                       </Text>
                     )}
 
-                    <Text style={[styles.itemPrice, { color: theme.primary }]}>
+                    <Text style={[styles.itemPrice, { color: theme.textPrimary }]}>
                       R {cartItem.totalPrice.toFixed(2)} ({cartItem.quantity} x R {cartItem.unitPrice.toFixed(2)})
                     </Text>
 
@@ -243,7 +278,7 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
           )}
         </View>
 
-        {/* 4. Order Financial Summary Card */}
+        {/* 4. Order Financial Summary Card (Strictly Zero VAT) */}
         {dateItems.length > 0 && (
           <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
             <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>Financial Summary</Text>
@@ -253,21 +288,27 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
               <Text style={[styles.summaryValue, { color: theme.textPrimary }]}>{totals.formattedSubtotalZar}</Text>
             </View>
 
+            {totals.discountZar > 0 && (
+              <View style={styles.summaryRow}>
+                <Text style={[styles.summaryLabel, { color: theme.textPrimary }]}>
+                  Corporate Discount {totals.discountType === 'fixed_zar' ? `(Fixed R${totals.discountValue})` : `(${totals.discountValue}%)`}
+                </Text>
+                <Text style={[styles.summaryValue, { color: theme.textPrimary, fontWeight: '700' }]}>
+                  {totals.formattedDiscountZar}
+                </Text>
+              </View>
+            )}
+
             <View style={styles.summaryRow}>
               <Text style={[styles.summaryLabel, { color: theme.textSecondary }]}>Corporate Delivery Fee (0–15km)</Text>
               <Text style={[styles.summaryValue, { color: theme.textPrimary }]}>R {totals.deliveryFee.toFixed(2)}</Text>
-            </View>
-
-            <View style={styles.summaryRow}>
-              <Text style={[styles.summaryLabel, { color: theme.textSecondary }]}>VAT (15% Included)</Text>
-              <Text style={[styles.summaryValue, { color: theme.textPrimary }]}>{totals.formattedVatZar}</Text>
             </View>
 
             <View style={[styles.divider, { backgroundColor: theme.surfaceBorder }]} />
 
             <View style={styles.totalRow}>
               <Text style={[styles.totalLabel, { color: theme.textPrimary }]}>Total Due</Text>
-              <Text style={[styles.totalValue, { color: theme.primary }]}>{totals.formattedTotalZar}</Text>
+              <Text style={[styles.totalValue, { color: theme.textPrimary }]}>{totals.formattedTotalZar}</Text>
             </View>
           </View>
         )}
@@ -278,7 +319,7 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
           <View style={styles.cutoffTextContainer}>
             <Text style={[styles.cutoffHeading, { color: theme.goldWarning }]}>STRICT CUTOFF & NO-REFUND POLICY</Text>
             <Text style={[styles.cutoffBody, { color: theme.textPrimary }]}>
-              Ingredients are prepped in advance for zero waste. Orders cannot be modified, canceled, or refunded once the 48-hour 10:00 AM SAST cutoff passes.
+              Ingredients are prepped in advance for zero waste. Orders cannot be modified, canceled, or refunded once the 48-hour 9:00 AM SAST cutoff passes.
             </Text>
           </View>
         </View>
@@ -292,12 +333,12 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
           <TouchableOpacity
             activeOpacity={0.85}
             onPress={handlePayPress}
-            style={[styles.payBtn, { backgroundColor: isDark ? '#FFFFFF' : '#000000' }]}
+            style={[styles.payBtn, { backgroundColor: theme.primary }]}
           >
-            <Text style={[styles.payBtnText, { color: isDark ? '#000000' : '#FFFFFF' }]}>
+            <Text style={[styles.payBtnText, { color: '#FFFFFF' }]}>
               Pay {totals.formattedTotalZar} with PayFast →
             </Text>
-            <Text style={[styles.payBtnSublabel, { color: isDark ? '#000000' : '#FFFFFF', opacity: 0.8 }]}>
+            <Text style={[styles.payBtnSublabel, { color: '#FFFFFF', opacity: 0.9 }]}>
               PayFast Sandbox • Instant EFT & Card
             </Text>
           </TouchableOpacity>
@@ -334,6 +375,19 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
         visible={isInvoiceOpen}
         order={selectedInvoiceOrder}
         onClose={() => setIsInvoiceOpen(false)}
+      />
+
+      {/* Dynamic Floor Picker Modal */}
+      <FloorPickerModal
+        visible={isFloorPickerOpen}
+        selectedFloor={selectedOrderFloor}
+        availableFloors={availableFloors}
+        companyName={userCompany?.companyName}
+        onSelectFloor={(floor) => {
+          setSelectedOrderFloor(floor);
+          updateDropoffFloor(floor);
+        }}
+        onClose={() => setIsFloorPickerOpen(false)}
       />
     </SafeAreaView>
   );
@@ -428,6 +482,30 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     marginTop: 2,
+  },
+  changeFloorPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    borderWidth: 1,
+  },
+  changeFloorPillText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  floorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 3,
+  },
+  editFloorLink: {
+    fontSize: 12,
+    fontWeight: '700',
+    textDecorationLine: 'underline',
   },
   locationDetailBox: {
     flexDirection: 'row',

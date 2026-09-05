@@ -13,6 +13,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../theme/ThemeContext';
 import { useCart } from '../../context/CartContext';
 import { getDeliveryFeeForDistance } from '../../data/mockData';
+import { CorporateAccount } from '../../types';
 
 export const CorporateWhitelistTab: React.FC = () => {
   const { theme, isDark } = useTheme();
@@ -20,6 +21,7 @@ export const CorporateWhitelistTab: React.FC = () => {
     corporateAccounts,
     addCorporateAccount,
     updateCorporateAccountDistance,
+    updateCorporateAccountDiscount,
     addDomainToAccount,
   } = useCart();
 
@@ -27,6 +29,7 @@ export const CorporateWhitelistTab: React.FC = () => {
   const [isAddAccountOpen, setIsAddAccountOpen] = useState<boolean>(false);
   const [isAddDomainOpen, setIsAddDomainOpen] = useState<boolean>(false);
   const [isEditDistanceOpen, setIsEditDistanceOpen] = useState<boolean>(false);
+  const [isEditDiscountOpen, setIsEditDiscountOpen] = useState<boolean>(false);
   const [selectedAccountId, setSelectedAccountId] = useState<string>('');
 
   // Form states
@@ -34,12 +37,15 @@ export const CorporateWhitelistTab: React.FC = () => {
   const [primaryDomain, setPrimaryDomain] = useState<string>('');
   const [deliveryLocation, setDeliveryLocation] = useState<string>('');
   const [distanceKmInput, setDistanceKmInput] = useState<string>('8.0');
+  const [discountPercentageInput, setDiscountPercentageInput] = useState<string>('0');
   const [newDomainSuffix, setNewDomainSuffix] = useState<string>('');
   const [editDistanceValue, setEditDistanceValue] = useState<string>('8.0');
+  const [editDiscountType, setEditDiscountType] = useState<'percentage' | 'fixed_zar'>('percentage');
+  const [editDiscountValue, setEditDiscountValue] = useState<string>('0');
 
   const handleCreateAccount = async () => {
     if (!companyName.trim() || !primaryDomain.trim() || !distanceKmInput.trim()) {
-      Alert.alert('Missing Fields', 'Please enter company name, domain suffix, and delivery distance (km).');
+      Alert.alert('Missing Fields', 'Please provide company name, email domain, and distance.');
       return;
     }
 
@@ -49,20 +55,22 @@ export const CorporateWhitelistTab: React.FC = () => {
       return;
     }
 
+    const discountNum = parseFloat(discountPercentageInput) || 0;
     const cleanDomain = primaryDomain.replace(/^@/, '').trim().toLowerCase();
     const loc = deliveryLocation.trim() || 'Sandhurst Building 1, Floor 3';
 
-    await addCorporateAccount(companyName.trim(), cleanDomain, [loc], distNum);
+    await addCorporateAccount(companyName.trim(), cleanDomain, [loc], distNum, 'percentage', discountNum);
 
     setCompanyName('');
     setPrimaryDomain('');
     setDeliveryLocation('');
     setDistanceKmInput('8.0');
+    setDiscountPercentageInput('0');
     setIsAddAccountOpen(false);
 
     Alert.alert(
       'Corporate Partner Registered',
-      `${companyName} is registered (${distNum}km, R${getDeliveryFeeForDistance(distNum)} delivery fee tier). Employees with @${cleanDomain} can now register.`
+      `${companyName} is registered (${distNum}km, R${getDeliveryFeeForDistance(distNum)} delivery fee tier, ${discountNum}% discount). Employees with @${cleanDomain} can now register.`
     );
   };
 
@@ -90,6 +98,36 @@ export const CorporateWhitelistTab: React.FC = () => {
     await updateCorporateAccountDistance(selectedAccountId, distNum);
     setIsEditDistanceOpen(false);
     Alert.alert('Distance Updated', `Distance set to ${distNum} km. Delivery fee is now R${getDeliveryFeeForDistance(distNum).toFixed(2)}.`);
+  };
+
+  const handleOpenEditDiscount = (account: CorporateAccount) => {
+    setSelectedAccountId(account.id);
+    setEditDiscountType(account.discountType || 'percentage');
+    setEditDiscountValue(
+      account.discountValue !== undefined
+        ? String(account.discountValue)
+        : String(account.discountPercentage || 0)
+    );
+    setIsEditDiscountOpen(true);
+  };
+
+  const handleUpdateDiscount = async () => {
+    const val = parseFloat(editDiscountValue);
+    if (isNaN(val) || val < 0 || !selectedAccountId) {
+      Alert.alert('Invalid Value', 'Please enter a valid non-negative number.');
+      return;
+    }
+    if (editDiscountType === 'percentage' && val > 100) {
+      Alert.alert('Invalid Percentage', 'Percentage discount cannot exceed 100%.');
+      return;
+    }
+
+    await updateCorporateAccountDiscount(selectedAccountId, editDiscountType, val);
+    setIsEditDiscountOpen(false);
+    Alert.alert(
+      'Corporate Discount Updated',
+      `Corporate discount set to ${editDiscountType === 'percentage' ? `${val}%` : `R ${val.toFixed(2)}`}. Applied automatically to all employee orders.`
+    );
   };
 
   return (
@@ -170,6 +208,31 @@ export const CorporateWhitelistTab: React.FC = () => {
                 >
                   <Ionicons name="pencil" size={12} color={theme.textPrimary} />
                   <Text style={[styles.editDistBtnText, { color: theme.textPrimary }]}>Edit km</Text>
+                </TouchableOpacity>
+              </View>
+
+              {/* Corporate Discount Row */}
+              <View style={[styles.tierBox, { backgroundColor: theme.surfaceHighlight, borderColor: theme.surfaceBorderLight, marginTop: 8 }]}>
+                <View style={styles.tierLeft}>
+                  <Ionicons name="pricetag" size={18} color={theme.textPrimary} />
+                  <View>
+                    <Text style={[styles.tierTitle, { color: theme.textPrimary }]}>
+                      Corporate Discount: {account.discountType === 'fixed_zar'
+                        ? `R ${(account.discountValue || 0).toFixed(2)} Fixed OFF`
+                        : `${account.discountValue !== undefined ? account.discountValue : (account.discountPercentage || 0)}% OFF`}
+                    </Text>
+                    <Text style={[styles.tierSub, { color: theme.textSecondary }]}>
+                      Automatic subtotal reduction on employee orders
+                    </Text>
+                  </View>
+                </View>
+
+                <TouchableOpacity
+                  onPress={() => handleOpenEditDiscount(account)}
+                  style={[styles.editDistBtn, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}
+                >
+                  <Ionicons name="pencil" size={12} color={theme.textPrimary} />
+                  <Text style={[styles.editDistBtnText, { color: theme.textPrimary }]}>Edit Discount</Text>
                 </TouchableOpacity>
               </View>
 
@@ -279,12 +342,24 @@ export const CorporateWhitelistTab: React.FC = () => {
                 onChangeText={setDeliveryLocation}
               />
 
+              <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>
+                Corporate Discount (%) — Applied to Employee Orders
+              </Text>
+              <TextInput
+                style={[styles.modalInput, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder, color: theme.textPrimary }]}
+                placeholder="e.g. 10 (or 0 for no discount)"
+                placeholderTextColor={theme.textMuted}
+                value={discountPercentageInput}
+                onChangeText={setDiscountPercentageInput}
+                keyboardType="numeric"
+              />
+
               <TouchableOpacity
                 activeOpacity={0.85}
                 onPress={handleCreateAccount}
-                style={[styles.saveBtn, { backgroundColor: isDark ? '#FFFFFF' : '#000000' }]}
+                style={[styles.saveBtn, { backgroundColor: theme.primary }]}
               >
-                <Text style={[styles.saveBtnText, { color: isDark ? '#000000' : '#FFFFFF' }]}>
+                <Text style={[styles.saveBtnText, { color: '#FFFFFF' }]}>
                   Register Partner Account
                 </Text>
               </TouchableOpacity>
@@ -325,10 +400,99 @@ export const CorporateWhitelistTab: React.FC = () => {
             <TouchableOpacity
               activeOpacity={0.85}
               onPress={handleUpdateDistance}
-              style={[styles.saveBtn, { backgroundColor: isDark ? '#FFFFFF' : '#000000', marginTop: 12 }]}
+              style={[styles.saveBtn, { backgroundColor: theme.primary, marginTop: 12 }]}
             >
-              <Text style={[styles.saveBtnText, { color: isDark ? '#000000' : '#FFFFFF' }]}>
+              <Text style={[styles.saveBtnText, { color: '#FFFFFF' }]}>
                 Save Distance & Recalculate Fee
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      {/* ========================================================================= */}
+      {/* MODAL: EDIT CORPORATE DISCOUNT (% OR FIXED RANDS)                          */}
+      {/* ========================================================================= */}
+      <Modal visible={isEditDiscountOpen} transparent animationType="fade" onRequestClose={() => setIsEditDiscountOpen(false)}>
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalCard, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorderLight, maxHeight: '65%' }]}>
+            <View style={styles.modalHeader}>
+              <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>Set Corporate Discount</Text>
+              <TouchableOpacity onPress={() => setIsEditDiscountOpen(false)}>
+                <Ionicons name="close" size={20} color={theme.textPrimary} />
+              </TouchableOpacity>
+            </View>
+
+            <Text style={[styles.editHelpText, { color: theme.textSecondary }]}>
+              Configure either a percentage discount or a fixed Rand amount deducted automatically on employee orders.
+            </Text>
+
+            {/* Discount Mode Selector (Dual Mode) */}
+            <View style={[styles.discountModeRow, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
+              <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={() => setEditDiscountType('percentage')}
+                style={[
+                  styles.discountModeBtn,
+                  editDiscountType === 'percentage' && [
+                    styles.discountModeBtnActive,
+                    { backgroundColor: isDark ? '#FFFFFF' : '#121212' },
+                  ],
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.discountModeBtnText,
+                    { color: editDiscountType === 'percentage' ? (isDark ? '#121212' : '#FFFFFF') : theme.textSecondary },
+                  ]}
+                >
+                  Percentage (%)
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={() => setEditDiscountType('fixed_zar')}
+                style={[
+                  styles.discountModeBtn,
+                  editDiscountType === 'fixed_zar' && [
+                    styles.discountModeBtnActive,
+                    { backgroundColor: isDark ? '#FFFFFF' : '#121212' },
+                  ],
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.discountModeBtnText,
+                    { color: editDiscountType === 'fixed_zar' ? (isDark ? '#121212' : '#FFFFFF') : theme.textSecondary },
+                  ]}
+                >
+                  Fixed Rands (R)
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            <Text style={[styles.inputLabel, { color: theme.textSecondary, marginTop: 14 }]}>
+              {editDiscountType === 'percentage'
+                ? 'Discount Percentage (0 – 100%)'
+                : 'Fixed Rand Discount (e.g. 25 for R25.00 OFF)'}
+            </Text>
+            <TextInput
+              style={[styles.modalInput, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder, color: theme.textPrimary }]}
+              placeholder={editDiscountType === 'percentage' ? 'e.g. 10' : 'e.g. 25.00'}
+              placeholderTextColor={theme.textMuted}
+              value={editDiscountValue}
+              onChangeText={setEditDiscountValue}
+              keyboardType="numeric"
+            />
+
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={handleUpdateDiscount}
+              style={[styles.saveBtn, { backgroundColor: isDark ? '#FFFFFF' : '#121212', marginTop: 16 }]}
+            >
+              <Text style={[styles.saveBtnText, { color: isDark ? '#121212' : '#FFFFFF' }]}>
+                Save Corporate Discount
               </Text>
             </TouchableOpacity>
           </View>
@@ -361,9 +525,9 @@ export const CorporateWhitelistTab: React.FC = () => {
             <TouchableOpacity
               activeOpacity={0.85}
               onPress={handleAddDomain}
-              style={[styles.saveBtn, { backgroundColor: isDark ? '#FFFFFF' : '#000000', marginTop: 12 }]}
+              style={[styles.saveBtn, { backgroundColor: theme.primary, marginTop: 12 }]}
             >
-              <Text style={[styles.saveBtnText, { color: isDark ? '#000000' : '#FFFFFF' }]}>
+              <Text style={[styles.saveBtnText, { color: '#FFFFFF' }]}>
                 Add Domain Suffix
               </Text>
             </TouchableOpacity>
@@ -597,6 +761,36 @@ const styles = StyleSheet.create({
   },
   saveBtnText: {
     fontSize: 13,
+    fontWeight: '700',
+  },
+  editHelpText: {
+    fontSize: 12,
+    lineHeight: 17,
+    marginBottom: 8,
+  },
+  discountModeRow: {
+    flexDirection: 'row',
+    borderRadius: 10,
+    borderWidth: 1,
+    padding: 3,
+    marginTop: 6,
+  },
+  discountModeBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 8,
+  },
+  discountModeBtnActive: {
+    elevation: 2,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.15,
+    shadowRadius: 2,
+  },
+  discountModeBtnText: {
+    fontSize: 12,
     fontWeight: '700',
   },
 });

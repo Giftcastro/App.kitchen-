@@ -39,7 +39,7 @@ export function useDeliveryCalendar(): UseDeliveryCalendarResult {
     }
   }, [selectedDate, firstAvailable]);
 
-  // Periodic refresh every 60 seconds to maintain live SAST 10:00 AM cutoff accuracy
+  // Periodic refresh every 60 seconds to maintain live SAST 9:00 AM cutoff accuracy
   useEffect(() => {
     const interval = setInterval(() => {
       refreshCalendar();

@@ -47,7 +47,7 @@ export const CancellationPolicyModal: React.FC<CancellationPolicyModalProps> = (
                 <Text style={[styles.heading, { color: theme.textPrimary }]}>48-Hour SAST Cutoff Rule</Text>
               </View>
               <Text style={[styles.bodyText, { color: theme.textSecondary }]}>
-                Kitchen Co. operates on a zero-food-waste, fresh-ingredient model. All corporate meal orders must be placed before 10:00 AM South Africa Standard Time (SAST) exactly 48 business hours prior to the scheduled 12:00 PM delivery.
+                Kitchen Co. operates on a zero-food-waste, fresh-ingredient model. All corporate meal orders must be placed before 9:00 AM South Africa Standard Time (SAST) exactly 48 business hours prior to the scheduled 12:00 PM delivery.
               </Text>
             </View>
 
@@ -58,7 +58,7 @@ export const CancellationPolicyModal: React.FC<CancellationPolicyModalProps> = (
                 <Text style={[styles.heading, { color: theme.textPrimary }]}>No Modifications or Refunds Past Cutoff</Text>
               </View>
               <Text style={[styles.bodyText, { color: theme.textSecondary }]}>
-                Once the 10:00 AM SAST cutoff deadline has elapsed, our culinary stations immediately batch, prep, and allocate premium ingredients. Orders cannot be canceled, rescheduled, or refunded past this window.
+                Once the 9:00 AM SAST cutoff deadline has elapsed, our culinary stations immediately batch, prep, and allocate premium ingredients. Orders cannot be canceled, rescheduled, or refunded past this window.
               </Text>
             </View>
 

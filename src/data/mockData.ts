@@ -46,6 +46,9 @@ export const INITIAL_CORPORATE_ACCOUNTS: CorporateAccount[] = [
       '11 Alice Lane, Sandhurst, Building 1, Floor 5 (Operations)',
     ],
     distanceKm: 8.0,
+    discountType: 'percentage',
+    discountValue: 10,
+    discountPercentage: 10,
     createdAt: '2026-01-15T08:00:00Z',
   },
   {
@@ -58,6 +61,9 @@ export const INITIAL_CORPORATE_ACCOUNTS: CorporateAccount[] = [
       '135 West Street, Sandown, Executive Boardroom Staging',
     ],
     distanceKm: 18.5,
+    discountType: 'fixed_zar',
+    discountValue: 0,
+    discountPercentage: 0,
     createdAt: '2026-03-10T08:00:00Z',
   },
 ];
@@ -673,8 +679,11 @@ export function getChefsChoiceDishesForDate(baseWeekNumber: number, dateString: 
   ];
 }
 
-// Common side add-ons used for wraps, hot dogs, sandwiches, burger bar, pork
+// Common side add-ons used for wraps, hot dogs, sandwiches, burger bar
 const SIDES_ADD_ONS = [
+  { name: 'Cheese Sauce', price: 35.0 },
+  { name: 'Cheesy Jalapeno Sauce', price: 35.0 },
+  { name: 'Mushroom Sauce', price: 35.0 },
   { name: 'Potato Wedges', price: 35.0 },
   { name: 'Sweet Potato Wedges', price: 35.0 },
   { name: 'Asian Slaw', price: 20.0 },
@@ -685,35 +694,40 @@ const SIDES_ADD_ONS = [
 ];
 
 // ============================================================================
-// STANDARD CLASSIC MENU CATEGORIES
+// STANDARD CLASSIC MENU CATEGORIES (FROM CLIENT SPECIFICATIONS)
 // ============================================================================
 export const MENU_CATEGORIES: MenuCategory[] = [
-  // 1. CIAO ITALY
+  // 1. SALAD BAR
   {
-    id: 'cat_ciao_italy',
-    name: 'CIAO ITALY',
-    slug: 'ciao-italy',
+    id: 'cat_salad_bar',
+    name: 'SALAD BAR',
+    slug: 'salad-bar',
     menuType: 'standard',
-    heroImage: 'https://images.unsplash.com/photo-1551183053-bf91a1d81141?w=1200&auto=format&fit=crop&q=80',
+    heroImage: 'https://images.unsplash.com/photo-1512621776951-a57141f2eefd?w=1200&auto=format&fit=crop&q=80',
     displayOrder: 1,
     isActive: true,
     addOns: [
-      { name: 'Extra Parmesan Cheese', price: 25.0 },
-      { name: 'Extra Mozzarella', price: 25.0 },
-      { name: 'Extra Bacon', price: 15.0 },
-      { name: 'Extra Macon', price: 30.0 },
+      { name: 'Grilled Chicken', price: 30.0 },
+      { name: 'Grilled Halloumi', price: 30.0 },
+      { name: 'Grilled Sirloin Steak 150g', price: 95.0 },
+      { name: 'Danish Feta', price: 20.0 },
     ],
   },
-  // 2. CHEFS MEAL OF THE DAY
+  // 2. POKE BOWL
   {
-    id: 'cat_chefs_daily',
-    name: 'CHEFS MEAL OF THE DAY',
-    slug: 'chefs-meal-of-the-day',
+    id: 'cat_poke_bowl',
+    name: 'POKE BOWL',
+    slug: 'poke-bowl',
     menuType: 'standard',
-    heroImage: 'https://images.unsplash.com/photo-1544025162-d76694265947?w=1200&auto=format&fit=crop&q=80',
+    heroImage: 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=1200&auto=format&fit=crop&q=80',
     displayOrder: 2,
     isActive: true,
-    addOns: [],
+    addOns: [
+      { name: 'Grilled Chicken', price: 30.0 },
+      { name: 'Grilled Halloumi', price: 30.0 },
+      { name: 'Grilled Sirloin Steak 150g', price: 95.0 },
+      { name: 'Danish Feta', price: 20.0 },
+    ],
   },
   // 3. STIR FRY
   {
@@ -727,26 +741,25 @@ export const MENU_CATEGORIES: MenuCategory[] = [
     addOns: [
       { name: 'Extra Chicken', price: 30.0 },
       { name: 'Extra Beef', price: 45.0 },
-      { name: 'Extra Pork', price: 40.0 },
+      { name: 'Extra Tofu', price: 25.0 },
     ],
   },
-  // 4. POKE BOWL
+  // 4. CIAO ITALY
   {
-    id: 'cat_poke_bowl',
-    name: 'POKE BOWL',
-    slug: 'poke-bowl',
+    id: 'cat_ciao_italy',
+    name: 'CIAO ITALY',
+    slug: 'ciao-italy',
     menuType: 'standard',
-    heroImage: 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=1200&auto=format&fit=crop&q=80',
+    heroImage: 'https://images.unsplash.com/photo-1551183053-bf91a1d81141?w=1200&auto=format&fit=crop&q=80',
     displayOrder: 4,
     isActive: true,
     addOns: [
-      { name: 'Grilled Chicken', price: 30.0 },
-      { name: 'Grilled Halloumi', price: 30.0 },
-      { name: 'Grilled Sirloin Steak 150g', price: 95.0 },
-      { name: 'Danish Feta', price: 20.0 },
+      { name: 'Extra Parmesan Cheese', price: 25.0 },
+      { name: 'Extra Mozzarella', price: 25.0 },
+      { name: 'Extra Macon', price: 30.0 },
     ],
   },
-  // 5. WRAPS
+  // 5. WRAPS (Low-GI wraps, Gluten free bread)
   {
     id: 'cat_wraps',
     name: 'WRAPS',
@@ -756,31 +769,50 @@ export const MENU_CATEGORIES: MenuCategory[] = [
     displayOrder: 5,
     isActive: true,
     addOns: [
+      { name: 'Wrap: Low-GI Wrap', price: 0.0 },
+      { name: 'Wrap: Gluten Free Bread', price: 0.0 },
       ...SIDES_ADD_ONS,
-      { name: 'Grilled Chicken', price: 30.0 },
-      { name: 'Grilled Halloumi', price: 30.0 },
-      { name: 'Beef', price: 45.0 },
     ],
   },
-  // 6. HOT DOGS
+  // 6. SANDWICHES (Bread options: Seeded, Sour Dough, Panini, Mini Baguette, Focaccia, Pita, Gluten free bread)
+  {
+    id: 'cat_sandwiches',
+    name: 'SANDWICHES',
+    slug: 'sandwiches',
+    menuType: 'standard',
+    heroImage: 'https://images.unsplash.com/photo-1528735602780-2552fd46c7af?w=1200&auto=format&fit=crop&q=80',
+    displayOrder: 6,
+    isActive: true,
+    addOns: [
+      { name: 'Bread: Gluten Free Bread', price: 0.0 },
+      { name: 'Bread: Seeded', price: 0.0 },
+      { name: 'Bread: Sour Dough', price: 0.0 },
+      { name: 'Bread: Panini', price: 0.0 },
+      { name: 'Bread: Mini Baguette', price: 0.0 },
+      { name: 'Bread: Focaccia', price: 0.0 },
+      { name: 'Bread: Pita', price: 0.0 },
+      ...SIDES_ADD_ONS,
+    ],
+  },
+  // 7. HOT DOG SALOON
   {
     id: 'cat_hot_dogs',
-    name: 'HOT DOGS',
-    slug: 'hot-dogs',
+    name: 'HOT DOG SALOON',
+    slug: 'hot-dog-saloon',
     menuType: 'standard',
     heroImage: 'https://images.unsplash.com/photo-1619740455993-9e612b1af08a?w=1200&auto=format&fit=crop&q=80',
-    displayOrder: 6,
+    displayOrder: 7,
     isActive: true,
     addOns: SIDES_ADD_ONS,
   },
-  // 7. BURGER BAR
+  // 8. BURGER BAR
   {
     id: 'cat_burger_bar',
     name: 'BURGER BAR',
     slug: 'burger-bar',
     menuType: 'standard',
     heroImage: 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=1200&auto=format&fit=crop&q=80',
-    displayOrder: 7,
+    displayOrder: 8,
     isActive: true,
     addOns: [
       { name: 'Cheese Sauce', price: 35.0 },
@@ -791,36 +823,19 @@ export const MENU_CATEGORIES: MenuCategory[] = [
       { name: 'Extra Chicken Fillet', price: 35.0 },
       { name: 'Extra Halloumi', price: 45.0 },
       { name: 'Extra Cheese', price: 25.0 },
-      { name: 'Extra Bacon', price: 15.0 },
       { name: 'Extra Macon', price: 30.0 },
     ],
   },
-  // 8. SALAD BAR
+  // 9. SIDES & SAUCES
   {
-    id: 'cat_salad_bar',
-    name: 'SALAD BAR',
-    slug: 'salad-bar',
+    id: 'cat_sides_sauces',
+    name: 'SIDES & SAUCES',
+    slug: 'sides-and-sauces',
     menuType: 'standard',
-    heroImage: 'https://images.unsplash.com/photo-1512621776951-a57141f2eefd?w=1200&auto=format&fit=crop&q=80',
-    displayOrder: 8,
-    isActive: true,
-    addOns: [
-      { name: 'Grilled Chicken', price: 30.0 },
-      { name: 'Grilled Halloumi', price: 30.0 },
-      { name: 'Grilled Sirloin Steak 150g', price: 95.0 },
-      { name: 'Danish Feta', price: 20.0 },
-    ],
-  },
-  // 9. SANDWICHES
-  {
-    id: 'cat_sandwiches',
-    name: 'SANDWICHES',
-    slug: 'sandwiches',
-    menuType: 'standard',
-    heroImage: 'https://images.unsplash.com/photo-1528735602780-2552fd46c7af?w=1200&auto=format&fit=crop&q=80',
+    heroImage: 'https://images.unsplash.com/photo-1541592106381-b31e9677c0e5?w=1200&auto=format&fit=crop&q=80',
     displayOrder: 9,
     isActive: true,
-    addOns: SIDES_ADD_ONS,
+    addOns: [],
   },
   // 10. FITNESS MEALS
   {
@@ -833,69 +848,42 @@ export const MENU_CATEGORIES: MenuCategory[] = [
     isActive: true,
     addOns: [],
   },
-  // 11. VEGAN MEALS
-  {
-    id: 'cat_vegan_meals',
-    name: 'VEGAN MEALS',
-    slug: 'vegan-meals',
-    menuType: 'standard',
-    heroImage: 'https://images.unsplash.com/photo-1540420773420-3366772f4999?w=1200&auto=format&fit=crop&q=80',
-    displayOrder: 11,
-    isActive: true,
-    addOns: [],
-  },
-  // 12. SOUPS
+  // 11. HOMEMADE WINTER SOUPS (Served with a Fresh Panini Roll and Butter)
   {
     id: 'cat_soups',
-    name: 'SOUPS',
-    slug: 'soups',
+    name: 'HOMEMADE WINTER SOUPS',
+    slug: 'homemade-winter-soups',
     menuType: 'standard',
     heroImage: 'https://images.unsplash.com/photo-1547592166-23ac45744acd?w=1200&auto=format&fit=crop&q=80',
-    displayOrder: 12,
+    displayOrder: 11,
     isActive: true,
-    addOns: [],
+    addOns: [
+      { name: 'Side: Fresh Panini Roll & Butter', price: 0.0 },
+      { name: 'Side: Gluten Free Bread', price: 0.0 },
+    ],
   },
-  // 13. RAMEN BOWLS
+  // 12. RAMEN BOWLS
   {
     id: 'cat_ramen_bowls',
     name: 'RAMEN BOWLS',
     slug: 'ramen-bowls',
     menuType: 'standard',
     heroImage: 'https://images.unsplash.com/photo-1569718212165-3a8278d5f624?w=1200&auto=format&fit=crop&q=80',
+    displayOrder: 12,
+    isActive: true,
+    addOns: [
+      { name: 'Extra Chilli Oil', price: 10.0 },
+      { name: 'Extra Boiled Egg', price: 15.0 },
+    ],
+  },
+  // 13. VEGAN MEALS
+  {
+    id: 'cat_vegan_meals',
+    name: 'VEGAN MEALS',
+    slug: 'vegan-meals',
+    menuType: 'standard',
+    heroImage: 'https://images.unsplash.com/photo-1540420773420-3366772f4999?w=1200&auto=format&fit=crop&q=80',
     displayOrder: 13,
-    isActive: true,
-    addOns: [],
-  },
-  // 14. PORK SPECIALITIES
-  {
-    id: 'cat_pork_specialities',
-    name: 'PORK SPECIALITIES',
-    slug: 'pork-specialities',
-    menuType: 'standard',
-    heroImage: 'https://images.unsplash.com/photo-1544025162-d76694265947?w=1200&auto=format&fit=crop&q=80',
-    displayOrder: 14,
-    isActive: true,
-    addOns: SIDES_ADD_ONS,
-  },
-  // 15. CHEF'S SPECIALITIES
-  {
-    id: 'cat_chefs_specialities',
-    name: "CHEF'S SPECIALITIES",
-    slug: 'chefs-specialities',
-    menuType: 'standard',
-    heroImage: 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=1200&auto=format&fit=crop&q=80',
-    displayOrder: 15,
-    isActive: true,
-    addOns: [],
-  },
-  // 16. FROM THE OCEAN
-  {
-    id: 'cat_from_the_ocean',
-    name: 'FROM THE OCEAN',
-    slug: 'from-the-ocean',
-    menuType: 'standard',
-    heroImage: 'https://images.unsplash.com/photo-1534422298391-e4f8c172dddb?w=1200&auto=format&fit=crop&q=80',
-    displayOrder: 16,
     isActive: true,
     addOns: [],
   },
@@ -906,13 +894,13 @@ export const MENU_CATEGORIES: MenuCategory[] = [
     slug: 'chefs-choice-daily',
     menuType: 'chefs_choice',
     heroImage: 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=1200&auto=format&fit=crop&q=80',
-    displayOrder: 1,
+    displayOrder: 14,
     isActive: true,
     addOns: [],
   },
 ];
 
-// Helper to build a standard MenuItem
+// Helper to build a standard MenuItem without marketing descriptions
 function makeItem(
   id: string,
   categoryId: string,
@@ -921,8 +909,7 @@ function makeItem(
   standardPrice: number,
   largePrice?: number,
   dietaryTags: DietaryTag[] = [],
-  description = '',
-  ingredients = '',
+  ingredients: string = '',
   addOns?: { name: string; price: number }[]
 ): MenuItem {
   const cat = MENU_CATEGORIES.find((c) => c.id === categoryId);
@@ -935,8 +922,8 @@ function makeItem(
     categoryId,
     categoryName,
     name,
-    description: description || `Freshly prepared ${name} crafted with premium ingredients by our central culinary kitchen.`,
-    ingredients: ingredients || 'High-grade seasonal produce, aromatic culinary seasonings, cold-pressed olive oil & fresh herbs.',
+    description: '', // Strictly no descriptions as per client instructions
+    ingredients,
     dietaryTags: tags,
     price: standardPrice,
     prices: largePrice ? { standard: standardPrice, large: largePrice } : { standard: standardPrice },
@@ -947,149 +934,123 @@ function makeItem(
 }
 
 // ============================================================================
-// COMPLETE STANDARD CLASSIC MENU ITEMS (FROM JSON SPEC)
+// COMPLETE STANDARD CLASSIC MENU ITEMS (FROM CLIENT JSON SPECIFICATION)
 // ============================================================================
 export const MENU_ITEMS: MenuItem[] = [
-  // 1. CIAO ITALY (21 items)
-  makeItem('item_ci_01', 'cat_ciao_italy', 'CIAO ITALY', 'Chicken Aglio e Olio Penne', 80.0, 140.0, ['Halaal'], 'Penne pasta tossed with tender chicken, olive oil, garlic, and fresh chilli.'),
-  makeItem('item_ci_02', 'cat_ciao_italy', 'CIAO ITALY', 'Chicken Napolitana Penne', 80.0, 130.0, ['Halaal'], 'Classic Italian slow-cooked tomato and basil sauce with succulent chicken.'),
-  makeItem('item_ci_03', 'cat_ciao_italy', 'CIAO ITALY', 'Chicken Alfredo Linguini Pasta', 80.0, 140.0, ['Halaal'], 'Rich and creamy parmesan Alfredo sauce with grilled chicken breast.'),
-  makeItem('item_ci_04', 'cat_ciao_italy', 'CIAO ITALY', 'Chicken Pesto Penne', 80.0, 140.0, ['Halaal'], 'Fresh basil pesto tossed with grilled chicken strips and penne.'),
-  makeItem('item_ci_05', 'cat_ciao_italy', 'CIAO ITALY', 'Spaghetti Meatballs', 80.0, 140.0, ['Halaal'], 'Tender beef meatballs slow simmered in garlic tomato marinara.'),
-  makeItem('item_ci_06', 'cat_ciao_italy', 'CIAO ITALY', 'Spaghetti Bolognaise', 80.0, 140.0, ['Halaal'], 'Slow cooked minced beef ragu with Italian herbs over bronze-die spaghetti.'),
-  makeItem('item_ci_07', 'cat_ciao_italy', 'CIAO ITALY', 'Beef Lasagne', 80.0, 140.0, ['Halaal'], 'Layered pasta sheets with rich bolognese, creamy bechamel, and melted mozzarella.'),
-  makeItem('item_ci_08', 'cat_ciao_italy', 'CIAO ITALY', 'Macaroni, Cheese and Macon', 80.0, 120.0, ['Halaal'], 'Baked cheddar mac and cheese folded with crispy cured macon.'),
-  makeItem('item_ci_09', 'cat_ciao_italy', 'CIAO ITALY', 'Creamy Lemon Prawn & Calamari Spaghetti', 145.0, 300.0, ['Halaal'], 'Seared ocean prawns and calamari tubes in a zesty lemon garlic cream.'),
-  makeItem('item_ci_10', 'cat_ciao_italy', 'CIAO ITALY', 'Traditional Spaghetti Carbonara', 90.0, 170.0, [], 'Authentic egg yolk, pecorino cheese, and cured pork bacon carbonara.'),
-  makeItem('item_ci_11', 'cat_ciao_italy', 'CIAO ITALY', 'Traditional Alfredo Linguini', 80.0, 140.0, ['Vegetarian'], 'Velvety parmesan butter reduction with cracked black pepper.'),
-  makeItem('item_ci_12', 'cat_ciao_italy', 'CIAO ITALY', 'Mafia Gnocchi', 80.0, 140.0, ['Halaal'], 'Potato gnocchi in spicy napolitana with chicken, bacon strips, and cream.'),
-  makeItem('item_ci_13', 'cat_ciao_italy', 'CIAO ITALY', 'Deboned Oxtail Risotto', 120.0, 200.0, ['Halaal'], 'Arborio rice slow cooked with rich red-wine deboned oxtail jus.'),
-  makeItem('item_ci_14', 'cat_ciao_italy', 'CIAO ITALY', 'Porcini Mushroom Risotto (V)', 80.0, 120.0, ['Vegetarian'], 'Earthy wild porcini mushrooms, parmesan, and white wine arborio rice.'),
-  makeItem('item_ci_15', 'cat_ciao_italy', 'CIAO ITALY', 'Spaghetti ala Courgette (V)', 80.0, 120.0, ['Vegetarian'], 'Shaved green baby marrow tossed with garlic, olive oil, and herbs.'),
-  makeItem('item_ci_16', 'cat_ciao_italy', 'CIAO ITALY', 'Penne Arrabbiata (V)', 80.0, 120.0, ['Vegetarian'], 'Fiery spicy tomato and red chilli sauce with fresh Italian parsley.'),
-  makeItem('item_ci_17', 'cat_ciao_italy', 'CIAO ITALY', 'Roasted Vegetable Penne (V)', 80.0, 130.0, ['Vegetarian'], 'Charred bell peppers, zucchini, butternut, and herb tomato sauce.'),
-  makeItem('item_ci_18', 'cat_ciao_italy', 'CIAO ITALY', 'Creamy Spinach and Feta Penne (V)', 80.0, 130.0, ['Vegetarian'], 'Wilted garden spinach, Danish feta crumble, and garlic cream.'),
-  makeItem('item_ci_19', 'cat_ciao_italy', 'CIAO ITALY', 'Butternut Napolitana Ravioli (V)', 80.0, 140.0, ['Vegetarian'], 'Handmade ravioli filled with roasted sweet butternut in napolitana.'),
-  makeItem('item_ci_20', 'cat_ciao_italy', 'CIAO ITALY', 'Aubergine & Courgette Lasagne (V)', 80.0, 140.0, ['Vegetarian'], 'Roasted eggplant and zucchini layered with pasta and mozzarella.'),
-  makeItem('item_ci_21', 'cat_ciao_italy', 'CIAO ITALY', 'Spaghetti Cacio e Pepe Carbonara (V)', 80.0, 140.0, ['Vegetarian'], 'Pecorino Romano cheese, toasted black pepper, and silky pasta emulsion.'),
+  // 1. SALAD BAR (6 items)
+  makeItem('item_sb_01', 'cat_salad_bar', 'SALAD BAR', 'Tuna Salad', 80.0, 140.0, ['Halaal'], 'Lettuce, Green Beans, Tomato, Cucumber, Boiled Baby Potato, Olives, Boiled egg, French dressing'),
+  makeItem('item_sb_02', 'cat_salad_bar', 'SALAD BAR', 'Roasted Butternut Salad', 80.0, 120.0, ['Vegetarian', 'Gluten-Free'], 'Roasted Butternut, Danish Feta Cheese, Sundry Tomato, Roasted Cashew Nuts, Rocket, Quinoa Sprinkles, Basil, Maple Dressing'),
+  makeItem('item_sb_03', 'cat_salad_bar', 'SALAD BAR', 'Grilled Chicken or Halloumi Chop Salad', 80.0, 130.0, ['Halaal'], 'Green and Red Cabbage, Roasted Cherry Tomato, Cucumber, Green Beans, Sweet Corn, Danish Feta Cheese, Chickpeas, Creamy Dressing'),
+  makeItem('item_sb_04', 'cat_salad_bar', 'SALAD BAR', 'Thai Beef Noodle Salad', 80.0, 140.0, ['Halaal'], 'Marinated Pan-Fried Beef, Rice Noodles, Stir-fried Vegetables, Basil, Coriander, Sweet Soy Ginger Dressing'),
+  makeItem('item_sb_05', 'cat_salad_bar', 'SALAD BAR', 'Cajun Chicken & Brown Rice Salad', 80.0, 130.0, ['Halaal', 'Gluten-Free'], 'Cherry tomatoes, Cucumber, Lettuce, Chopped Herbs, White Beans, Parsley Lemon Dressing'),
+  makeItem('item_sb_06', 'cat_salad_bar', 'SALAD BAR', 'Roasted veg and couscous salad', 80.0, 120.0, ['Vegetarian'], 'Roasted Seasonal Vegetables, Wholewheat Couscous, Robiola Cheese, Orange Honey Balsamic Dressing'),
 
-  // 2. CHEFS MEAL OF THE DAY (5 items)
-  makeItem('item_cd_01', 'cat_chefs_daily', 'CHEFS MEAL OF THE DAY', 'Curry of the Day', 80.0, undefined, ['Halaal'], 'Chef’s rotating daily curry specialty served with basmati rice and sambals.'),
-  makeItem('item_cd_02', 'cat_chefs_daily', 'CHEFS MEAL OF THE DAY', 'Gourmet Sandwich', 80.0, undefined, [], 'Daily specialty sandwich on artisan bread with chef’s gourmet trimmings.'),
-  makeItem('item_cd_03', 'cat_chefs_daily', 'CHEFS MEAL OF THE DAY', 'Main Meal', 80.0, undefined, ['Halaal'], 'Chef’s featured daily hot main course with starch and seasonal vegetables.'),
-  makeItem('item_cd_04', 'cat_chefs_daily', 'CHEFS MEAL OF THE DAY', 'Health Meal', 80.0, undefined, ['Low Carb', 'Gluten-Free'], 'Balanced protein and nutritious greens crafted for daily wellness.'),
-  makeItem('item_cd_05', 'cat_chefs_daily', 'CHEFS MEAL OF THE DAY', 'Vegetarian Meal', 80.0, undefined, ['Vegetarian'], 'Chef’s creative plant-forward vegetarian dish of the day.'),
+  // 2. POKE BOWL (4 items)
+  makeItem('item_pb_01', 'cat_poke_bowl', 'POKE BOWL', 'Salmon', 140.0, 280.0, ['Gluten-Free'], 'Japanese Rice, Raw Salmon, Edamame Beans, Shredded Cabbage, Julienne Carrots, Cucumber, Green Beans, Cherry Tomatoes, Spring Onion, Sweet Wasabi Dressing'),
+  makeItem('item_pb_02', 'cat_poke_bowl', 'POKE BOWL', 'Chicken Teriyaki', 80.0, 160.0, ['Halaal'], 'Japanese Rice, Teriyaki Chicken, Shredded Cabbage, Cucumber, Edamame Beans, Julienne Carrots, Cherry Tomatoes, Boiled Egg, Teriyaki Dressing'),
+  makeItem('item_pb_03', 'cat_poke_bowl', 'POKE BOWL', 'Tinned Tuna', 80.0, 130.0, ['Halaal'], 'Japanese Rice, Tinned Tuna, Edamame Beans, Shredded Cabbage, Julienne Carrots, Cucumber, Green Beans, Cherry Tomatoes, Spring Onion, Creamy Soy Dressing'),
+  makeItem('item_pb_04', 'cat_poke_bowl', 'POKE BOWL', 'High Protein', 80.0, 160.0, ['Halaal', 'Low Carb'], 'Grilled Chicken Breast, Boiled Egg, Steamed Broccoli, Green Salad, Beans, Lentils, Light Dressing'),
 
-  // 3. STIR FRY (8 items)
-  makeItem('item_sf_01', 'cat_stir_fry', 'STIR FRY', 'Beef Stir-Fry (Noodles)', 80.0, 140.0, ['Halaal'], 'Wok-seared beef strips, crisp Asian vegetables, and egg noodles.'),
-  makeItem('item_sf_02', 'cat_stir_fry', 'STIR FRY', 'Beef Stir-Fry (Rice)', 80.0, 140.0, ['Halaal'], 'Wok-seared beef strips with vegetables served on jasmine rice.'),
-  makeItem('item_sf_03', 'cat_stir_fry', 'STIR FRY', 'Chicken Stir-Fry (Noodles)', 80.0, 130.0, ['Halaal'], 'Sliced chicken breast, julienne vegetables, and savoury soy noodles.'),
-  makeItem('item_sf_04', 'cat_stir_fry', 'STIR FRY', 'Chicken Stir-Fry (Rice)', 80.0, 130.0, ['Halaal'], 'Sliced chicken breast and vegetables served over steamed rice.'),
-  makeItem('item_sf_05', 'cat_stir_fry', 'STIR FRY', 'Pork Stir-Fry (Noodles)', 80.0, 130.0, [], 'Crispy pork strips and crunchy vegetables with egg noodles.'),
-  makeItem('item_sf_06', 'cat_stir_fry', 'STIR FRY', 'Pork Stir-Fry (Rice)', 80.0, 130.0, [], 'Crispy pork strips and mixed vegetables over steamed rice.'),
-  makeItem('item_sf_07', 'cat_stir_fry', 'STIR FRY', 'Vegetarian Stir-Fry (Noodles)', 80.0, 120.0, ['Vegetarian'], 'Bok choy, carrots, mushrooms, and bell peppers with noodles.'),
-  makeItem('item_sf_08', 'cat_stir_fry', 'STIR FRY', 'Vegetarian Stir-Fry (Rice)', 80.0, 120.0, ['Vegetarian'], 'Seasonal stir-fried vegetables served over fragrant rice.'),
+  // 3. STIR FRY (3 items)
+  makeItem('item_sf_01', 'cat_stir_fry', 'STIR FRY', 'Beef Stir-Fry', 80.0, 140.0, ['Halaal'], 'Asian Beef Stir-Fry tossed with Rice or Noodles'),
+  makeItem('item_sf_02', 'cat_stir_fry', 'STIR FRY', 'Chicken Stir-Fry', 80.0, 130.0, ['Halaal'], 'Asian Chicken Stir-Fry tossed with Rice or Noodles'),
+  makeItem('item_sf_03', 'cat_stir_fry', 'STIR FRY', 'Vegetarian Stir-Fry', 80.0, 120.0, ['Vegetarian'], 'Vegetable and Tofu Stir-Fry tossed with Rice or Noodles'),
 
-  // 4. POKE BOWL (5 items)
-  makeItem('item_pb_01', 'cat_poke_bowl', 'POKE BOWL', 'Salmon Poke Bowl', 140.0, 280.0, ['Gluten-Free'], 'Fresh salmon, edamame, avocado, pickled ginger, cucumber, and sushi rice.'),
-  makeItem('item_pb_02', 'cat_poke_bowl', 'POKE BOWL', 'Chicken Teriyaki Poke Bowl', 80.0, 160.0, ['Halaal'], 'Glazed teriyaki chicken, sesame greens, shredded carrot, and brown rice.'),
-  makeItem('item_pb_03', 'cat_poke_bowl', 'POKE BOWL', 'Tinned Tuna Poke Bowl', 80.0, 130.0, ['Halaal'], 'Flaked tuna, sweet corn, cucumber ribbons, cabbage, and soy dressing.'),
-  makeItem('item_pb_04', 'cat_poke_bowl', 'POKE BOWL', 'High Protein Poke Bowl', 80.0, 160.0, ['Halaal'], 'Double protein mix with boiled egg, chickpeas, spinach, and quinoa.'),
-  makeItem('item_pb_05', 'cat_poke_bowl', 'POKE BOWL', 'Mediterranean Poke Bowl', 80.0, 130.0, ['Vegetarian'], 'Calamata olives, cucumber, cherry tomato, hummus, and feta.'),
+  // 4. CIAO ITALY (19 items)
+  makeItem('item_ci_01', 'cat_ciao_italy', 'CIAO ITALY', 'Chicken Aglio e Olio Penne', 80.0, 140.0, ['Halaal'], 'Fresh Garlic, Olive Oil, Parmesan Cheese, Chicken'),
+  makeItem('item_ci_02', 'cat_ciao_italy', 'CIAO ITALY', 'Spaghetti ala Courgette', 80.0, 120.0, ['Vegetarian'], 'Spaghetti aglio e olio, Courgette, Parmesan, Chilli Flakes'),
+  makeItem('item_ci_03', 'cat_ciao_italy', 'CIAO ITALY', 'Penne Arrabbiata', 80.0, 120.0, ['Vegetarian'], 'A Spicy Italian pasta dish that packs a punch'),
+  makeItem('item_ci_04', 'cat_ciao_italy', 'CIAO ITALY', 'Roasted Vegetable Penne', 80.0, 130.0, ['Vegetarian'], 'Penne Pasta, Roasted vegetables, Napolitana Sauce, Ricotta'),
+  makeItem('item_ci_05', 'cat_ciao_italy', 'CIAO ITALY', 'Chicken Napolitana Penne', 80.0, 130.0, ['Halaal'], 'Chicken, Tomato-based Sauce, Herbs, Onions, Garlic'),
+  makeItem('item_ci_06', 'cat_ciao_italy', 'CIAO ITALY', 'Spaghetti Meatballs', 80.0, 140.0, ['Halaal'], 'Spaghetti Pasta, Meatballs, Rich Tomato Gravy'),
+  makeItem('item_ci_07', 'cat_ciao_italy', 'CIAO ITALY', 'Creamy Spinach and Feta Penne', 80.0, 130.0, ['Vegetarian'], 'Penne Pasta, Creamy spinach, Danish Feta Cheese'),
+  makeItem('item_ci_08', 'cat_ciao_italy', 'CIAO ITALY', 'Chicken Alfredo Linguini Pasta', 80.0, 140.0, ['Halaal'], 'Tender grilled chicken slices, Linguini pasta, Butter, Heavy cream, Parmesan cheese, Garlic'),
+  makeItem('item_ci_09', 'cat_ciao_italy', 'CIAO ITALY', 'Deboned Oxtail Risotto', 120.0, 200.0, ['Halaal'], 'Slow-braised gelatinous oxtail meat, Risotto rice'),
+  makeItem('item_ci_10', 'cat_ciao_italy', 'CIAO ITALY', 'Porcini Mushroom Risotto', 80.0, 120.0, ['Vegetarian'], 'Traditional luxurious Italian rice dish'),
+  makeItem('item_ci_11', 'cat_ciao_italy', 'CIAO ITALY', 'Spaghetti Bolognese', 80.0, 140.0, ['Halaal'], 'Thick rich Bolognese'),
+  makeItem('item_ci_12', 'cat_ciao_italy', 'CIAO ITALY', 'Spaghetti Cacio e pepe Carbonara', 80.0, 140.0, ['Vegetarian'], 'Parmesan Cheese, Egg Yolk, Pepper, Creamy Sauce'),
+  makeItem('item_ci_13', 'cat_ciao_italy', 'CIAO ITALY', 'Chicken Pesto Penne', 80.0, 140.0, ['Halaal'], 'Grilled Chicken, Basil Pesto, Dash of Cream'),
+  makeItem('item_ci_14', 'cat_ciao_italy', 'CIAO ITALY', 'Butternut Napolitana Ravioli', 80.0, 140.0, ['Vegetarian'], 'Butternut Ravioli, Tomato-based Sauce, Herbs, Onions, Garlic'),
+  makeItem('item_ci_15', 'cat_ciao_italy', 'CIAO ITALY', 'Beef Lasagne', 80.0, 140.0, ['Halaal'], 'Savoury Bolognese Sauce, Creamy Béchamel Sauce, Pasta Sheets, Melted Cheese'),
+  makeItem('item_ci_16', 'cat_ciao_italy', 'CIAO ITALY', 'Macaroni Cheese and Macon', 80.0, 120.0, ['Halaal'], 'Macaroni pasta, Rich creamy cheese sauce, Macon'),
+  makeItem('item_ci_17', 'cat_ciao_italy', 'CIAO ITALY', 'Aubergine and Courgette Lasagne', 80.0, 140.0, ['Vegetarian'], 'Aubergine, Courgette, Creamy Béchamel Sauce, Pasta Sheets, Melted Cheese'),
+  makeItem('item_ci_18', 'cat_ciao_italy', 'CIAO ITALY', 'Mafia Gnocchi', 80.0, 140.0, ['Halaal'], 'Creamy Bolognaise, Mushroom, Chilli'),
+  makeItem('item_ci_19', 'cat_ciao_italy', 'CIAO ITALY', 'Creamy Lemon Prawn & Calamari Spaghetti', 145.0, 300.0, ['Halaal'], 'Spaghetti, Prawns, Calamari, Zesty Lemon Cream Sauce'),
 
-  // 5. WRAPS (6 items)
-  makeItem('item_wr_01', 'cat_wraps', 'WRAPS', 'Middle Eastern Wrap', 80.0, undefined, ['Vegetarian'], 'Hummus, falafel, shredded lettuce, tomato, and tahini drizzle.'),
-  makeItem('item_wr_02', 'cat_wraps', 'WRAPS', 'Mexican Grilled Chicken Wrap', 80.0, undefined, ['Halaal'], 'Spiced grilled chicken, tomato salsa, corn, and cheddar cheese.'),
-  makeItem('item_wr_03', 'cat_wraps', 'WRAPS', 'BBQ Beef Wrap', 80.0, undefined, ['Halaal'], 'Shredded BBQ beef with caramelized onions and crisp greens.'),
-  makeItem('item_wr_04', 'cat_wraps', 'WRAPS', 'Salmon Wrap', 80.0, undefined, [], 'Smoked salmon ribbons, cream cheese, capers, and cucumber.'),
-  makeItem('item_wr_05', 'cat_wraps', 'WRAPS', 'Halloumi Wrap', 80.0, undefined, ['Vegetarian'], 'Grilled halloumi cheese, sweet chilli mayo, and fresh greens.'),
-  makeItem('item_wr_06', 'cat_wraps', 'WRAPS', 'Japanese BBQ Roast Pork Wrap', 80.0, undefined, [], 'Roast pork with Japanese BBQ glaze, slaw, and aioli.'),
+  // 5. WRAPS (5 items)
+  makeItem('item_wr_01', 'cat_wraps', 'WRAPS', 'Middle Eastern', 80.0, undefined, ['Halaal'], 'Chicken, Humus, Herb salad, Tahini, Lentils'),
+  makeItem('item_wr_02', 'cat_wraps', 'WRAPS', 'Mexican Grilled Chicken', 80.0, undefined, ['Halaal'], 'Grilled Chicken, Honey Mustard Aioli, Lettuce, Cucumber, Spring onion, Spicy Beans'),
+  makeItem('item_wr_03', 'cat_wraps', 'WRAPS', 'BBQ Beef Wrap', 80.0, undefined, ['Halaal'], 'BBQ Beef Strips, Roasted Garlic Aioli, Gherkins, Coleslaw, Roasted Sweet Potato'),
+  makeItem('item_wr_04', 'cat_wraps', 'WRAPS', 'Salmon Wholewheat Wrap', 80.0, undefined, [], 'Smoked Salmon, Cream Cheese, Onion, Capers, Herb Salad'),
+  makeItem('item_wr_05', 'cat_wraps', 'WRAPS', 'Halloumi Wrap', 80.0, undefined, ['Vegetarian'], 'Halloumi, Roasted Vegetables, Herbs, Honey Mustard Aioli, Spicy Beans'),
 
-  // 6. HOT DOGS (3 items)
-  makeItem('item_hd_01', 'cat_hot_dogs', 'HOT DOGS', 'Mexican Beef Hot Dog', 80.0, undefined, ['Halaal'], 'Beef sausage topped with jalapeno salsa, melted cheese, and guacamole.'),
-  makeItem('item_hd_02', 'cat_hot_dogs', 'HOT DOGS', 'Classic Beef Hot Dog', 80.0, undefined, ['Halaal'], 'Traditional beef sausage with caramelized onions and mustard relish.'),
-  makeItem('item_hd_03', 'cat_hot_dogs', 'HOT DOGS', 'French Beef Hot Dog', 80.0, undefined, ['Halaal'], 'Beef sausage on a crusty baguette with melted gruyere and dijon.'),
+  // 6. SANDWICHES (12 items)
+  makeItem('item_sw_01', 'cat_sandwiches', 'SANDWICHES', 'Grilled Chicken', 80.0, undefined, ['Halaal'], 'Grilled Chicken, Honey Mustard Aioli, Lettuce, Cucumber, Spring onion'),
+  makeItem('item_sw_02', 'cat_sandwiches', 'SANDWICHES', 'Egg Mayonnaise', 80.0, undefined, ['Vegetarian'], 'Egg Mayonnaise, Lettuce, Gherkins, Roasted Peppers'),
+  makeItem('item_sw_03', 'cat_sandwiches', 'SANDWICHES', 'Roast Beef', 80.0, undefined, ['Halaal'], 'Roast Beef, Roasted Garlic Aioli, Tomato Jam, Rocket'),
+  makeItem('item_sw_04', 'cat_sandwiches', 'SANDWICHES', 'Napoli', 80.0, undefined, [], 'Napoli Salami, Sweet Provolone, Grilled Marinaded Vegetables'),
+  makeItem('item_sw_05', 'cat_sandwiches', 'SANDWICHES', 'Wafer Thin Chicken Roll', 80.0, undefined, ['Halaal'], 'Wafer thin Chicken Roll, Aioli, Cheddar Cheese, Sundried Tomato, Salad'),
+  makeItem('item_sw_06', 'cat_sandwiches', 'SANDWICHES', 'Goat Cheese', 80.0, undefined, ['Vegetarian'], 'Goat Cheese, Tomato, Parsley Pesto, Cucumber'),
+  makeItem('item_sw_07', 'cat_sandwiches', 'SANDWICHES', 'Middle Eastern', 80.0, undefined, ['Halaal'], 'Chicken, Tahini butter, humus, grilled veg, herb salad'),
+  makeItem('item_sw_08', 'cat_sandwiches', 'SANDWICHES', 'Jersey Milk Lamb Prosciutto', 90.0, undefined, ['Halaal'], 'Jersey Milk Cheese, Lamb Prosciutto, Wild Rocket, Mature Balsamic Drizzle'),
+  makeItem('item_sw_09', 'cat_sandwiches', 'SANDWICHES', 'Chicken Mayonnaise', 80.0, undefined, ['Halaal'], 'Chicken Mayonnaise, Seasoning'),
+  makeItem('item_sw_10', 'cat_sandwiches', 'SANDWICHES', 'Macon, Egg, Cheese & Tomato', 80.0, undefined, ['Halaal'], 'Macon, Egg, Cheese, Tomato'),
+  makeItem('item_sw_11', 'cat_sandwiches', 'SANDWICHES', 'Macon, Cheese and Tomato', 80.0, undefined, ['Halaal'], 'Macon, Cheese, Tomato'),
+  makeItem('item_sw_12', 'cat_sandwiches', 'SANDWICHES', 'Cheese and Tomato', 80.0, undefined, ['Vegetarian'], 'Cheese, Tomato'),
 
-  // 7. BURGER BAR (6 items)
-  makeItem('item_bb_01', 'cat_burger_bar', 'BURGER BAR', 'Classic Burger - Beef', 80.0, undefined, ['Halaal'], '100% pure beef patty, fresh lettuce, tomato, gherkins, and burger sauce.'),
-  makeItem('item_bb_02', 'cat_burger_bar', 'BURGER BAR', 'Classic Burger - Chicken', 80.0, undefined, ['Halaal'], 'Flame-grilled chicken fillet with lettuce, tomato, and mayo.'),
-  makeItem('item_bb_03', 'cat_burger_bar', 'BURGER BAR', 'Classic Burger - Halloumi', 80.0, undefined, ['Vegetarian'], 'Grilled halloumi steak with sweet chilli relish and rocket.'),
-  makeItem('item_bb_04', 'cat_burger_bar', 'BURGER BAR', 'Cheese Burger - Beef', 80.0, undefined, ['Halaal'], 'Beef patty layered with melted mature cheddar cheese.'),
-  makeItem('item_bb_05', 'cat_burger_bar', 'BURGER BAR', 'Cheese Burger - Chicken', 80.0, undefined, ['Halaal'], 'Chicken breast fillet topped with melted cheddar cheese.'),
-  makeItem('item_bb_06', 'cat_burger_bar', 'BURGER BAR', 'Cheese Burger - Halloumi', 80.0, undefined, ['Vegetarian'], 'Double cheese goodness with grilled halloumi and melted cheddar.'),
+  // 7. HOT DOG SALOON (3 items)
+  makeItem('item_hd_01', 'cat_hot_dogs', 'HOT DOG SALOON', 'Mexican Beef Hot Dog', 80.0, undefined, ['Halaal'], 'Chorizo Beef Hot Dog, Mexican Salsa, Chimichurri Sauce, Cheese'),
+  makeItem('item_hd_02', 'cat_hot_dogs', 'HOT DOG SALOON', 'Beef Hot Dog', 80.0, undefined, ['Halaal'], 'Beef Hot Dog, Honey Mustard Aioli, Fried Onion, Tomato Sauce'),
+  makeItem('item_hd_03', 'cat_hot_dogs', 'HOT DOG SALOON', 'French Beef Hot Dog', 80.0, undefined, ['Halaal'], 'Beef Hot Dog, Aioli, Mustard, Homemade pickled Gherkins, Baguette'),
 
-  // 8. SALAD BAR (8 items)
-  makeItem('item_sb_01', 'cat_salad_bar', 'SALAD BAR', 'Tuna Salad', 80.0, 140.0, ['Halaal'], 'Flaked tuna, boiled egg, cherry tomatoes, olives, and greens.'),
-  makeItem('item_sb_02', 'cat_salad_bar', 'SALAD BAR', 'Roasted Butternut Salad', 80.0, 120.0, ['Vegetarian', 'Gluten-Free'], 'Caramelized roasted butternut, pumpkin seeds, feta, and rocket.'),
-  makeItem('item_sb_03', 'cat_salad_bar', 'SALAD BAR', 'Grilled Chicken Salad', 80.0, 130.0, ['Halaal'], 'Sliced grilled chicken breast on crunchy garden greens and herb dressing.'),
-  makeItem('item_sb_04', 'cat_salad_bar', 'SALAD BAR', 'Grilled Haloumi Salad', 80.0, 130.0, ['Vegetarian'], 'Golden seared halloumi, cherry tomatoes, cucumber, and lemon vinaigrette.'),
-  makeItem('item_sb_05', 'cat_salad_bar', 'SALAD BAR', 'Thai Beef Noodle Salad', 80.0, 140.0, ['Halaal'], 'Seared beef strips, rice noodles, fresh mint, coriander, and lime dressing.'),
-  makeItem('item_sb_06', 'cat_salad_bar', 'SALAD BAR', 'Cajun Chicken & Brown Rice Salad', 80.0, 130.0, ['Halaal', 'Gluten-Free'], 'Spiced cajun chicken, brown rice, sweet peppers, and cilantro.'),
-  makeItem('item_sb_07', 'cat_salad_bar', 'SALAD BAR', 'Roasted Vegetable and Couscous Salad', 80.0, 120.0, ['Vegetarian'], 'Mediterranean roasted vegetables tossed with fluffy herb couscous.'),
-  makeItem('item_sb_08', 'cat_salad_bar', 'SALAD BAR', 'Chicken Greek Village Salad', 80.0, 120.0, ['Halaal'], 'Grilled chicken, kalamata olives, cucumber, tomatoes, and feta.'),
+  // 8. BURGER BAR (2 items)
+  makeItem('item_bb_01', 'cat_burger_bar', 'BURGER BAR', 'Classic Burger', 80.0, undefined, ['Halaal'], '150g Beef Patty or 150g Grilled Chicken Fillet Burger or Halloumi, Aioli Special Sauce, Sliced Tomato, Gherkins, Lettuce'),
+  makeItem('item_bb_02', 'cat_burger_bar', 'BURGER BAR', 'Cheese Burger', 80.0, undefined, ['Halaal'], '150g Beef Patty or 150g Grilled Chicken Fillet Burger or Halloumi, Cheese, Aioli Special Sauce, Sliced Tomato, Gherkins, Lettuce'),
 
-  // 9. SANDWICHES (15 items)
-  makeItem('item_sw_01', 'cat_sandwiches', 'SANDWICHES', 'Grilled Chicken Sandwich', 80.0, undefined, ['Halaal']),
-  makeItem('item_sw_02', 'cat_sandwiches', 'SANDWICHES', 'Egg Mayonnaise Sandwich', 80.0, undefined, ['Vegetarian']),
-  makeItem('item_sw_03', 'cat_sandwiches', 'SANDWICHES', 'Roast Beef Sandwich', 80.0, undefined, ['Halaal']),
-  makeItem('item_sw_04', 'cat_sandwiches', 'SANDWICHES', 'Napoli Sandwich', 80.0, undefined, ['Vegetarian']),
-  makeItem('item_sw_05', 'cat_sandwiches', 'SANDWICHES', 'Water Thin Chicken Roll', 80.0, undefined, ['Halaal']),
-  makeItem('item_sw_06', 'cat_sandwiches', 'SANDWICHES', 'Goat Cheese Sandwich', 80.0, undefined, ['Vegetarian']),
-  makeItem('item_sw_07', 'cat_sandwiches', 'SANDWICHES', 'Middle Eastern Sandwich', 80.0, undefined, ['Vegetarian']),
-  makeItem('item_sw_08', 'cat_sandwiches', 'SANDWICHES', 'Ham & Cheese Sandwich', 80.0, undefined, []),
-  makeItem('item_sw_09', 'cat_sandwiches', 'SANDWICHES', 'Ham & Cheese Omelette Sandwich', 80.0, undefined, []),
-  makeItem('item_sw_10', 'cat_sandwiches', 'SANDWICHES', 'Chicken Mayonnaise Sandwich', 80.0, undefined, ['Halaal']),
-  makeItem('item_sw_11', 'cat_sandwiches', 'SANDWICHES', 'Macon, Egg, Cheese & Tomato Sandwich', 80.0, undefined, ['Halaal']),
-  makeItem('item_sw_12', 'cat_sandwiches', 'SANDWICHES', 'Macon, Cheese & Tomato Sandwich', 80.0, undefined, ['Halaal']),
-  makeItem('item_sw_13', 'cat_sandwiches', 'SANDWICHES', 'Cheese & Tomato Sandwich', 80.0, undefined, ['Vegetarian']),
-  makeItem('item_sw_14', 'cat_sandwiches', 'SANDWICHES', 'Bacon, Egg, Cheese & Tomato Sandwich', 80.0, undefined, []),
-  makeItem('item_sw_15', 'cat_sandwiches', 'SANDWICHES', 'Bacon, Cheese & Tomato Sandwich', 80.0, undefined, []),
+  // 9. SIDES & SAUCES (10 items)
+  makeItem('item_ss_01', 'cat_sides_sauces', 'SIDES & SAUCES', 'Cheese Sauce', 35.0, undefined, ['Vegetarian'], 'Rich creamy cheddar cheese sauce'),
+  makeItem('item_ss_02', 'cat_sides_sauces', 'SIDES & SAUCES', 'Cheesy Jalapeno Sauce', 35.0, undefined, ['Vegetarian'], 'Spicy cheesy jalapeno dipping sauce'),
+  makeItem('item_ss_03', 'cat_sides_sauces', 'SIDES & SAUCES', 'Mushroom Sauce', 35.0, undefined, ['Vegetarian'], 'Creamy sauteed mushroom herb sauce'),
+  makeItem('item_ss_04', 'cat_sides_sauces', 'SIDES & SAUCES', 'Potato Wedges', 35.0, undefined, ['Vegetarian'], 'Crispy roasted potato wedges with rosemary salt'),
+  makeItem('item_ss_05', 'cat_sides_sauces', 'SIDES & SAUCES', 'Sweet Potato Wedges', 35.0, undefined, ['Vegetarian', 'Gluten-Free'], 'Oven-baked sweet potato wedges'),
+  makeItem('item_ss_06', 'cat_sides_sauces', 'SIDES & SAUCES', 'Asian Slaw', 20.0, undefined, ['Vegetarian', 'Vegan'], 'Crisp shredded cabbage, carrot, and sesame ginger dressing'),
+  makeItem('item_ss_07', 'cat_sides_sauces', 'SIDES & SAUCES', 'Coleslaw', 20.0, undefined, ['Vegetarian'], 'Fresh red and white cabbage in creamy home dressing'),
+  makeItem('item_ss_08', 'cat_sides_sauces', 'SIDES & SAUCES', 'Village Greek Salad', 25.0, undefined, ['Vegetarian'], 'Tomato, cucumber, olives, and Danish feta'),
+  makeItem('item_ss_09', 'cat_sides_sauces', 'SIDES & SAUCES', 'Green Salad', 20.0, undefined, ['Vegetarian', 'Vegan', 'Gluten-Free'], 'Crisp lettuce, cucumber ribbons, and light herb dressing'),
+  makeItem('item_ss_10', 'cat_sides_sauces', 'SIDES & SAUCES', 'Potato Salad', 25.0, undefined, ['Vegetarian'], 'Diced baby potatoes in home dressing'),
 
   // 10. FITNESS MEALS (6 items)
-  makeItem('item_fm_01', 'cat_fitness_meals', 'FITNESS MEALS', 'Grilled Chicken Fillet | Sweet Potato | Broccoli', 80.0, undefined, ['Halaal', 'Gluten-Free', 'Low Carb']),
-  makeItem('item_fm_02', 'cat_fitness_meals', 'FITNESS MEALS', 'Grilled Chicken Fillet | Brown Rice | Broccoli', 80.0, undefined, ['Halaal', 'Gluten-Free']),
-  makeItem('item_fm_03', 'cat_fitness_meals', 'FITNESS MEALS', 'Grilled Chicken Fillet | Seasonal Vegetables | Broccoli', 80.0, undefined, ['Halaal', 'Gluten-Free', 'Low Carb']),
-  makeItem('item_fm_04', 'cat_fitness_meals', 'FITNESS MEALS', 'Grilled Beef Fillet | Sweet Potato | Broccoli', 130.0, undefined, ['Halaal', 'Gluten-Free', 'Low Carb']),
-  makeItem('item_fm_05', 'cat_fitness_meals', 'FITNESS MEALS', 'Grilled Beef Fillet | Brown Rice | Broccoli', 130.0, undefined, ['Halaal', 'Gluten-Free']),
-  makeItem('item_fm_06', 'cat_fitness_meals', 'FITNESS MEALS', 'Grilled Beef Fillet | Seasonal Vegetables | Broccoli', 130.0, undefined, ['Halaal', 'Gluten-Free', 'Low Carb']),
+  makeItem('item_fm_01', 'cat_fitness_meals', 'FITNESS MEALS', 'Grilled Chicken Fillet served with Sweet Potato and Broccoli', 80.0, undefined, ['Halaal', 'Gluten-Free', 'Low Carb'], 'Grilled Chicken Fillet, Sweet Potato, Broccoli'),
+  makeItem('item_fm_02', 'cat_fitness_meals', 'FITNESS MEALS', 'Grilled Chicken Fillet served with Brown Rice and Broccoli', 80.0, undefined, ['Halaal', 'Gluten-Free'], 'Grilled Chicken Fillet, Brown Rice, Broccoli'),
+  makeItem('item_fm_03', 'cat_fitness_meals', 'FITNESS MEALS', 'Grilled Chicken Fillet served with Broccoli and Seasonal Vegetables', 80.0, undefined, ['Halaal', 'Gluten-Free', 'Low Carb'], 'Grilled Chicken Fillet, Broccoli, Seasonal Vegetables'),
+  makeItem('item_fm_04', 'cat_fitness_meals', 'FITNESS MEALS', 'Grilled Beef Fillet served with Sweet Potato and Broccoli', 130.0, undefined, ['Halaal', 'Gluten-Free', 'Low Carb'], 'Grilled Beef Fillet, Sweet Potato, Broccoli'),
+  makeItem('item_fm_05', 'cat_fitness_meals', 'FITNESS MEALS', 'Grilled Beef Fillet served with Brown Rice and Broccoli', 130.0, undefined, ['Halaal', 'Gluten-Free'], 'Grilled Beef Fillet, Brown Rice, Broccoli'),
+  makeItem('item_fm_06', 'cat_fitness_meals', 'FITNESS MEALS', 'Grilled Beef Fillet served with Broccoli and Seasonal Vegetables', 130.0, undefined, ['Halaal', 'Gluten-Free', 'Low Carb'], 'Grilled Beef Fillet, Broccoli, Seasonal Vegetables'),
 
-  // 11. VEGAN MEALS (13 items)
-  makeItem('item_vm_01', 'cat_vegan_meals', 'VEGAN MEALS', 'SALAD - Roasted Butternut', 80.0, 120.0, ['Vegan', 'Vegetarian', 'Gluten-Free']),
-  makeItem('item_vm_02', 'cat_vegan_meals', 'VEGAN MEALS', 'SALAD - Vegetable and Couscous Salad', 80.0, 120.0, ['Vegan', 'Vegetarian']),
-  makeItem('item_vm_03', 'cat_vegan_meals', 'VEGAN MEALS', 'SALAD - Green Salad', 80.0, 120.0, ['Vegan', 'Vegetarian', 'Gluten-Free']),
-  makeItem('item_vm_04', 'cat_vegan_meals', 'VEGAN MEALS', 'SALAD - Potato Salad tossed in a Vinaigrette dressing', 80.0, 120.0, ['Vegan', 'Vegetarian', 'Gluten-Free']),
-  makeItem('item_vm_05', 'cat_vegan_meals', 'VEGAN MEALS', 'PASTA - Spaghetti ala Courgette', 80.0, 120.0, ['Vegan', 'Vegetarian']),
-  makeItem('item_vm_06', 'cat_vegan_meals', 'VEGAN MEALS', 'PASTA - Penne Arrabiata', 80.0, 120.0, ['Vegan', 'Vegetarian']),
-  makeItem('item_vm_07', 'cat_vegan_meals', 'VEGAN MEALS', 'PASTA - Roasted Vegetable Penne', 80.0, 130.0, ['Vegan', 'Vegetarian']),
-  makeItem('item_vm_08', 'cat_vegan_meals', 'VEGAN MEALS', 'PASTA - Butternut Napolitana Ravioli', 80.0, 140.0, ['Vegan', 'Vegetarian']),
-  makeItem('item_vm_09', 'cat_vegan_meals', 'VEGAN MEALS', 'PASTA - Aubergine and Courgette Lasagne', 80.0, 140.0, ['Vegan', 'Vegetarian']),
-  makeItem('item_vm_10', 'cat_vegan_meals', 'VEGAN MEALS', 'STIR-FRY - Vegetarian Stir-Fry', 80.0, 120.0, ['Vegan', 'Vegetarian']),
-  makeItem('item_vm_11', 'cat_vegan_meals', 'VEGAN MEALS', 'POKE BOWL - Mediterranean', 80.0, 130.0, ['Vegan', 'Vegetarian']),
-  makeItem('item_vm_12', 'cat_vegan_meals', 'VEGAN MEALS', 'SANDWICH - Mediterranean', 80.0, undefined, ['Vegan', 'Vegetarian']),
-  makeItem('item_vm_13', 'cat_vegan_meals', 'VEGAN MEALS', 'SANDWICH - Humus & Roasted Vegetable', 80.0, undefined, ['Vegan', 'Vegetarian']),
+  // 11. HOMEMADE WINTER SOUPS (3 items)
+  makeItem('item_sp_01', 'cat_soups', 'HOMEMADE WINTER SOUPS', 'Ginger & Honey Butternut Soup', 80.0, 120.0, ['Vegetarian', 'Gluten-Free'], 'Slow-roasted butternut, fresh ginger, golden honey, vegetable stock, cream'),
+  makeItem('item_sp_02', 'cat_soups', 'HOMEMADE WINTER SOUPS', 'Pea, Tomato & Lentil Soup', 80.0, 120.0, ['Vegan', 'Vegetarian', 'Gluten-Free'], 'Garden green peas, crushed plum tomatoes, brown lentils, fragrant herbs'),
+  makeItem('item_sp_03', 'cat_soups', 'HOMEMADE WINTER SOUPS', 'Barley and Vegetable Soup', 80.0, 120.0, ['Vegan', 'Vegetarian'], 'Pearl barley, root vegetables, celery, leeks, aromatic herb broth'),
 
-  // 12. SOUPS (3 items)
-  makeItem('item_sp_01', 'cat_soups', 'SOUPS', 'Ginger & Honey Butternut Soup', 80.0, 120.0, ['Vegetarian', 'Gluten-Free']),
-  makeItem('item_sp_02', 'cat_soups', 'SOUPS', 'Pea, Tomato & Lentil Soup', 80.0, 120.0, ['Vegan', 'Vegetarian', 'Gluten-Free']),
-  makeItem('item_sp_03', 'cat_soups', 'SOUPS', 'Barley and Vegetable Soup', 80.0, 120.0, ['Vegan', 'Vegetarian']),
+  // 12. RAMEN BOWLS (3 items)
+  makeItem('item_rb_01', 'cat_ramen_bowls', 'RAMEN BOWLS', 'Pulled Chicken', 80.0, 160.0, ['Halaal'], 'Pulled Chicken, Noodles, Vegetables, Chicken Broth, Chilli Oil on the side'),
+  makeItem('item_rb_02', 'cat_ramen_bowls', 'RAMEN BOWLS', 'Slow Cooked Brisket', 80.0, 160.0, ['Halaal'], 'Slow Cooked Brisket, Noodles, Vegetables, Marrow Bone Broth, Chilli Oil on the side'),
+  makeItem('item_rb_03', 'cat_ramen_bowls', 'RAMEN BOWLS', 'Tofu and Vegetable', 80.0, 160.0, ['Vegetarian', 'Vegan'], 'Tofu, Noodles, Vegetables, Vegetable Broth, Chilli Oil on the side'),
 
-  // 13. RAMEN BOWLS (4 items)
-  makeItem('item_rb_01', 'cat_ramen_bowls', 'RAMEN BOWLS', 'Pulled Chicken Ramen', 80.0, 160.0, ['Halaal']),
-  makeItem('item_rb_02', 'cat_ramen_bowls', 'RAMEN BOWLS', 'Slow Cooked Brisket Ramen', 80.0, 160.0, ['Halaal']),
-  makeItem('item_rb_03', 'cat_ramen_bowls', 'RAMEN BOWLS', 'Tofu and Vegetable Ramen', 80.0, 160.0, ['Vegetarian', 'Vegan']),
-  makeItem('item_rb_04', 'cat_ramen_bowls', 'RAMEN BOWLS', 'Roasted Pork Belly Ramen', 80.0, 160.0, []),
-
-  // 14. PORK SPECIALITIES (4 items)
-  makeItem('item_ps_01', 'cat_pork_specialities', 'PORK SPECIALITIES', 'Slow Cooked Pork Belly', 120.0, 200.0, []),
-  makeItem('item_ps_02', 'cat_pork_specialities', 'PORK SPECIALITIES', 'Pork Bangers & Mash', 80.0, 140.0, []),
-  makeItem('item_ps_03', 'cat_pork_specialities', 'PORK SPECIALITIES', 'Sweet & Sour Pork', 80.0, 140.0, []),
-  makeItem('item_ps_04', 'cat_pork_specialities', 'PORK SPECIALITIES', 'Flame Grilled Pork Rashers', 80.0, 140.0, []),
-
-  // 15. CHEF'S SPECIALITIES (1 item)
-  makeItem('item_cs_01', 'cat_chefs_specialities', "CHEF'S SPECIALITIES", 'Chef’s Speciality (Menu to follow)', 80.0, 160.0, ['Halaal'], 'Chef’s premium signature creation for the week.'),
-
-  // 16. FROM THE OCEAN (1 item)
-  makeItem('item_oc_01', 'cat_from_the_ocean', 'FROM THE OCEAN', 'Ocean Catch (Menu to follow)', 80.0, 160.0, ['Halaal'], 'Fresh ocean line-fish and seafood specialty.'),
+  // 13. VEGAN MEALS (13 items)
+  makeItem('item_vm_01', 'cat_vegan_meals', 'VEGAN MEALS', 'Roasted Butternut Salad', 80.0, 120.0, ['Vegan', 'Vegetarian', 'Gluten-Free'], 'Roasted Butternut, Sundry Tomato, Roasted Cashew Nuts, Rocket, Quinoa Sprinkles, Basil, Maple Dressing'),
+  makeItem('item_vm_02', 'cat_vegan_meals', 'VEGAN MEALS', 'Roasted Vegetable and Couscous Salad', 80.0, 120.0, ['Vegan', 'Vegetarian'], 'Roasted Seasonal Vegetables, Wholewheat Couscous, Orange Honey Balsamic Dressing'),
+  makeItem('item_vm_03', 'cat_vegan_meals', 'VEGAN MEALS', 'Green Salad', 80.0, 120.0, ['Vegan', 'Vegetarian', 'Gluten-Free'], 'Mixed fresh garden greens, cucumber ribbons, cherry tomatoes, house vinaigrette'),
+  makeItem('item_vm_04', 'cat_vegan_meals', 'VEGAN MEALS', 'Potato Salad tossed in a Vinaigrette Dressing', 80.0, 120.0, ['Vegan', 'Vegetarian', 'Gluten-Free'], 'Baby potatoes, fresh chopped chives, tangy French vinaigrette dressing'),
+  makeItem('item_vm_05', 'cat_vegan_meals', 'VEGAN MEALS', 'Spaghetti ala Courgette Pasta', 80.0, 120.0, ['Vegan', 'Vegetarian'], 'Spaghetti aglio e olio Courgette, Chilli Flakes'),
+  makeItem('item_vm_06', 'cat_vegan_meals', 'VEGAN MEALS', 'Penne Arrabbiata Pasta', 80.0, 120.0, ['Vegan', 'Vegetarian'], 'Spicy Italian pasta dish'),
+  makeItem('item_vm_07', 'cat_vegan_meals', 'VEGAN MEALS', 'Roasted Vegetable Penne', 80.0, 130.0, ['Vegan', 'Vegetarian'], 'Penne Pasta, Roasted vegetables, Napolitana Sauce'),
+  makeItem('item_vm_08', 'cat_vegan_meals', 'VEGAN MEALS', 'Butternut Napolitana Ravioli', 80.0, 140.0, ['Vegan', 'Vegetarian'], 'Butternut Ravioli, Tomato-based Sauce, Herbs, Onions, Garlic'),
+  makeItem('item_vm_09', 'cat_vegan_meals', 'VEGAN MEALS', 'Aubergine and Courgette Lasagne', 80.0, 140.0, ['Vegan', 'Vegetarian'], 'Aubergine, Courgette, Tomato-based sauce, Pasta Sheets'),
+  makeItem('item_vm_10', 'cat_vegan_meals', 'VEGAN MEALS', 'Vegetarian Stir-Fry', 80.0, 120.0, ['Vegan', 'Vegetarian'], 'Vegetable and Tofu Stir-Fry, Rice Noodles'),
+  makeItem('item_vm_11', 'cat_vegan_meals', 'VEGAN MEALS', 'Mediterranean Poke Bowl', 80.0, 130.0, ['Vegan', 'Vegetarian'], 'Humus, Whole Chickpeas, Cucumber, Cherry Tomatoes, Tahini, Pita Bread'),
+  makeItem('item_vm_12', 'cat_vegan_meals', 'VEGAN MEALS', 'Mediterranean Vegan Sandwich', 80.0, undefined, ['Vegan', 'Vegetarian'], 'Tomato, Basil, Cucumber, Roasted Peppers'),
+  makeItem('item_vm_13', 'cat_vegan_meals', 'VEGAN MEALS', 'Humus & Roasted Vegetable Vegan Sandwich', 80.0, undefined, ['Vegan', 'Vegetarian'], 'Humus, Roasted Vegetables, Cherry Tomato'),
 ];
 
 // Sample Initial Order History
@@ -1116,7 +1077,7 @@ export const MOCK_ORDER_HISTORY: OrderHistoryItem[] = [
     ],
     itemSubtotal: 160.0,
     deliveryFee: 0.0,
-    vatAmount: 20.87,
+    vatAmount: 0.0,
     totalPaid: 160.0,
     paymentMethod: 'Instant EFT',
     paymentReference: 'PF-EFT-9941029',

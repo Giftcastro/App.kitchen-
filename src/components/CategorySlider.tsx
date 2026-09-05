@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
 import { MenuCategory } from '../types';
 import { useTheme } from '../theme/ThemeContext';
+import { typography } from '../theme';
 
 interface CategorySliderProps {
   categories: MenuCategory[];
@@ -35,7 +36,7 @@ export const CategorySlider: React.FC<CategorySliderProps> = ({
           <Text
             style={[
               styles.tabText,
-              { color: theme.textSecondary },
+              { color: theme.textSecondary, fontFamily: typography.bodyBold },
               selectedCategoryId === 'all' && [
                 styles.tabTextActive,
                 { color: theme.textPrimary },
@@ -48,7 +49,7 @@ export const CategorySlider: React.FC<CategorySliderProps> = ({
             <View
               style={[
                 styles.activeIndicatorBar,
-                { backgroundColor: isDark ? '#FFFFFF' : '#000000' },
+                { backgroundColor: isDark ? '#F7F2E8' : '#121212' },
               ]}
             />
           )}
@@ -67,7 +68,7 @@ export const CategorySlider: React.FC<CategorySliderProps> = ({
               <Text
                 style={[
                   styles.tabText,
-                  { color: theme.textSecondary },
+                  { color: theme.textSecondary, fontFamily: typography.bodyBold },
                   isActive && [styles.tabTextActive, { color: theme.textPrimary }],
                 ]}
               >
@@ -77,7 +78,7 @@ export const CategorySlider: React.FC<CategorySliderProps> = ({
                 <View
                   style={[
                     styles.activeIndicatorBar,
-                    { backgroundColor: isDark ? '#FFFFFF' : '#000000' },
+                    { backgroundColor: isDark ? '#F7F2E8' : '#121212' },
                   ]}
                 />
               )}
@@ -109,12 +110,11 @@ const styles = StyleSheet.create({
   },
   tabItemActive: {},
   tabText: {
-    fontSize: 13,
-    fontWeight: '600',
-    letterSpacing: 0.2,
+    fontSize: 14,
+    letterSpacing: 0.3,
   },
   tabTextActive: {
-    fontWeight: '800',
+    fontWeight: '700',
   },
   activeIndicatorBar: {
     position: 'absolute',

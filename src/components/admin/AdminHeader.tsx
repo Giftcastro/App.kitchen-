@@ -52,7 +52,7 @@ export const AdminHeader: React.FC = () => {
             <Text style={[styles.clockText, { color: theme.textPrimary }]}>{sastTime}</Text>
           </View>
           <View style={[styles.cutoffPill, { backgroundColor: theme.goldWarningSurface }]}>
-            <Text style={[styles.cutoffPillText, { color: theme.goldWarning }]}>10:00 AM Cutoff Active</Text>
+            <Text style={[styles.cutoffPillText, { color: theme.goldWarning }]}>9:00 AM Cutoff Active</Text>
           </View>
         </View>
       </View>

@@ -3,6 +3,7 @@ import { View, Text, ImageBackground, StyleSheet } from 'react-native';
 import { MenuCategory, MenuItem } from '../types';
 import { DishCard } from './DishCard';
 import { useTheme } from '../theme/ThemeContext';
+import { typography } from '../theme';
 
 interface CategorySectionProps {
   category: MenuCategory;
@@ -91,10 +92,11 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
   },
   bannerTitle: {
-    fontSize: 18,
+    fontSize: 24,
     fontWeight: '800',
     color: '#FFFFFF',
-    letterSpacing: -0.3,
+    fontFamily: typography.heading,
+    letterSpacing: 0.5,
   },
   itemsList: {
     gap: 4,

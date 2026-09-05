@@ -16,6 +16,8 @@ import { DROPOFF_FLOORS } from '../data/mockData';
 interface FloorPickerModalProps {
   visible: boolean;
   selectedFloor: string;
+  availableFloors?: string[];
+  companyName?: string;
   onSelectFloor: (floorLabel: string) => void;
   onClose: () => void;
 }
@@ -23,12 +25,29 @@ interface FloorPickerModalProps {
 export const FloorPickerModal: React.FC<FloorPickerModalProps> = ({
   visible,
   selectedFloor,
+  availableFloors,
+  companyName,
   onSelectFloor,
   onClose,
 }) => {
-  const { theme } = useTheme();
+  const { theme, isDark } = useTheme();
 
   if (!visible) return null;
+
+  // If company specific locations available, format them; otherwise fallback to DROPOFF_FLOORS
+  const floorItems = availableFloors && availableFloors.length > 0
+    ? availableFloors.map((loc, idx) => {
+        // Extract floor part or use full location
+        const parts = loc.split(', ');
+        const floorPart = parts[parts.length - 1] || loc;
+        return {
+          id: `floor_${idx}`,
+          label: floorPart,
+          fullLocation: loc,
+          description: parts.length > 1 ? parts.slice(0, -1).join(', ') : 'Kitchen Co. designated corporate drop point',
+        };
+      })
+    : DROPOFF_FLOORS.map(f => ({ id: f.id, label: f.label, fullLocation: f.label, description: f.description }));
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
@@ -42,7 +61,7 @@ export const FloorPickerModal: React.FC<FloorPickerModalProps> = ({
                 Select Drop-off Floor
               </Text>
               <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
-                Intellect Design Arena • Building 1
+                {companyName || 'Corporate Partner Designated Pantry Floors'}
               </Text>
             </View>
             <TouchableOpacity onPress={onClose} style={[styles.closeBtn, { backgroundColor: theme.surface }]}>
@@ -51,8 +70,8 @@ export const FloorPickerModal: React.FC<FloorPickerModalProps> = ({
           </View>
 
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
-            {DROPOFF_FLOORS.map((floor) => {
-              const isSelected = selectedFloor === floor.label;
+            {floorItems.map((floor) => {
+              const isSelected = selectedFloor.toLowerCase().includes(floor.label.toLowerCase()) || selectedFloor === floor.label;
 
               return (
                 <TouchableOpacity
@@ -65,7 +84,7 @@ export const FloorPickerModal: React.FC<FloorPickerModalProps> = ({
                   style={[
                     styles.floorOption,
                     { backgroundColor: theme.surface, borderColor: theme.surfaceBorder },
-                    isSelected && { borderColor: theme.primary, backgroundColor: theme.primaryMuted },
+                    isSelected && { borderColor: theme.primary, backgroundColor: isDark ? '#242426' : '#EFE9DC' },
                   ]}
                 >
                   <View style={styles.floorLeft}>
@@ -79,7 +98,7 @@ export const FloorPickerModal: React.FC<FloorPickerModalProps> = ({
                       <Ionicons
                         name="business"
                         size={18}
-                        color={isSelected ? '#FFFFFF' : theme.textSecondary}
+                        color={isSelected ? (isDark ? '#121212' : '#FFFFFF') : theme.textSecondary}
                       />
                     </View>
                     <View style={styles.floorTextContainer}>

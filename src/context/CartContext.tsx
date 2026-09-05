@@ -24,11 +24,11 @@ import {
 } from '../data/mockData';
 import { useAuth } from './AuthContext';
 
-const ORDER_HISTORY_STORAGE_KEY = '@kitchen_co_order_history';
-const MENU_ITEMS_STORAGE_KEY = '@kitchen_co_menu_items';
-const CATEGORIES_STORAGE_KEY = '@kitchen_co_categories';
-const CYCLE_STORAGE_KEY = '@kitchen_co_cycles';
-const CORPORATE_STORAGE_KEY = '@kitchen_co_corporate_accounts';
+const ORDER_HISTORY_STORAGE_KEY = '@kitchen_co_order_history_v3';
+const MENU_ITEMS_STORAGE_KEY = '@kitchen_co_menu_items_v3';
+const CATEGORIES_STORAGE_KEY = '@kitchen_co_categories_v3';
+const CYCLE_STORAGE_KEY = '@kitchen_co_cycles_v3';
+const CORPORATE_STORAGE_KEY = '@kitchen_co_corporate_accounts_v3';
 
 interface CartContextType {
   cartItems: CartItem[];
@@ -60,18 +60,26 @@ interface CartContextType {
   getActiveDateTotals: (deliveryDate: string) => {
     itemCount: number;
     subtotalZar: number;
+    discountType: 'percentage' | 'fixed_zar';
+    discountValue: number;
+    discountPercentage: number;
+    discountZar: number;
+    discountedSubtotalZar: number;
     deliveryFee: number;
     vatAmount: number;
     totalZar: number;
     formattedTotalZar: string;
     formattedSubtotalZar: string;
+    formattedDiscountZar: string;
+    formattedDiscountLabel: string;
     formattedVatZar: string;
   };
   placeOrderForDate: (
     deliveryDate: string,
     deliveryDateFormatted: string,
     paymentMethod: 'Instant EFT' | 'Credit/Debit Card' | 'Masterpass' | 'PayFast Sandbox',
-    paymentRef: string
+    paymentRef: string,
+    selectedFloor?: string
   ) => Promise<OrderHistoryItem>;
   submitOrderRating: (orderId: string, rating: number, feedback?: string) => Promise<void>;
   reportOrderNonDelivery: (orderId: string, reason?: string) => Promise<void>;
@@ -89,8 +97,20 @@ interface CartContextType {
   updateCategory: (id: string, updates: Partial<MenuCategory>) => Promise<void>;
   setActiveCycleWeek: (weekNumber: number) => Promise<void>;
   toggleAdvanceCycleLock: () => Promise<void>;
-  addCorporateAccount: (name: string, domain: string, locations: string[], distanceKm?: number) => Promise<CorporateAccount>;
+  addCorporateAccount: (
+    name: string,
+    domain: string,
+    locations: string[],
+    distanceKm?: number,
+    discountType?: 'percentage' | 'fixed_zar',
+    discountValue?: number
+  ) => Promise<CorporateAccount>;
   updateCorporateAccountDistance: (accountId: string, distanceKm: number) => Promise<void>;
+  updateCorporateAccountDiscount: (
+    accountId: string,
+    discountType: 'percentage' | 'fixed_zar',
+    discountValue: number
+  ) => Promise<void>;
   addDomainToAccount: (accountId: string, domain: string) => Promise<void>;
   updateCycleDayPlan: (weekNumber: number, dayName: string, updates: Partial<CycleDayPlan>) => Promise<void>;
 }
@@ -249,19 +269,43 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const distanceKm = userCompany?.distanceKm !== undefined ? userCompany.distanceKm : 8.0;
     const deliveryFee = itemCount > 0 ? getDeliveryFeeForDistance(distanceKm) : 0.0;
 
-    const totalZar = subtotalZar + deliveryFee;
-    // 15% VAT included in total ZAR
-    const vatAmount = totalZar * (15 / 115);
+    // Corporate discount per company (Percentage or Fixed Rands)
+    const discountType = userCompany?.discountType || 'percentage';
+    const discountValue = userCompany?.discountValue !== undefined
+      ? userCompany.discountValue
+      : (userCompany?.discountPercentage || 0);
+
+    let discountZar = 0;
+    if (discountType === 'fixed_zar') {
+      discountZar = Math.min(subtotalZar, Math.max(0, discountValue));
+    } else {
+      discountZar = (subtotalZar * Math.max(0, discountValue)) / 100;
+    }
+
+    const discountedSubtotalZar = Math.max(0, subtotalZar - discountZar);
+    const totalZar = discountedSubtotalZar + deliveryFee;
+    const vatAmount = 0.0; // Strictly zero VAT per client requirements
+
+    const discountLabel = discountType === 'fixed_zar'
+      ? `-R ${discountZar.toFixed(2)} (Fixed R${discountValue} Corporate Discount)`
+      : `-R ${discountZar.toFixed(2)} (${discountValue}% Corporate Discount)`;
 
     return {
       itemCount,
       subtotalZar,
+      discountType,
+      discountValue,
+      discountPercentage: discountType === 'percentage' ? discountValue : 0,
+      discountZar,
+      discountedSubtotalZar,
       deliveryFee,
       vatAmount,
       totalZar,
       formattedTotalZar: `R ${totalZar.toFixed(2)}`,
       formattedSubtotalZar: `R ${subtotalZar.toFixed(2)}`,
-      formattedVatZar: `R ${vatAmount.toFixed(2)}`,
+      formattedDiscountZar: `-R ${discountZar.toFixed(2)}`,
+      formattedDiscountLabel: discountLabel,
+      formattedVatZar: `R 0.00`,
     };
   };
 
@@ -269,7 +313,8 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     deliveryDate: string,
     deliveryDateFormatted: string,
     paymentMethod: 'Instant EFT' | 'Credit/Debit Card' | 'Masterpass' | 'PayFast Sandbox',
-    paymentRef: string
+    paymentRef: string,
+    selectedFloor?: string
   ): Promise<OrderHistoryItem> => {
     const items = activeDateCartItems(deliveryDate);
     const totals = getActiveDateTotals(deliveryDate);
@@ -283,12 +328,16 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       targetDeliveryDate: deliveryDate,
       deliveryDateFormatted,
       deliverySlot: '12:00 PM Sharp',
-      deliveryFloor: currentUser?.deliveryFloor || 'Floor 3 (Reception Pantry)',
+      deliveryFloor: selectedFloor || currentUser?.deliveryFloor || 'Floor 3 (Reception Pantry)',
       companyLocation: currentUser?.locationName || 'Intellect Design Arena • 11 Alice Lane',
       items: [...items],
       itemSubtotal: totals.subtotalZar,
+      discountType: totals.discountType,
+      discountValue: totals.discountValue,
+      discountZar: totals.discountZar,
+      discountPercentage: totals.discountPercentage,
       deliveryFee: totals.deliveryFee,
-      vatAmount: totals.vatAmount,
+      vatAmount: 0.0,
       totalPaid: totals.totalZar,
       paymentMethod,
       paymentReference: paymentRef,
@@ -414,7 +463,10 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         map[dishId].totalQuantity += item.quantity;
         if (item.allergyNotes) {
           map[dishId].allergyFlagsCount += item.quantity;
-          map[dishId].allergyNotesSummary.push(item.allergyNotes);
+          if (!map[dishId].allergyNotesSummary) {
+            map[dishId].allergyNotesSummary = [];
+          }
+          map[dishId].allergyNotesSummary?.push(item.allergyNotes);
         }
       });
     });
@@ -585,8 +637,14 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     name: string,
     domain: string,
     locations: string[],
-    distanceKm: number = 8.0
+    distanceKm: number = 8.0,
+    discountType: 'percentage' | 'fixed_zar' = 'percentage',
+    discountValue: number = 0
   ): Promise<CorporateAccount> => {
+    const cleanValue = discountType === 'percentage'
+      ? Math.max(0, Math.min(100, discountValue))
+      : Math.max(0, discountValue);
+
     const newAccount: CorporateAccount = {
       id: `corp_${Date.now()}`,
       companyName: name,
@@ -594,6 +652,9 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       activeUsersCount: 1,
       locations,
       distanceKm,
+      discountType,
+      discountValue: cleanValue,
+      discountPercentage: discountType === 'percentage' ? cleanValue : 0,
       createdAt: new Date().toISOString(),
     };
     const updated = [...corporateAccounts, newAccount];
@@ -606,6 +667,30 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const updated = corporateAccounts.map((acc) => {
       if (acc.id === accountId) {
         return { ...acc, distanceKm };
+      }
+      return acc;
+    });
+    setCorporateAccounts(updated);
+    await AsyncStorage.setItem(CORPORATE_STORAGE_KEY, JSON.stringify(updated));
+  };
+
+  const updateCorporateAccountDiscount = async (
+    accountId: string,
+    discountType: 'percentage' | 'fixed_zar',
+    discountValue: number
+  ) => {
+    const cleanValue = discountType === 'percentage'
+      ? Math.max(0, Math.min(100, discountValue))
+      : Math.max(0, discountValue);
+
+    const updated = corporateAccounts.map((acc) => {
+      if (acc.id === accountId) {
+        return {
+          ...acc,
+          discountType,
+          discountValue: cleanValue,
+          discountPercentage: discountType === 'percentage' ? cleanValue : 0,
+        };
       }
       return acc;
     });
@@ -680,6 +765,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         toggleAdvanceCycleLock,
         addCorporateAccount,
         updateCorporateAccountDistance,
+        updateCorporateAccountDiscount,
         addDomainToAccount,
         updateCycleDayPlan,
       }}

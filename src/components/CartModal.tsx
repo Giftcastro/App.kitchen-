@@ -227,12 +227,12 @@ export const CartModal: React.FC<CartModalProps> = ({
                     onProceedToCheckout();
                   }
                 }}
-                style={[styles.checkoutBtn, { backgroundColor: isDark ? '#FFFFFF' : '#000000' }]}
+                style={[styles.checkoutBtn, { backgroundColor: theme.primary }]}
               >
-                <Text style={[styles.checkoutBtnText, { color: isDark ? '#000000' : '#FFFFFF' }]}>
+                <Text style={[styles.checkoutBtnText, { color: '#FFFFFF' }]}>
                   Proceed to Checkout (12:00 PM Drop)
                 </Text>
-                <Ionicons name="arrow-forward" size={18} color={isDark ? '#000000' : '#FFFFFF'} />
+                <Ionicons name="arrow-forward" size={18} color="#FFFFFF" />
               </TouchableOpacity>
             </View>
           )}

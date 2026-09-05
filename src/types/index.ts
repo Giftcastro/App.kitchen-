@@ -110,7 +110,7 @@ export interface DeliveryDateOption {
   isLocked: boolean;
   isHoliday: boolean;
   holidayName?: string;
-  cutoffDeadlineFormatted: string; // e.g. "Monday, 24 Aug at 10:00 AM SAST"
+  cutoffDeadlineFormatted: string; // e.g. "Monday, 24 Aug at 9:00 AM SAST"
   noticeBannerText: string;
 }
 
@@ -196,8 +196,12 @@ export interface OrderHistoryItem {
   companyLocation: string;
   items: CartItem[];
   itemSubtotal: number;
+  discountType?: 'percentage' | 'fixed_zar';
+  discountValue?: number;
+  discountZar?: number;
+  discountPercentage?: number;
   deliveryFee: number;
-  vatAmount: number; // 15% VAT
+  vatAmount: number; // 0 or omitted
   totalPaid: number;
   paymentMethod: 'Instant EFT' | 'Credit/Debit Card' | 'Masterpass' | 'PayFast Sandbox';
   paymentReference: string;
@@ -219,21 +223,26 @@ export interface AggregatedPrepItem {
   categoryName: string;
   totalQuantity: number;
   allergyFlagsCount: number;
-  allergyNotesSummary: string[];
+  allergyNotesSummary?: string[];
 }
 
 export interface BatchSiteRecipient {
+  orderId?: string;
   orderNumber: string;
-  clientName: string;
-  clientEmail: string;
-  mealsSummary: string;
+  customerName?: string;
+  clientName?: string;
+  email?: string;
+  clientEmail?: string;
+  mealName?: string;
+  mealsSummary?: string;
+  quantity?: number;
   allergyNotes?: string;
 }
 
 export interface BatchSiteGroup {
-  id: string;
+  id: string; // unique site ID
   companyName: string;
-  locationName: string;
+  locationName?: string;
   deliveryFloor: string;
   totalMeals: number;
   status: OrderStatus;
@@ -255,6 +264,9 @@ export interface CorporateAccount {
   activeUsersCount: number;
   locations: string[];
   distanceKm: number;
+  discountType?: 'percentage' | 'fixed_zar';
+  discountValue?: number; // e.g. 10 for 10% or 25 for R25.00
+  discountPercentage?: number; // legacy backward compatibility
   createdAt: string;
 }
 

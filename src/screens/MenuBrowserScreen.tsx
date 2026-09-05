@@ -8,10 +8,18 @@ import {
   Alert,
   StatusBar,
   Image,
+  LayoutAnimation,
+  Platform,
+  UIManager,
 } from 'react-native';
+
+if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeContext';
+import { typography } from '../theme';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { useDeliveryCalendar } from '../hooks/useDeliveryCalendar';
@@ -24,6 +32,7 @@ import { CategorySection } from '../components/CategorySection';
 import { AllergyModal } from '../components/AllergyModal';
 import { FloatingCartBar } from '../components/FloatingCartBar';
 import { CartModal } from '../components/CartModal';
+import { BrandLogo } from '../components/BrandLogo';
 import { MenuItem, MenuType, MenuAddOn } from '../types';
 import { getChefsChoiceDishesForDate, getCycleWeekForDate, INITIAL_CYCLE_WEEKS } from '../data/mockData';
 
@@ -161,7 +170,7 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
     if (!isOrderable) {
       Alert.alert(
         'Ordering Locked',
-        'Ordering for this delivery date is closed due to the 48-hour 10:00 AM SAST cutoff or public holiday.'
+        'Ordering for this delivery date is closed due to the 48-hour 9:00 AM SAST cutoff or public holiday.'
       );
       return;
     }
@@ -181,9 +190,11 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
 
   const handleScroll = (event: any) => {
     const scrollY = event.nativeEvent.contentOffset.y;
-    if (scrollY > 30 && !isHeaderCollapsed) {
+    if (scrollY > 40 && !isHeaderCollapsed) {
+      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
       setIsHeaderCollapsed(true);
-    } else if (scrollY <= 30 && isHeaderCollapsed) {
+    } else if (scrollY <= 10 && isHeaderCollapsed) {
+      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
       setIsHeaderCollapsed(false);
     }
   };
@@ -192,18 +203,13 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
     <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.background }]} edges={['top', 'left', 'right']}>
       <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} backgroundColor={theme.background} />
 
-      {/* 1. Top Bar: Logo Centered + Cart Icon on Top Right */}
+      {/* 1. Top Bar: Official Logo Centered + Cart Icon on Top Right */}
       <View style={[styles.topBar, { backgroundColor: theme.background, borderBottomColor: theme.surfaceBorder }]}>
         <View style={styles.topBarLeftSpacer} />
 
-        {/* Center: Brand Logo & Title */}
+        {/* Center: Brand Logo */}
         <View style={styles.centerBrandWrapper}>
-          <Image
-            source={require('../../assets/logo.png')}
-            style={styles.headerLogo}
-            resizeMode="contain"
-          />
-          <Text style={[styles.headerBrandText, { color: theme.textPrimary }]}>Kitchen Co.</Text>
+          <BrandLogo variant="compact" />
         </View>
 
         {/* Right: Cart Icon with Active Quantity Badge */}
@@ -214,8 +220,8 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
         >
           <Ionicons name="cart-outline" size={20} color={theme.textPrimary} />
           {dateTotals.itemCount > 0 && (
-            <View style={[styles.cartBadge, { backgroundColor: isDark ? '#FFFFFF' : '#000000', borderColor: theme.background }]}>
-              <Text style={[styles.cartBadgeText, { color: isDark ? '#000000' : '#FFFFFF' }]}>
+            <View style={[styles.cartBadge, { backgroundColor: theme.primary, borderColor: theme.background }]}>
+              <Text style={[styles.cartBadgeText, { color: isDark ? '#121212' : '#FFFFFF' }]}>
                 {dateTotals.itemCount}
               </Text>
             </View>
@@ -290,9 +296,9 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
                 setSearchQuery('');
                 setSelectedCategoryTab('all');
               }}
-              style={[styles.clearSearchBtn, { backgroundColor: isDark ? '#FFFFFF' : '#000000' }]}
+              style={[styles.clearSearchBtn, { backgroundColor: theme.primary }]}
             >
-              <Text style={[styles.clearSearchBtnText, { color: isDark ? '#000000' : '#FFFFFF' }]}>
+              <Text style={[styles.clearSearchBtnText, { color: '#FFFFFF' }]}>
                 Clear Search Filter
               </Text>
             </TouchableOpacity>

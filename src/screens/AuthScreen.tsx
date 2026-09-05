@@ -14,11 +14,34 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeContext';
+import { typography } from '../theme';
 import { useAuth } from '../context/AuthContext';
 import { BrandHeader } from '../components/BrandHeader';
 import { SegmentedSwitcher, AuthMode } from '../components/SegmentedSwitcher';
 import { SetPasswordModal } from '../components/SetPasswordModal';
 
+/**
+ * AuthScreen Component
+ * Handles user authentication flows including:
+ * - Domain-gated first-time access (registration)
+ * - Sign-in for existing users
+ * - Password reset and post-link password creation
+ *
+ * Features:
+ * - Segmented switcher to toggle between Sign In and First-Time Access modes
+ * - Inline error banners for domain and general errors
+ * - Form validation with user feedback
+ * - Post-link password creation modal for first-time users
+ *
+ * @param {Object} props - The props for the AuthScreen component.
+ * @returns {JSX.Element} The rendered AuthScreen component.
+ * @component
+ * @example
+ * return (
+ *   <AuthScreen />
+ * );
+ * @constructor
+ */
 export const AuthScreen: React.FC = () => {
   const { theme } = useTheme();
   const {
@@ -49,10 +72,13 @@ export const AuthScreen: React.FC = () => {
   const [registerPhone, setRegisterPhone] = useState<string>('');
 
   // Forgot password state
+  const [isForgotPasswordView, setIsForgotPasswordView] = useState<boolean>(false);
+  const [forgotPasswordEmail, setForgotPasswordEmail] = useState<string>('');
   const [isForgotPasswordLoading, setIsForgotPasswordLoading] = useState<boolean>(false);
 
   const handleModeChange = (newMode: AuthMode) => {
     clearErrors();
+    setIsForgotPasswordView(false);
     setMode(newMode);
   };
 
@@ -74,28 +100,33 @@ export const AuthScreen: React.FC = () => {
       Alert.alert('Missing Email', 'Please enter your corporate work email.');
       return;
     }
-    if (!registerPhone) {
-      Alert.alert('Missing Phone Number', 'Please enter your contact phone number.');
-      return;
-    }
 
-    await verifyDomainAndSendOtp(registerEmail, registerPhone);
+    await verifyDomainAndSendOtp(registerEmail);
   };
 
-  const handleForgotPasswordPress = async () => {
-    if (!signInEmail) {
-      Alert.alert('Enter Email', 'Please enter your corporate email above first.');
+  const handleForgotPasswordSubmit = async () => {
+    if (!forgotPasswordEmail) {
+      Alert.alert('Missing Email', 'Please enter your corporate work email address.');
       return;
     }
 
     setIsForgotPasswordLoading(true);
-    const sent = await forgotPassword(signInEmail);
+    const sent = await forgotPassword(forgotPasswordEmail);
     setIsForgotPasswordLoading(false);
 
     if (sent) {
       Alert.alert(
-        'Password Reset Email Sent',
-        `A password reset link has been dispatched to ${signInEmail}.`
+        'Password Reset Link Sent',
+        `A secure reset link has been dispatched to ${forgotPasswordEmail}. Please check your corporate inbox.`,
+        [
+          {
+            text: 'Return to Sign In',
+            onPress: () => {
+              setSignInEmail(forgotPasswordEmail);
+              setIsForgotPasswordView(false);
+            },
+          },
+        ]
       );
     }
   };
@@ -110,11 +141,13 @@ export const AuthScreen: React.FC = () => {
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.scrollContent}
         >
-          {/* 1. Centered Brand Header */}
+          {/* 1. Centered Brand Header with enlarged official logo */}
           <BrandHeader />
 
-          {/* 2. Segmented Mode Switcher */}
-          <SegmentedSwitcher activeMode={mode} onModeChange={handleModeChange} />
+          {/* 2. Segmented Mode Switcher (hidden during forgot password view) */}
+          {!isForgotPasswordView && (
+            <SegmentedSwitcher activeMode={mode} onModeChange={handleModeChange} />
+          )}
 
           {/* Domain Error Inline Banner */}
           {domainError ? (
@@ -136,7 +169,52 @@ export const AuthScreen: React.FC = () => {
           ) : null}
 
           {/* 3. Form Views */}
-          {mode === 'sign_in' ? (
+          {isForgotPasswordView ? (
+            /* Mode C: Forgot Password (Email only) */
+            <View style={[styles.formCard, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
+              <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>Forgot Password</Text>
+              <Text style={[styles.cardSubtitle, { color: theme.textSecondary }]}>
+                Enter your registered corporate email address to receive a secure link to reset your password.
+              </Text>
+
+              <View style={styles.inputContainer}>
+                <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Corporate Email</Text>
+                <View style={[styles.inputBox, { backgroundColor: theme.inputBackground, borderColor: theme.inputBorder }]}>
+                  <Ionicons name="mail-outline" size={18} color={theme.textSecondary} />
+                  <TextInput
+                    style={[styles.input, { color: theme.textPrimary }]}
+                    placeholder="name@intellectdesign.com"
+                    placeholderTextColor={theme.textMuted}
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    value={forgotPasswordEmail}
+                    onChangeText={setForgotPasswordEmail}
+                  />
+                </View>
+              </View>
+
+              <TouchableOpacity
+                activeOpacity={0.85}
+                disabled={isForgotPasswordLoading}
+                onPress={handleForgotPasswordSubmit}
+                style={[styles.primaryButton, { backgroundColor: theme.primary }, isForgotPasswordLoading && styles.buttonDisabled]}
+              >
+                {isForgotPasswordLoading ? (
+                  <ActivityIndicator color={theme.textInverse} />
+                ) : (
+                  <Text style={[styles.primaryButtonText, { color: theme.textInverse }]}>Send Password Reset Link</Text>
+                )}
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={() => setIsForgotPasswordView(false)}
+                style={styles.forgotPasswordButton}
+              >
+                <Text style={[styles.forgotPasswordText, { color: theme.textSecondary }]}>← Back to Sign In</Text>
+              </TouchableOpacity>
+            </View>
+          ) : mode === 'sign_in' ? (
             /* Mode A: Sign In Form */
             <View style={[styles.formCard, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
               {/* Corporate Email Input */}
@@ -185,7 +263,7 @@ export const AuthScreen: React.FC = () => {
                 </View>
               </View>
 
-              {/* Action: Full-width orange button */}
+              {/* Action: Solid Button */}
               <TouchableOpacity
                 activeOpacity={0.85}
                 disabled={isLoading}
@@ -201,23 +279,21 @@ export const AuthScreen: React.FC = () => {
 
               {/* Forgot Password Link */}
               <TouchableOpacity
-                onPress={handleForgotPasswordPress}
-                disabled={isForgotPasswordLoading}
+                onPress={() => {
+                  setForgotPasswordEmail(signInEmail);
+                  setIsForgotPasswordView(true);
+                }}
                 style={styles.forgotPasswordButton}
               >
-                {isForgotPasswordLoading ? (
-                  <ActivityIndicator size="small" color={theme.textSecondary} />
-                ) : (
-                  <Text style={[styles.forgotPasswordText, { color: theme.textSecondary }]}>Forgot Password?</Text>
-                )}
+                <Text style={[styles.forgotPasswordText, { color: theme.textSecondary }]}>Forgot Password?</Text>
               </TouchableOpacity>
             </View>
           ) : (
-            /* Mode B: First-Time Access (Registration) */
+            /* Mode B: First-Time Access (Registration - Corporate Email only) */
             <View style={[styles.formCard, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
               {/* Explanatory Banner */}
               <View style={[styles.infoBanner, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorderLight }]}>
-                <Ionicons name="shield-checkmark" size={20} color={theme.primary} />
+                <Ionicons name="shield-checkmark" size={20} color={theme.textPrimary} />
                 <Text style={[styles.infoBannerText, { color: theme.textSecondary }]}>
                   Kitchen Co. is strictly available to registered corporate partners. Please enter your work email to verify your company.
                 </Text>
@@ -241,33 +317,17 @@ export const AuthScreen: React.FC = () => {
                 </View>
               </View>
 
-              {/* Phone Number Field */}
-              <View style={styles.inputContainer}>
-                <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Corporate Phone Number</Text>
-                <View style={[styles.inputBox, { backgroundColor: theme.inputBackground, borderColor: theme.inputBorder }]}>
-                  <Ionicons name="call-outline" size={18} color={theme.textSecondary} />
-                  <TextInput
-                    style={[styles.input, { color: theme.textPrimary }]}
-                    placeholder="+27 82 123 4567"
-                    placeholderTextColor={theme.textMuted}
-                    keyboardType="phone-pad"
-                    value={registerPhone}
-                    onChangeText={setRegisterPhone}
-                  />
-                </View>
-              </View>
-
-              {/* Action: Full-width button */}
+              {/* Action: Verify Domain Button */}
               <TouchableOpacity
                 activeOpacity={0.85}
                 disabled={isLoading}
                 onPress={handleFirstTimeSubmit}
-                style={[styles.whiteButton, isLoading && styles.buttonDisabled]}
+                style={[styles.primaryButton, { backgroundColor: theme.primary }, isLoading && styles.buttonDisabled]}
               >
                 {isLoading ? (
-                  <ActivityIndicator color="#121212" />
+                  <ActivityIndicator color={theme.textInverse} />
                 ) : (
-                  <Text style={styles.whiteButtonText}>Verify & Send Access Link</Text>
+                  <Text style={[styles.primaryButtonText, { color: theme.textInverse }]}>Verify Domain & Continue</Text>
                 )}
               </TouchableOpacity>
 
@@ -369,11 +429,24 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     padding: 20,
     borderWidth: 1,
+    marginTop: 14,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
+    shadowOpacity: 0.15,
     shadowRadius: 8,
-    elevation: 4,
+    elevation: 3,
+  },
+  cardTitle: {
+    fontSize: 22,
+    fontWeight: '800',
+    fontFamily: typography.heading,
+    marginBottom: 6,
+  },
+  cardSubtitle: {
+    fontSize: 13,
+    fontFamily: typography.body,
+    lineHeight: 18,
+    marginBottom: 16,
   },
   infoBanner: {
     flexDirection: 'row',

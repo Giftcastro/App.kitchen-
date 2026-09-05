@@ -12,9 +12,9 @@ interface AuthContextType {
   error: string | null;
   domainError: string | null;
   otpSentEmail: string | null;
-  pendingOtpData: { email: string; phone: string } | null;
+  pendingOtpData: { email: string; phone?: string } | null;
   isPasswordModalVisible: boolean;
-  verifyDomainAndSendOtp: (email: string, phoneNumber: string) => Promise<boolean>;
+  verifyDomainAndSendOtp: (email: string, phoneNumber?: string) => Promise<boolean>;
   signInWithPassword: (email: string, password: string) => Promise<boolean>;
   setPasswordAndCompleteProfile: (password: string, fullName?: string, phoneNumber?: string) => Promise<boolean>;
   updateDropoffFloor: (newFloor: string) => Promise<void>;
@@ -35,7 +35,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [error, setError] = useState<string | null>(null);
   const [domainError, setDomainError] = useState<string | null>(null);
   const [otpSentEmail, setOtpSentEmail] = useState<string | null>(null);
-  const [pendingOtpData, setPendingOtpData] = useState<{ email: string; phone: string } | null>(null);
+  const [pendingOtpData, setPendingOtpData] = useState<{ email: string; phone?: string } | null>(null);
   const [isPasswordModalVisible, setIsPasswordModalVisible] = useState<boolean>(false);
 
   // Restore stored session on mount
@@ -43,6 +43,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const restoreSession = async () => {
       try {
         const stored = await AsyncStorage.getItem(AUTH_STORAGE_KEY);
+
         if (stored) {
           setCurrentUser(JSON.parse(stored));
         }
@@ -72,7 +73,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     );
   };
 
-  const verifyDomainAndSendOtp = async (email: string, phoneNumber: string): Promise<boolean> => {
+  const verifyDomainAndSendOtp = async (email: string, phoneNumber?: string): Promise<boolean> => {
     clearErrors();
     setIsLoading(true);
 
@@ -82,12 +83,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       if (!domain) {
         setDomainError('Please enter a valid work email address (e.g. name@intellectdesign.com).');
-        setIsLoading(false);
-        return false;
-      }
-
-      if (!phoneNumber || phoneNumber.trim().length < 8) {
-        setError('Please enter a valid corporate contact phone number.');
         setIsLoading(false);
         return false;
       }
@@ -109,7 +104,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           options: {
             emailRedirectTo: 'kitchenco://auth-callback',
             data: {
-              phone_number: phoneNumber,
+              phone_number: phoneNumber || '',
               company_domain: domain,
             },
           },
@@ -123,7 +118,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       setOtpSentEmail(cleanEmail);
-      setPendingOtpData({ email: cleanEmail, phone: phoneNumber.trim() });
+      setPendingOtpData({ email: cleanEmail, phone: phoneNumber?.trim() });
       setIsLoading(false);
       return true;
     } catch (err: any) {
@@ -150,6 +145,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return false;
       }
 
+      // TODO -- Consider implementing this via supabase auth with magic link or OTP instead of password for better security
       if (!password || password.length < 6) {
         setError('Please enter a valid password (at least 6 characters).');
         setIsLoading(false);

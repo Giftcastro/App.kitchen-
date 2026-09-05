@@ -215,7 +215,7 @@ export const DeliveryTrackerScreen: React.FC<DeliveryTrackerScreenProps> = ({
               No meals scheduled for today
             </Text>
             <Text style={[styles.emptyCardSubtitle, { color: theme.textSecondary }]}>
-              Order before 10:00 AM SAST (48h advance) to schedule your lunch drops.
+              Order before 9:00 AM SAST (48h advance) to schedule your lunch drops.
             </Text>
             <TouchableOpacity
               onPress={onNavigateToMenu}
@@ -432,18 +432,20 @@ export const DeliveryTrackerScreen: React.FC<DeliveryTrackerScreenProps> = ({
                         </Text>
                       </View>
 
-                      <View style={styles.financeRow}>
-                        <Text style={[styles.financeLabel, { color: theme.textSecondary }]}>VAT (15% Included)</Text>
-                        <Text style={[styles.financeValue, { color: theme.textPrimary }]}>
-                          R {selectedHistoryOrder.vatAmount.toFixed(2)}
-                        </Text>
-                      </View>
+                      {selectedHistoryOrder.discountZar && selectedHistoryOrder.discountZar > 0 ? (
+                        <View style={styles.financeRow}>
+                          <Text style={[styles.financeLabel, { color: theme.textPrimary }]}>Corporate Discount</Text>
+                          <Text style={[styles.financeValue, { color: theme.textPrimary, fontWeight: '700' }]}>
+                            -R {selectedHistoryOrder.discountZar.toFixed(2)}
+                          </Text>
+                        </View>
+                      ) : null}
 
                       <View style={[styles.divider, { backgroundColor: theme.surfaceBorder }]} />
 
                       <View style={styles.financeTotalRow}>
                         <Text style={[styles.financeTotalLabel, { color: theme.textPrimary }]}>Total Paid (ZAR)</Text>
-                        <Text style={[styles.financeTotalValue, { color: theme.primary }]}>
+                        <Text style={[styles.financeTotalValue, { color: theme.textPrimary }]}>
                           R {selectedHistoryOrder.totalPaid.toFixed(2)}
                         </Text>
                       </View>
@@ -455,40 +457,49 @@ export const DeliveryTrackerScreen: React.FC<DeliveryTrackerScreenProps> = ({
                       onPress={() => {
                         setSelectedInvoiceOrder(selectedHistoryOrder);
                       }}
-                      style={[styles.invoiceBtn, { backgroundColor: isDark ? '#FFFFFF' : '#000000' }]}
+                      style={[styles.invoiceBtn, { backgroundColor: isDark ? '#FFFFFF' : '#121212' }]}
                     >
-                      <Ionicons name="document-text-outline" size={16} color={isDark ? '#000000' : '#FFFFFF'} />
-                      <Text style={[styles.invoiceBtnText, { color: isDark ? '#000000' : '#FFFFFF' }]}>
-                        View SARS Tax Invoice (PDF)
+                      <Ionicons name="document-text-outline" size={16} color={isDark ? '#121212' : '#FFFFFF'} />
+                      <Text style={[styles.invoiceBtnText, { color: isDark ? '#121212' : '#FFFFFF' }]}>
+                        View Tax Invoice (PDF)
                       </Text>
                     </TouchableOpacity>
 
-                    {/* 30-Day Rating Policy Section */}
+                    {/* Meal Rating & Feedback Section (Strictly restricted to Delivered status) */}
                     <View style={[styles.ratingSection, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
                       <Text style={[styles.modalSectionTitle, { color: theme.textSecondary }]}>
                         MEAL RATING & FEEDBACK
                       </Text>
 
-                      {isEligibleForRating(selectedHistoryOrder.targetDeliveryDate) ? (
-                        <>
-                          <Text style={[styles.ratingPrompt, { color: theme.textPrimary }]}>
-                            Rate your corporate lunch drop:
-                          </Text>
-                          <RatingBar rating={tempRating} onRatingChange={setTempRating} />
+                      {selectedHistoryOrder.status === 'delivered' ? (
+                        isEligibleForRating(selectedHistoryOrder.targetDeliveryDate) ? (
+                          <>
+                            <Text style={[styles.ratingPrompt, { color: theme.textPrimary }]}>
+                              How was your corporate meal?
+                            </Text>
+                            <RatingBar rating={tempRating} onRatingChange={setTempRating} />
 
-                          <TouchableOpacity
-                            activeOpacity={0.85}
-                            onPress={handleSubmitRating}
-                            style={[styles.submitRatingBtn, { backgroundColor: theme.primary }]}
-                          >
-                            <Text style={styles.submitRatingBtnText}>Submit Rating to Head Chef</Text>
-                          </TouchableOpacity>
-                        </>
+                            <TouchableOpacity
+                              activeOpacity={0.85}
+                              onPress={handleSubmitRating}
+                              style={[styles.submitRatingBtn, { backgroundColor: theme.primary }]}
+                            >
+                              <Text style={[styles.submitRatingBtnText, { color: theme.textInverse }]}>Submit Rating to Head Chef</Text>
+                            </TouchableOpacity>
+                          </>
+                        ) : (
+                          <View style={styles.ratingExpiredBox}>
+                            <Ionicons name="time-outline" size={16} color={theme.textMuted} />
+                            <Text style={[styles.ratingExpiredText, { color: theme.textMuted }]}>
+                              Rating window closed (Standard 30-day post-delivery policy).
+                            </Text>
+                          </View>
+                        )
                       ) : (
-                        <View style={styles.ratingExpiredBox}>
-                          <Ionicons name="time-outline" size={16} color={theme.textMuted} />
-                          <Text style={[styles.ratingExpiredText, { color: theme.textMuted }]}>
-                            Rating window closed (Standard 30-day post-delivery policy).
+                        <View style={[styles.ratingExpiredBox, { backgroundColor: theme.surfaceHighlight, padding: 12, borderRadius: 10 }]}>
+                          <Ionicons name="lock-closed-outline" size={16} color={theme.textSecondary} />
+                          <Text style={[styles.ratingExpiredText, { color: theme.textSecondary }]}>
+                            Rating unlocks once your meal has been delivered (12:00 PM SAST drop).
                           </Text>
                         </View>
                       )}

@@ -99,23 +99,29 @@ export const TaxInvoiceModal: React.FC<TaxInvoiceModalProps> = ({
 
               <View style={[styles.divider, { backgroundColor: theme.surfaceBorder }]} />
 
-              {/* Financial Calculation */}
+              {/* Financial Calculation (Strictly Zero VAT) */}
               <View style={styles.calcRow}>
-                <Text style={[styles.calcLabel, { color: theme.textSecondary }]}>Subtotal (Excl. VAT)</Text>
+                <Text style={[styles.calcLabel, { color: theme.textSecondary }]}>Meal Subtotal</Text>
                 <Text style={[styles.calcValue, { color: theme.textPrimary }]}>
-                  R {(order.itemSubtotal - order.vatAmount).toFixed(2)}
+                  R {order.itemSubtotal.toFixed(2)}
                 </Text>
               </View>
 
-              <View style={styles.calcRow}>
-                <Text style={[styles.calcLabel, { color: theme.textSecondary }]}>Corporate Delivery Fee</Text>
-                <Text style={[styles.calcValue, { color: theme.success }]}>FREE (Standard Batch Drop)</Text>
-              </View>
+              {order.discountZar && order.discountZar > 0 ? (
+                <View style={styles.calcRow}>
+                  <Text style={[styles.calcLabel, { color: theme.textPrimary }]}>
+                    Corporate Discount {order.discountType === 'fixed_zar' ? `(Fixed R${order.discountValue})` : (order.discountPercentage ? `(${order.discountPercentage}%)` : '')}
+                  </Text>
+                  <Text style={[styles.calcValue, { color: theme.textPrimary, fontWeight: '700' }]}>
+                    -R {order.discountZar.toFixed(2)}
+                  </Text>
+                </View>
+              ) : null}
 
               <View style={styles.calcRow}>
-                <Text style={[styles.calcLabel, { color: theme.textSecondary }]}>VAT (15% Included)</Text>
+                <Text style={[styles.calcLabel, { color: theme.textSecondary }]}>Corporate Delivery Fee</Text>
                 <Text style={[styles.calcValue, { color: theme.textPrimary }]}>
-                  R {order.vatAmount.toFixed(2)}
+                  {order.deliveryFee === 0 ? 'R 0.00 (Standard Batch Drop)' : `R ${order.deliveryFee.toFixed(2)}`}
                 </Text>
               </View>
 
@@ -123,7 +129,7 @@ export const TaxInvoiceModal: React.FC<TaxInvoiceModalProps> = ({
 
               <View style={styles.totalRow}>
                 <Text style={[styles.totalLabel, { color: theme.textPrimary }]}>Total Paid (ZAR)</Text>
-                <Text style={[styles.totalAmount, { color: theme.primary }]}>
+                <Text style={[styles.totalAmount, { color: theme.textPrimary }]}>
                   R {order.totalPaid.toFixed(2)}
                 </Text>
               </View>

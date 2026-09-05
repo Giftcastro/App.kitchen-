@@ -73,8 +73,8 @@ export const DateSelector: React.FC<DateSelectorProps> = ({
                     borderColor: theme.surfaceBorder,
                   },
                   isSelected && {
-                    backgroundColor: isDark ? '#FFFFFF' : '#000000',
-                    borderColor: isDark ? '#FFFFFF' : '#000000',
+                    backgroundColor: theme.primary,
+                    borderColor: theme.primary,
                   },
                   isLocked && {
                     backgroundColor: theme.surfaceHighlight,
@@ -86,7 +86,7 @@ export const DateSelector: React.FC<DateSelectorProps> = ({
                   style={[
                     styles.dayNumberCompact,
                     { color: theme.textPrimary },
-                    isSelected && { color: isDark ? '#000000' : '#FFFFFF', fontWeight: '900' },
+                    isSelected && { color: '#FFFFFF', fontWeight: '900' },
                     isLocked && { color: theme.textMuted },
                   ]}
                 >
@@ -96,7 +96,7 @@ export const DateSelector: React.FC<DateSelectorProps> = ({
                   style={[
                     styles.dayInitialCompact,
                     { color: theme.textSecondary },
-                    isSelected && { color: isDark ? '#000000' : '#FFFFFF', fontWeight: '700' },
+                    isSelected && { color: 'rgba(255, 255, 255, 0.9)', fontWeight: '700' },
                     isLocked && { color: theme.textMuted },
                   ]}
                 >
@@ -119,8 +119,8 @@ export const DateSelector: React.FC<DateSelectorProps> = ({
                   borderColor: theme.surfaceBorder,
                 },
                 isSelected && {
-                  backgroundColor: isDark ? '#FFFFFF' : '#000000',
-                  borderColor: isDark ? '#FFFFFF' : '#000000',
+                  backgroundColor: theme.primary,
+                  borderColor: theme.primary,
                 },
                 isLocked && {
                   backgroundColor: theme.surfaceHighlight,
@@ -134,7 +134,7 @@ export const DateSelector: React.FC<DateSelectorProps> = ({
                 style={[
                   styles.dayName,
                   { color: theme.textSecondary },
-                  isSelected && { color: isDark ? '#000000' : '#FFFFFF', fontWeight: '800' },
+                  isSelected && { color: 'rgba(255, 255, 255, 0.9)', fontWeight: '800' },
                   isLocked && { color: theme.textMuted },
                 ]}
               >
@@ -146,7 +146,7 @@ export const DateSelector: React.FC<DateSelectorProps> = ({
                 style={[
                   styles.dayNumber,
                   { color: theme.textPrimary },
-                  isSelected && { color: isDark ? '#000000' : '#FFFFFF', fontWeight: '900' },
+                  isSelected && { color: '#FFFFFF', fontWeight: '900' },
                   isLocked && { color: theme.textMuted },
                 ]}
               >
@@ -158,7 +158,7 @@ export const DateSelector: React.FC<DateSelectorProps> = ({
                 style={[
                   styles.monthName,
                   { color: theme.textMuted },
-                  isSelected && { color: isDark ? 'rgba(0,0,0,0.7)' : 'rgba(255,255,255,0.7)' },
+                  isSelected && { color: 'rgba(255, 255, 255, 0.8)' },
                 ]}
               >
                 {item.monthName}
@@ -170,7 +170,7 @@ export const DateSelector: React.FC<DateSelectorProps> = ({
               ) : isLocked ? (
                 <Ionicons name="lock-closed" size={8} color={theme.textMuted} style={styles.lockIcon} />
               ) : isSelected ? (
-                <View style={[styles.selectedIndicator, { backgroundColor: isDark ? '#000000' : '#FFFFFF' }]} />
+                <View style={[styles.selectedIndicator, { backgroundColor: '#FFFFFF' }]} />
               ) : null}
             </TouchableOpacity>
           );

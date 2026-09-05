@@ -8,10 +8,13 @@ import {
   Alert,
   Linking,
   Platform,
+  Modal,
+  TextInput,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeContext';
+import { typography } from '../theme';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { ThemeMode, OrderHistoryItem } from '../types';
@@ -24,13 +27,24 @@ interface ProfileScreenProps {
 }
 
 export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateToHistory }) => {
-  const { theme, themeMode, setThemeMode } = useTheme();
-  const { currentUser, updateDropoffFloor, signOut } = useAuth();
-  const { orderHistory } = useCart();
+  const { theme, isDark, themeMode, setThemeMode } = useTheme();
+  const { currentUser, updateDropoffFloor, updateUserProfile, signOut } = useAuth();
+  const { orderHistory, corporateAccounts } = useCart();
 
   const [isFloorPickerOpen, setIsFloorPickerOpen] = useState<boolean>(false);
   const [selectedInvoice, setSelectedInvoice] = useState<OrderHistoryItem | null>(null);
   const [isPolicyOpen, setIsPolicyOpen] = useState<boolean>(false);
+
+  // Phone editing state
+  const [isEditPhoneOpen, setIsEditPhoneOpen] = useState<boolean>(false);
+  const [phoneInput, setPhoneInput] = useState<string>(currentUser?.phoneNumber || '');
+
+  // Dynamic corporate floor configuration
+  const userCompany = corporateAccounts.find(
+    (c) => c.id === currentUser?.companyId || c.domains.includes(currentUser?.email?.split('@')[1] || '')
+  ) || corporateAccounts[0];
+  const availableFloors = userCompany?.locations || [];
+  const canChangeFloor = availableFloors.length > 1;
 
   const getInitials = (name?: string) => {
     if (!name) return 'AV';
@@ -111,11 +125,24 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateToHistor
           <View style={[styles.divider, { backgroundColor: theme.surfaceBorder }]} />
 
           <View style={styles.phoneRow}>
-            <Ionicons name="call-outline" size={16} color={theme.textSecondary} />
-            <Text style={[styles.phoneLabel, { color: theme.textSecondary }]}>Corporate Phone:</Text>
-            <Text style={[styles.phoneValue, { color: theme.textPrimary }]}>
-              {currentUser?.phoneNumber || '+27 82 555 0192'}
-            </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
+              <Ionicons name="call-outline" size={16} color={theme.textSecondary} />
+              <Text style={[styles.phoneLabel, { color: theme.textSecondary }]}>Corporate Phone:</Text>
+              <Text style={[styles.phoneValue, { color: theme.textPrimary }]}>
+                {currentUser?.phoneNumber || 'Not provided'}
+              </Text>
+            </View>
+            <TouchableOpacity
+              activeOpacity={0.7}
+              onPress={() => {
+                setPhoneInput(currentUser?.phoneNumber || '');
+                setIsEditPhoneOpen(true);
+              }}
+              style={[styles.editPhoneBtn, { backgroundColor: theme.surfaceHighlight, borderColor: theme.surfaceBorder }]}
+            >
+              <Ionicons name="create-outline" size={13} color={theme.textPrimary} />
+              <Text style={[styles.editPhoneText, { color: theme.textPrimary }]}>Edit</Text>
+            </TouchableOpacity>
           </View>
         </View>
 
@@ -125,11 +152,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateToHistor
           {/* Assigned Company */}
           <View style={styles.fieldRow}>
             <View style={styles.fieldLeft}>
-              <Ionicons name="business-outline" size={18} color={theme.primary} />
+              <Ionicons name="business-outline" size={18} color={theme.textPrimary} />
               <View>
                 <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Assigned Company</Text>
                 <Text style={[styles.fieldValue, { color: theme.textPrimary }]}>
-                  {currentUser?.companyName || 'Intellect Design Arena'}
+                  {userCompany?.companyName || currentUser?.companyName || 'Intellect Design Arena'}
                 </Text>
               </View>
             </View>
@@ -144,11 +171,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateToHistor
           {/* Building Address */}
           <View style={styles.fieldRow}>
             <View style={styles.fieldLeft}>
-              <Ionicons name="navigate-outline" size={18} color={theme.primary} />
+              <Ionicons name="navigate-outline" size={18} color={theme.textPrimary} />
               <View>
                 <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Corporate Building Location</Text>
                 <Text style={[styles.fieldValue, { color: theme.textPrimary }]}>
-                  {currentUser?.buildingName || '11 Alice Lane, Sandhurst, Building 1'}
+                  {currentUser?.buildingName || '11 Alice Lane, Sandhurst, Building 1'} (Static)
                 </Text>
               </View>
             </View>
@@ -158,29 +185,45 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateToHistor
 
           {/* Building Drop-off Floor Picker */}
           <TouchableOpacity
-            activeOpacity={0.7}
-            onPress={() => setIsFloorPickerOpen(true)}
+            activeOpacity={canChangeFloor ? 0.7 : 1}
+            onPress={() => {
+              if (canChangeFloor) {
+                setIsFloorPickerOpen(true);
+              } else {
+                Alert.alert(
+                  'Floor Fixed',
+                  'Your company profile currently has a single static delivery drop-off location.'
+                );
+              }
+            }}
             style={styles.fieldRowClickable}
           >
             <View style={styles.fieldLeft}>
-              <Ionicons name="location-outline" size={18} color={theme.primary} />
+              <Ionicons name="location-outline" size={18} color={theme.textPrimary} />
               <View>
                 <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Drop-off Floor & Pantry</Text>
-                <Text style={[styles.fieldValue, { color: theme.textPrimary }]}>
+                <Text style={[styles.fieldValue, { color: theme.textPrimary, fontWeight: '700' }]}>
                   {currentUser?.deliveryFloor || 'Floor 3 (Reception Pantry)'}
                 </Text>
               </View>
             </View>
-            <View style={styles.changeAction}>
-              <Text style={[styles.changeActionText, { color: theme.primary }]}>Change</Text>
-              <Ionicons name="chevron-forward" size={16} color={theme.primary} />
-            </View>
+            {canChangeFloor ? (
+              <View style={styles.changeAction}>
+                <Text style={[styles.changeActionText, { color: theme.textPrimary }]}>Change</Text>
+                <Ionicons name="chevron-forward" size={16} color={theme.textPrimary} />
+              </View>
+            ) : (
+              <View style={[styles.lockedTag, { backgroundColor: theme.surfaceHighlight }]}>
+                <Ionicons name="lock-closed" size={11} color={theme.textMuted} />
+                <Text style={[styles.lockedTagText, { color: theme.textMuted }]}>Floor Fixed</Text>
+              </View>
+            )}
           </TouchableOpacity>
 
           <View style={[styles.divider, { backgroundColor: theme.surfaceBorder }]} />
 
           <View style={[styles.pantryNotice, { backgroundColor: theme.surfaceHighlight }]}>
-            <Ionicons name="information-circle-outline" size={16} color={theme.primary} />
+            <Ionicons name="information-circle-outline" size={16} color={theme.textPrimary} />
             <Text style={[styles.pantryNoticeText, { color: theme.textSecondary }]}>
               All corporate lunches are delivered at 12:00 PM SAST into your selected floor pantry cooler.
             </Text>
@@ -318,6 +361,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateToHistor
       <FloorPickerModal
         visible={isFloorPickerOpen}
         selectedFloor={currentUser?.deliveryFloor || 'Floor 3 (Reception Pantry)'}
+        availableFloors={availableFloors}
+        companyName={userCompany?.companyName}
         onSelectFloor={updateDropoffFloor}
         onClose={() => setIsFloorPickerOpen(false)}
       />
@@ -334,6 +379,55 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateToHistor
         visible={isPolicyOpen}
         onClose={() => setIsPolicyOpen(false)}
       />
+
+      {/* Edit Phone Number Modal */}
+      <Modal visible={isEditPhoneOpen} transparent animationType="fade" onRequestClose={() => setIsEditPhoneOpen(false)}>
+        <View style={styles.phoneModalOverlay}>
+          <View style={[styles.phoneModalCard, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorderLight }]}>
+            <View style={styles.modalHeader}>
+              <Text style={[styles.modalTitle, { color: theme.textPrimary, fontFamily: typography.bodyBold }]}>
+                Update Contact Phone
+              </Text>
+              <TouchableOpacity onPress={() => setIsEditPhoneOpen(false)} style={styles.modalCloseBtn}>
+                <Ionicons name="close" size={20} color={theme.textSecondary} />
+              </TouchableOpacity>
+            </View>
+            <Text style={[styles.modalSubtitle, { color: theme.textSecondary }]}>
+              Enter your mobile or corporate extension for delivery notifications and driver drop-off alerts.
+            </Text>
+            <TextInput
+              value={phoneInput}
+              onChangeText={setPhoneInput}
+              placeholder="+27 82 123 4567"
+              placeholderTextColor={theme.textMuted}
+              keyboardType="phone-pad"
+              style={[styles.phoneTextInput, { backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.surfaceBorder }]}
+            />
+            <View style={styles.modalActionButtons}>
+              <TouchableOpacity
+                onPress={() => setIsEditPhoneOpen(false)}
+                style={[styles.modalCancelBtn, { borderColor: theme.surfaceBorder }]}
+              >
+                <Text style={[styles.modalCancelBtnText, { color: theme.textSecondary }]}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={async () => {
+                  if (!phoneInput || phoneInput.trim().length < 6) {
+                    Alert.alert('Invalid Number', 'Please enter a valid phone number.');
+                    return;
+                  }
+                  await updateUserProfile({ phoneNumber: phoneInput.trim() });
+                  setIsEditPhoneOpen(false);
+                  Alert.alert('Phone Updated', 'Your contact phone number has been updated.');
+                }}
+                style={[styles.modalSaveBtn, { backgroundColor: isDark ? '#FFFFFF' : '#121212' }]}
+              >
+                <Text style={[styles.modalSaveBtnText, { color: isDark ? '#121212' : '#FFFFFF' }]}>Save Number</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 };
@@ -608,5 +702,86 @@ const styles = StyleSheet.create({
   },
   footerSpacing: {
     height: 40,
+  },
+  editPhoneBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    borderWidth: 1,
+  },
+  editPhoneText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  phoneModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.65)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  phoneModalCard: {
+    width: '100%',
+    maxWidth: 420,
+    borderRadius: 20,
+    padding: 20,
+    borderWidth: 1,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+  },
+  modalCloseBtn: {
+    padding: 4,
+  },
+  modalSubtitle: {
+    fontSize: 13,
+    lineHeight: 18,
+    marginBottom: 16,
+  },
+  phoneTextInput: {
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 15,
+    fontWeight: '600',
+    marginBottom: 18,
+  },
+  modalActionButtons: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  modalCancelBtn: {
+    flex: 1,
+    paddingVertical: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  modalCancelBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  modalSaveBtn: {
+    flex: 1,
+    paddingVertical: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 10,
+  },
+  modalSaveBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
   },
 });
