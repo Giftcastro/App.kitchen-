@@ -71,7 +71,7 @@ const MainNavigator: React.FC = () => {
 
   return (
     <View style={[styles.appContainer, { backgroundColor: theme.background }]}>
-      <StatusBar style={isDark ? 'light' : 'dark'} backgroundColor={theme.background} />
+      <StatusBar style={isDark ? 'light' : 'dark'} />
 
       <View style={styles.screenContainer}>
         {/* Screen 2: Menu Browser */}
