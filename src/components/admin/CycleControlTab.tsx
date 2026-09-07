@@ -11,6 +11,7 @@ import {
   TextInput,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+
 import { useTheme } from '../../theme/ThemeContext';
 import { useCart } from '../../context/CartContext';
 import { EIGHT_WEEK_CYCLE_DATA } from '../../data/mockData';
@@ -31,10 +32,11 @@ export const CycleControlTab: React.FC = () => {
   const [selectedWeekDetail, setSelectedWeekDetail] = useState<number | null>(null);
   const [selectedDayToEdit, setSelectedDayToEdit] = useState<CycleDayPlan | null>(null);
 
-  // Edit Day Plan form states
+  //Edit Day Plan form states
   const [editMainMeal, setEditMainMeal] = useState<string>('');
   const [editVegMeal, setEditVegMeal] = useState<string>('');
   const [editHealthyMeal, setEditHealthyMeal] = useState<string>('');
+
   const [editCurryMeal, setEditCurryMeal] = useState<string>('');
   const [editSandwichMeal, setEditSandwichMeal] = useState<string>('');
 

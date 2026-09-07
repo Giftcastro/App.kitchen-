@@ -15,6 +15,11 @@ import { useCart } from '../../context/CartContext';
 import { getDeliveryFeeForDistance } from '../../data/mockData';
 import { CorporateAccount } from '../../types';
 
+/**
+ *
+ * @constructor
+ */
+
 export const CorporateWhitelistTab: React.FC = () => {
   const { theme, isDark } = useTheme();
   const {

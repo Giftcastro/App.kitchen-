@@ -22,6 +22,11 @@ import { BottomNavBar, TabScreen } from './src/components/BottomNavBar';
 
 type ActiveView = 'menu' | 'checkout' | 'tracker' | 'history' | 'profile' | 'admin';
 
+/**
+ * @author jotshava@icloud.com
+ * @constructor
+ */
+
 const MainNavigator: React.FC = () => {
   const { theme, isDark } = useTheme();
   const { currentUser, isLoading } = useAuth();
