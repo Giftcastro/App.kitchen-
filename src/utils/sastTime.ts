@@ -75,10 +75,10 @@ export function calculateCutoffDate(deliveryDate: Date): Date {
 }
 
 /**
- * Generates the list of valid upcoming weekdays (Monday to Friday) in SAST for 1 whole week in advance (5 weekdays),
+ * Generates the list of valid upcoming weekdays (Monday to Friday) in SAST for up to 2 weeks in advance (10 weekdays),
  * evaluating 48-hour 9:00 AM SAST cutoff and public holidays.
  */
-export function generateWeekdayOptions(referenceDate?: Date, count: number = 5): DeliveryDateOption[] {
+export function generateWeekdayOptions(referenceDate?: Date, count: number = 10): DeliveryDateOption[] {
   const nowSAST = referenceDate || getNowInSAST();
   const options: DeliveryDateOption[] = [];
 

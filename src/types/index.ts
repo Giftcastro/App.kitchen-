@@ -215,7 +215,7 @@ export interface OrderHistoryItem {
 }
 
 // --- Screen 7 Admin & Dispatch Types ---
-export type AdminTab = 'dispatch' | 'menu' | 'cycle' | 'analytics' | 'accounts';
+export type AdminTab = 'dispatch' | 'menu' | 'cycle' | 'analytics' | 'accounts' | 'broadcasts';
 
 export interface AggregatedPrepItem {
   dishId: string;

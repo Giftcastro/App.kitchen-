@@ -266,23 +266,32 @@ export const MenuManagementTab: React.FC = () => {
                 <View style={styles.dishInfoCol}>
                   <View style={styles.dishTitleRow}>
                     <Text style={[styles.dishName, { color: theme.textPrimary }]}>{dish.name}</Text>
-                    <View
+                    <TouchableOpacity
+                      activeOpacity={0.7}
+                      onPress={async () => {
+                        await updateMenuItem(dish.id, { isAvailable: !dish.isAvailable });
+                      }}
                       style={[
-                        styles.statusTag,
+                        styles.statusToggleBtn,
                         dish.isAvailable
-                          ? { backgroundColor: theme.successSurface }
-                          : { backgroundColor: theme.surfaceBorder },
+                          ? { backgroundColor: theme.successSurface, borderColor: theme.success }
+                          : { backgroundColor: theme.surfaceBorder, borderColor: theme.textMuted },
                       ]}
                     >
+                      <Ionicons
+                        name={dish.isAvailable ? 'checkmark-circle' : 'close-circle'}
+                        size={12}
+                        color={dish.isAvailable ? theme.success : theme.textMuted}
+                      />
                       <Text
                         style={[
                           styles.statusTagText,
                           { color: dish.isAvailable ? theme.success : theme.textMuted },
                         ]}
                       >
-                        {dish.isAvailable ? 'Active' : 'Archived'}
+                        {dish.isAvailable ? 'Active' : 'Inactive'}
                       </Text>
-                    </View>
+                    </TouchableOpacity>
                   </View>
                   <Text style={[styles.dishCat, { color: theme.textSecondary }]}>
                     {category?.name || 'Standard'} • {dish.menuType === 'chefs_choice' ? "Chef's Cycle" : 'Standard Classic'}
@@ -320,28 +329,45 @@ export const MenuManagementTab: React.FC = () => {
                   style={[styles.actionBtn, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorderLight }]}
                 >
                   <Ionicons name="create-outline" size={14} color={theme.primary} />
-                  <Text style={[styles.actionBtnText, { color: theme.textPrimary }]}>Edit Dish</Text>
+                  <Text style={[styles.actionBtnText, { color: theme.textPrimary }]}>Edit</Text>
                 </TouchableOpacity>
 
-                {dish.isAvailable ? (
-                  <TouchableOpacity
-                    activeOpacity={0.8}
-                    onPress={() => handleArchiveDish(dish)}
-                    style={[styles.archiveBtn, { borderColor: theme.errorBorder }]}
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  onPress={async () => {
+                    await updateMenuItem(dish.id, { isAvailable: !dish.isAvailable });
+                  }}
+                  style={[
+                    styles.actionBtn,
+                    {
+                      backgroundColor: dish.isAvailable ? theme.surfaceHighlight : theme.successSurface,
+                      borderColor: dish.isAvailable ? theme.surfaceBorder : theme.success,
+                    },
+                  ]}
+                >
+                  <Ionicons
+                    name={dish.isAvailable ? 'pause-outline' : 'play-outline'}
+                    size={14}
+                    color={dish.isAvailable ? theme.textSecondary : theme.success}
+                  />
+                  <Text
+                    style={[
+                      styles.actionBtnText,
+                      { color: dish.isAvailable ? theme.textSecondary : theme.success },
+                    ]}
                   >
-                    <Ionicons name="trash-outline" size={14} color={theme.error} />
-                    <Text style={[styles.archiveBtnText, { color: theme.error }]}>Soft-Delete</Text>
-                  </TouchableOpacity>
-                ) : (
-                  <TouchableOpacity
-                    activeOpacity={0.8}
-                    onPress={() => updateMenuItem(dish.id, { isAvailable: true })}
-                    style={[styles.restoreBtn, { backgroundColor: theme.successSurface }]}
-                  >
-                    <Ionicons name="refresh-outline" size={14} color={theme.success} />
-                    <Text style={[styles.restoreBtnText, { color: theme.success }]}>Restore</Text>
-                  </TouchableOpacity>
-                )}
+                    {dish.isAvailable ? 'Set Inactive' : 'Set Active'}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  onPress={() => handleArchiveDish(dish)}
+                  style={[styles.archiveBtn, { borderColor: theme.errorBorder }]}
+                >
+                  <Ionicons name="trash-outline" size={14} color={theme.error} />
+                  <Text style={[styles.archiveBtnText, { color: theme.error }]}>Delete</Text>
+                </TouchableOpacity>
               </View>
             </View>
           );
@@ -657,6 +683,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 4,
+  },
+  statusToggleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    borderWidth: 1,
   },
   statusTagText: {
     fontSize: 9,

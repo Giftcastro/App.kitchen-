@@ -8,6 +8,7 @@ interface SearchInputProps {
   onChangeText: (text: string) => void;
   onClear: () => void;
   placeholder?: string;
+  onCalendarPress?: () => void;
 }
 
 export const SearchInput: React.FC<SearchInputProps> = ({
@@ -15,45 +16,67 @@ export const SearchInput: React.FC<SearchInputProps> = ({
   onChangeText,
   onClear,
   placeholder = 'Search dishes, ingredients, or categories...',
+  onCalendarPress,
 }) => {
   const { theme } = useTheme();
 
   return (
-    <View
-      style={[
-        styles.container,
-        {
-          backgroundColor: theme.inputBackground,
-          borderColor: theme.inputBorder,
-        },
-      ]}
-    >
-      <Ionicons
-        name="search-outline"
-        size={18}
-        color={theme.textSecondary}
-        style={styles.searchIcon}
-      />
+    <View style={styles.outerRow}>
+      {/* 1. Search Box (Takes ~88-90% of space) */}
+      <View
+        style={[
+          styles.inputContainer,
+          {
+            backgroundColor: theme.inputBackground,
+            borderColor: theme.inputBorder,
+          },
+        ]}
+      >
+        <Ionicons
+          name="search-outline"
+          size={18}
+          color={theme.textSecondary}
+          style={styles.searchIcon}
+        />
 
-      <TextInput
-        style={[styles.input, { color: theme.textPrimary }]}
-        placeholder={placeholder}
-        placeholderTextColor={theme.textMuted}
-        value={value}
-        onChangeText={onChangeText}
-        autoCapitalize="none"
-        autoCorrect={false}
-        returnKeyType="search"
-        clearButtonMode="never"
-      />
+        <TextInput
+          style={[styles.input, { color: theme.textPrimary }]}
+          placeholder={placeholder}
+          placeholderTextColor={theme.textMuted}
+          value={value}
+          onChangeText={onChangeText}
+          autoCapitalize="none"
+          autoCorrect={false}
+          returnKeyType="search"
+          clearButtonMode="never"
+        />
 
-      {value.length > 0 && (
+        {value.length > 0 && (
+          <TouchableOpacity
+            onPress={onClear}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            style={styles.clearButton}
+          >
+            <Ionicons name="close-circle" size={18} color={theme.textSecondary} />
+          </TouchableOpacity>
+        )}
+      </View>
+
+      {/* 2. Compact Calendar Icon Button */}
+      {onCalendarPress && (
         <TouchableOpacity
-          onPress={onClear}
-          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-          style={styles.clearButton}
+          activeOpacity={0.75}
+          onPress={onCalendarPress}
+          style={[
+            styles.calendarBtn,
+            {
+              backgroundColor: theme.inputBackground,
+              borderColor: theme.inputBorder,
+            },
+          ]}
+          hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
         >
-          <Ionicons name="close-circle" size={18} color={theme.textSecondary} />
+          <Ionicons name="calendar-outline" size={20} color={theme.textPrimary} />
         </TouchableOpacity>
       )}
     </View>
@@ -61,15 +84,21 @@ export const SearchInput: React.FC<SearchInputProps> = ({
 };
 
 const styles = StyleSheet.create({
-  container: {
+  outerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginHorizontal: 16,
+    marginVertical: 8,
+    gap: 8,
+  },
+  inputContainer: {
+    flex: 1,
     height: 48,
     borderRadius: 12,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 12,
-    marginHorizontal: 16,
-    marginVertical: 8,
   },
   searchIcon: {
     marginRight: 8,
@@ -82,5 +111,13 @@ const styles = StyleSheet.create({
   },
   clearButton: {
     padding: 2,
+  },
+  calendarBtn: {
+    width: 48,
+    height: 48,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

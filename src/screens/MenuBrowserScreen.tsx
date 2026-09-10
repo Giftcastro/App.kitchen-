@@ -24,7 +24,7 @@ import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { useDeliveryCalendar } from '../hooks/useDeliveryCalendar';
 import { SearchInput } from '../components/SearchInput';
-import { DateSelector } from '../components/DateSelector';
+import { DeliveryDateModal } from '../components/DeliveryDateModal';
 import { CutoffBanner } from '../components/CutoffBanner';
 import { MenuSegmentToggle } from '../components/MenuSegmentToggle';
 import { CategorySlider } from '../components/CategorySlider';
@@ -74,6 +74,14 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
   const [selectedDishForModal, setSelectedDishForModal] = useState<MenuItem | null>(null);
   const [isAllergyModalVisible, setIsAllergyModalVisible] = useState<boolean>(false);
   const [isHeaderCollapsed, setIsHeaderCollapsed] = useState<boolean>(false);
+  const [isDateModalVisible, setIsDateModalVisible] = useState<boolean>(true);
+  const [hasConfirmedInitialDate, setHasConfirmedInitialDate] = useState<boolean>(false);
+
+  const handleConfirmDate = (newDate: string) => {
+    setSelectedDate(newDate);
+    setIsDateModalVisible(false);
+    setHasConfirmedInitialDate(true);
+  };
 
   // Cart summary for the active selected delivery date
   const dateTotals = getActiveDateTotals(selectedDate);
@@ -229,21 +237,40 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
         </TouchableOpacity>
       </View>
 
-      {/* 2. Universal Search Input */}
+      {/* 2. Universal Search Input with Calendar Date Trigger Button */}
       <SearchInput
         value={searchQuery}
         onChangeText={setSearchQuery}
         onClear={() => setSearchQuery('')}
         placeholder="Search dishes, ingredients (e.g. Pasta, Salmon, Wrap)..."
+        onCalendarPress={() => setIsDateModalVisible(true)}
       />
 
-      {/* 3. Minimal Date Selector (Switches to compact numbers on scroll) */}
-      <DateSelector
-        deliveryDates={deliveryDates}
-        selectedDate={selectedDate}
-        onSelectDate={setSelectedDate}
-        isCompact={isHeaderCollapsed}
-      />
+      {/* 3. Active Delivery Date Info Bar (Tap to Change Date) */}
+      {selectedDateOption && (
+        <TouchableOpacity
+          activeOpacity={0.8}
+          onPress={() => setIsDateModalVisible(true)}
+          style={[
+            styles.activeDateBar,
+            { backgroundColor: theme.surface, borderColor: theme.surfaceBorder },
+          ]}
+        >
+          <View style={styles.activeDateLeft}>
+            <Ionicons name="calendar" size={14} color="#2B6CB0" />
+            <Text style={[styles.activeDateLabel, { color: theme.textSecondary }]}>
+              Ordering for:{' '}
+              <Text style={[styles.activeDateValue, { color: theme.textPrimary }]}>
+                {selectedDateOption.fullFormattedDate || `${selectedDateOption.dayName}, ${selectedDateOption.dayNumber} ${selectedDateOption.monthName}`}
+              </Text>
+            </Text>
+          </View>
+          <View style={[styles.changeDateBadge, { backgroundColor: isDark ? '#2A2A2C' : '#EDF2F7' }]}>
+            <Text style={[styles.changeDateText, { color: isDark ? '#63B3ED' : '#2B6CB0' }]}>Change Date</Text>
+            <Ionicons name="chevron-forward" size={12} color={isDark ? '#63B3ED' : '#2B6CB0'} />
+          </View>
+        </TouchableOpacity>
+      )}
 
       {/* 4. Cutoff Notice Banner (Smoothly collapses on scroll) */}
       <CutoffBanner
@@ -354,6 +381,16 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
           }
         }}
       />
+
+      {/* 2-Week Advance Centered Date Modal with Blurred Background */}
+      <DeliveryDateModal
+        visible={isDateModalVisible}
+        deliveryDates={deliveryDates}
+        selectedDate={selectedDate}
+        onConfirm={handleConfirmDate}
+        onClose={() => setIsDateModalVisible(false)}
+        canDismiss={hasConfirmedInitialDate}
+      />
     </SafeAreaView>
   );
 };
@@ -457,5 +494,40 @@ const styles = StyleSheet.create({
   },
   footerSpacing: {
     height: 30,
+  },
+  activeDateBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginHorizontal: 16,
+    marginBottom: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  activeDateLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+  },
+  activeDateLabel: {
+    fontSize: 12.5,
+  },
+  activeDateValue: {
+    fontWeight: '700',
+  },
+  changeDateBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    gap: 2,
+  },
+  changeDateText: {
+    fontSize: 11.5,
+    fontWeight: '700',
   },
 });

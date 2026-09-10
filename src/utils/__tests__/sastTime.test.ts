@@ -80,6 +80,20 @@ describe('sastTime utilities', () => {
       });
     });
 
+    it('generates next 10 weekdays by default (2 weeks max) excluding weekends', () => {
+      // Friday Sep 4, 2026 at 8:00 AM
+      const reference = new Date(2026, 8, 4, 8, 0, 0);
+      const options = generateWeekdayOptions(reference);
+
+      expect(options.length).toBe(10);
+      options.forEach(opt => {
+        expect(opt.dateString).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+        const d = parseDateISO(opt.dateString);
+        expect(d.getDay()).not.toBe(0);
+        expect(d.getDay()).not.toBe(6);
+      });
+    });
+
     it('provides backward compatible alias generate14WeekdayOptions', () => {
       expect(generate14WeekdayOptions).toBe(generateWeekdayOptions);
     });

@@ -11,6 +11,7 @@ import { MenuManagementTab } from '../components/admin/MenuManagementTab';
 import { CycleControlTab } from '../components/admin/CycleControlTab';
 import { RevenueAnalyticsTab } from '../components/admin/RevenueAnalyticsTab';
 import { CorporateWhitelistTab } from '../components/admin/CorporateWhitelistTab';
+import { BroadcastNotificationsTab } from '../components/admin/BroadcastNotificationsTab';
 
 interface AdminPortalScreenProps {
   onNavigateToMenu?: () => void;
@@ -180,6 +181,35 @@ export const AdminPortalScreen: React.FC<AdminPortalScreenProps> = () => {
               Whitelist {isChef && '(Admin)'}
             </Text>
           </TouchableOpacity>
+
+          {/* Tab 6: Broadcast Notifications (Admin ONLY) */}
+          <TouchableOpacity
+            activeOpacity={isChef ? 1 : 0.8}
+            onPress={() => handleTabPress('broadcasts')}
+            style={[
+              styles.tabBtn,
+              isChef && styles.tabBtnDisabled,
+              activeTab === 'broadcasts' && [
+                styles.tabBtnActive,
+                { backgroundColor: theme.primaryMuted, borderColor: theme.primary },
+              ],
+            ]}
+          >
+            <Ionicons
+              name={isChef ? 'lock-closed' : 'megaphone'}
+              size={15}
+              color={isChef ? theme.textMuted : activeTab === 'broadcasts' ? theme.primary : theme.textSecondary}
+            />
+            <Text
+              style={[
+                styles.tabBtnText,
+                { color: isChef ? theme.textMuted : activeTab === 'broadcasts' ? theme.primary : theme.textSecondary },
+                activeTab === 'broadcasts' && styles.tabBtnTextActive,
+              ]}
+            >
+              Broadcasts {isChef && '(Admin)'}
+            </Text>
+          </TouchableOpacity>
         </ScrollView>
       </View>
 
@@ -190,6 +220,7 @@ export const AdminPortalScreen: React.FC<AdminPortalScreenProps> = () => {
         {activeTab === 'cycle' && !isChef && <CycleControlTab />}
         {activeTab === 'analytics' && !isChef && <RevenueAnalyticsTab />}
         {activeTab === 'accounts' && !isChef && <CorporateWhitelistTab />}
+        {activeTab === 'broadcasts' && !isChef && <BroadcastNotificationsTab />}
       </View>
     </SafeAreaView>
   );
