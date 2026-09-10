@@ -42,7 +42,9 @@ export const CategorySection: React.FC<CategorySectionProps> = ({
           imageStyle={styles.bannerImageStyle}
         >
           <View style={styles.bannerOverlay}>
-            <Text style={styles.bannerTitle}>{category.name}</Text>
+            <Text style={styles.bannerTitle} numberOfLines={2}>
+              {category.name}
+            </Text>
           </View>
         </ImageBackground>
       </View>
@@ -87,16 +89,18 @@ const styles = StyleSheet.create({
     borderRadius: 16,
   },
   bannerOverlay: {
-    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    backgroundColor: 'rgba(0, 0, 0, 0.62)',
     paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingVertical: 10,
+    justifyContent: 'center',
   },
   bannerTitle: {
-    fontSize: 24,
-    fontWeight: '800',
+    fontSize: 22,
+    fontFamily: typography.bodyBold,
     color: '#FFFFFF',
-    fontFamily: typography.heading,
+    lineHeight: 28,
     letterSpacing: 0.5,
+    textTransform: 'uppercase',
   },
   itemsList: {
     gap: 4,

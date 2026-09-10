@@ -5,6 +5,7 @@ import {
   calculateCutoffDate,
   generateWeekdayOptions,
   generate14WeekdayOptions,
+  groupWeekdaysByWeek,
 } from '../sastTime';
 
 describe('sastTime utilities', () => {
@@ -96,6 +97,45 @@ describe('sastTime utilities', () => {
 
     it('provides backward compatible alias generate14WeekdayOptions', () => {
       expect(generate14WeekdayOptions).toBe(generateWeekdayOptions);
+    });
+  });
+
+  describe('groupWeekdaysByWeek', () => {
+    it('groups orderable weekdays correctly on Thursday 10 Sep after 9 AM cutoff', () => {
+      // Thursday Sep 10, 2026 at 10:00 AM SAST
+      const reference = new Date(2026, 8, 10, 10, 0, 0);
+      const allDays = generateWeekdayOptions(reference, 14);
+
+      // Verify Friday 11 and Monday 14 are locked
+      const fri11 = allDays.find(d => d.dateString === '2026-09-11');
+      const mon14 = allDays.find(d => d.dateString === '2026-09-14');
+      expect(fri11?.isLocked).toBe(true);
+      expect(mon14?.isLocked).toBe(true);
+
+      const availableDays = allDays.filter(d => d.isAvailable && !d.isLocked);
+      expect(availableDays.some(d => d.dateString === '2026-09-11')).toBe(false);
+      expect(availableDays.some(d => d.dateString === '2026-09-14')).toBe(false);
+
+      const groups = groupWeekdaysByWeek(availableDays, reference, 2);
+
+      // Group 1: NEXT WEEK -> Tue 15, Wed 16, Thu 17, Fri 18 (4 days)
+      expect(groups.length).toBe(2);
+      expect(groups[0].label).toBe('NEXT WEEK');
+      expect(groups[0].days.map(d => d.dateString)).toEqual([
+        '2026-09-15',
+        '2026-09-16',
+        '2026-09-17',
+        '2026-09-18',
+      ]);
+
+      // Group 2: IN 2 WEEKS -> Mon 21, Tue 22, Wed 23, Fri 25 (Thu 24 is SA Heritage Day holiday)
+      expect(groups[1].label).toBe('IN 2 WEEKS');
+      expect(groups[1].days.map(d => d.dateString)).toEqual([
+        '2026-09-21',
+        '2026-09-22',
+        '2026-09-23',
+        '2026-09-25',
+      ]);
     });
   });
 });

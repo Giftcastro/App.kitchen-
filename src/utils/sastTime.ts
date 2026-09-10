@@ -144,3 +144,69 @@ export function generateWeekdayOptions(referenceDate?: Date, count: number = 10)
 
 // Alias for backwards compatibility with existing imports
 export const generate14WeekdayOptions = generateWeekdayOptions;
+
+export interface WeekdayWeekGroup {
+  label: string;
+  weekOffset: number;
+  days: DeliveryDateOption[];
+}
+
+/**
+ * Groups a list of DeliveryDateOption items into chronological calendar week groups
+ * (e.g. 'THIS WEEK', 'NEXT WEEK', 'IN 2 WEEKS') relative to SAST current time or referenceDate.
+ * Optionally limits up to maxWeeks in advance (default 2 weeks).
+ */
+export function groupWeekdaysByWeek(
+  days: DeliveryDateOption[],
+  referenceDate?: Date,
+  maxWeeks: number = 2
+): WeekdayWeekGroup[] {
+  const now = referenceDate || getNowInSAST();
+  const currentMonday = new Date(now);
+  currentMonday.setHours(0, 0, 0, 0);
+  const dayOfWeek = currentMonday.getDay(); // 0 is Sunday, 1 is Monday, ..., 6 is Saturday
+  const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+  currentMonday.setDate(currentMonday.getDate() + diffToMonday);
+
+  const groups: { [weekOffset: number]: DeliveryDateOption[] } = {};
+
+  for (const day of days) {
+    const dayDate = parseDateISO(day.dateString);
+    const diffMs = dayDate.getTime() - currentMonday.getTime();
+    const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
+    const weekOffset = Math.floor(diffDays / 7);
+
+    // Skip past weeks or weeks beyond maxWeeks
+    if (weekOffset < 0 || (maxWeeks > 0 && weekOffset > maxWeeks)) {
+      continue;
+    }
+
+    if (!groups[weekOffset]) {
+      groups[weekOffset] = [];
+    }
+    groups[weekOffset].push(day);
+  }
+
+  const result: WeekdayWeekGroup[] = [];
+  const sortedOffsets = Object.keys(groups)
+    .map(Number)
+    .sort((a, b) => a - b);
+
+  for (const offset of sortedOffsets) {
+    let label = 'THIS WEEK';
+    if (offset === 1) label = 'NEXT WEEK';
+    else if (offset === 2) label = 'IN 2 WEEKS';
+    else if (offset === 3) label = 'IN 3 WEEKS';
+    else if (offset > 3) label = `IN ${offset} WEEKS`;
+
+    if (groups[offset].length > 0) {
+      result.push({
+        label,
+        weekOffset: offset,
+        days: groups[offset],
+      });
+    }
+  }
+
+  return result;
+}

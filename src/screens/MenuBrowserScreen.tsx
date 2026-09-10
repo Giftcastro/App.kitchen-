@@ -348,7 +348,9 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
       <AllergyModal
         visible={isAllergyModalVisible}
         dish={selectedDishForModal}
+        selectedDateOption={selectedDateOption}
         selectedDateFormatted={selectedDateOption?.fullFormattedDate || selectedDate}
+        availableDates={deliveryDates}
         onClose={() => setIsAllergyModalVisible(false)}
         onConfirm={handleConfirmAddToCart}
       />

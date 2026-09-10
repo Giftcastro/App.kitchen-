@@ -34,13 +34,11 @@ export const CategorySlider: React.FC<CategorySliderProps> = ({
           ]}
         >
           <Text
+            numberOfLines={1}
             style={[
               styles.tabText,
               { color: theme.textSecondary, fontFamily: typography.bodyBold },
-              selectedCategoryId === 'all' && [
-                styles.tabTextActive,
-                { color: theme.textPrimary },
-              ],
+              selectedCategoryId === 'all' && { color: theme.textPrimary },
             ]}
           >
             All
@@ -66,10 +64,11 @@ export const CategorySlider: React.FC<CategorySliderProps> = ({
               style={[styles.tabItem, isActive && styles.tabItemActive]}
             >
               <Text
+                numberOfLines={1}
                 style={[
                   styles.tabText,
                   { color: theme.textSecondary, fontFamily: typography.bodyBold },
-                  isActive && [styles.tabTextActive, { color: theme.textPrimary }],
+                  isActive && { color: theme.textPrimary },
                 ]}
               >
                 {category.name}
@@ -98,24 +97,23 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingHorizontal: 16,
-    gap: 20,
+    gap: 12,
     alignItems: 'center',
   },
   tabItem: {
     paddingVertical: 10,
-    paddingHorizontal: 2,
+    paddingHorizontal: 8,
     position: 'relative',
     alignItems: 'center',
     justifyContent: 'center',
   },
   tabItemActive: {},
   tabText: {
-    fontSize: 14,
+    fontSize: 13.5,
+    lineHeight: 18,
     letterSpacing: 0.3,
   },
-  tabTextActive: {
-    fontWeight: '700',
-  },
+  tabTextActive: {},
   activeIndicatorBar: {
     position: 'absolute',
     bottom: 0,

@@ -14,7 +14,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { MenuItem, DeliveryDateOption, MenuAddOn } from '../types';
 import { useTheme } from '../theme/ThemeContext';
-import { generateWeekdayOptions } from '../utils/sastTime';
+import { generateWeekdayOptions, groupWeekdaysByWeek } from '../utils/sastTime';
 
 interface AllergyModalProps {
   visible: boolean;
@@ -22,6 +22,7 @@ interface AllergyModalProps {
   dish?: MenuItem | null;
   selectedDateOption?: DeliveryDateOption;
   selectedDateFormatted?: string;
+  availableDates?: DeliveryDateOption[];
   onClose: () => void;
   onConfirm: (
     item: MenuItem,
@@ -39,6 +40,7 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
   dish,
   selectedDateOption,
   selectedDateFormatted,
+  availableDates,
   onClose,
   onConfirm,
 }) => {
@@ -46,7 +48,20 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
   const { theme, isDark } = useTheme();
 
   const isStandardMenu = activeDish?.menuType === 'standard';
-  const availableWeekdays = useMemo(() => generateWeekdayOptions(undefined, 10), []);
+
+  // Only dates whose 48-hour 9:00 AM SAST cutoff has not passed are orderable and selectable
+  const orderableWeekdays = useMemo(() => {
+    const source =
+      availableDates && availableDates.length > 0
+        ? availableDates
+        : generateWeekdayOptions(undefined, 14);
+    return source.filter((d) => d.isAvailable && !d.isLocked);
+  }, [availableDates]);
+
+  // Dynamically group available weekdays into calendar weeks (up to 2 weeks ahead)
+  const dateWeekGroups = useMemo(() => {
+    return groupWeekdaysByWeek(orderableWeekdays, undefined, 2);
+  }, [orderableWeekdays]);
 
   const [quantity, setQuantity] = useState<number>(1);
   const [notes, setNotes] = useState<string>('');
@@ -61,11 +76,16 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
       setNotes('');
       setSelectedSize('standard');
       setSelectedAddOns([]);
-      const defaultDate = selectedDateOption?.dateString || availableWeekdays[0]?.dateString || '';
-      setSelectedDates(defaultDate ? [defaultDate] : []);
-      setDateQuantities(defaultDate ? { [defaultDate]: 1 } : {});
+      // Select active selectedDateOption if it is available and not locked,
+      // otherwise default strictly to the first orderable weekday (never a locked date).
+      const activeOrderableDate =
+        selectedDateOption && selectedDateOption.isAvailable && !selectedDateOption.isLocked
+          ? selectedDateOption.dateString
+          : orderableWeekdays[0]?.dateString || '';
+      setSelectedDates(activeOrderableDate ? [activeOrderableDate] : []);
+      setDateQuantities(activeOrderableDate ? { [activeOrderableDate]: 1 } : {});
     }
-  }, [visible, activeDish, selectedDateOption, availableWeekdays]);
+  }, [visible, activeDish, selectedDateOption, orderableWeekdays]);
 
   const hasLargeOption = !!activeDish?.prices?.large;
   const standardPrice = activeDish?.prices?.standard || activeDish?.price || 0;
@@ -90,6 +110,9 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
   };
 
   const handleToggleDate = (dateStr: string) => {
+    const isOrderable = orderableWeekdays.some((d) => d.dateString === dateStr);
+    if (!isOrderable) return;
+
     setSelectedDates((prev) => {
       if (prev.includes(dateStr)) {
         const next = prev.filter((d) => d !== dateStr);
@@ -347,83 +370,54 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
                       Defaults to the day you're ordering for. Add more weekdays to pre-order the same dish up to 2 weeks ahead, or clear them all for an undated order.
                     </Text>
 
-                    {/* Group 1: NEXT WEEK */}
-                    <Text style={[styles.weekGroupLabel, { color: theme.textMuted }]}>
-                      NEXT WEEK
-                    </Text>
-                    <View style={styles.datesPillRow}>
-                      {availableWeekdays.slice(0, 4).map((day) => {
-                        const isSelected = selectedDates.includes(day.dateString);
-                        return (
-                          <TouchableOpacity
-                            key={day.dateString}
-                            activeOpacity={0.75}
-                            onPress={() => handleToggleDate(day.dateString)}
-                            style={[
-                              styles.weekdayPill,
-                              {
-                                backgroundColor: isDark ? '#262628' : '#F1F5F9',
-                                borderColor: isSelected
-                                  ? (isDark ? '#FFFFFF' : '#121212')
-                                  : (isDark ? '#3A3A3C' : '#E2E8F0'),
-                                borderWidth: isSelected ? 1.5 : 1,
-                              },
-                            ]}
-                          >
-                            <Text
-                              style={[
-                                styles.weekdayPillText,
-                                {
-                                  color: theme.textPrimary,
-                                  fontWeight: isSelected ? '700' : '500',
-                                },
-                              ]}
-                            >
-                              {day.dayName}, {day.dayNumber} {day.monthName}
-                            </Text>
-                          </TouchableOpacity>
-                        );
-                      })}
-                    </View>
-
-                    {/* Group 2: IN 2 WEEKS */}
-                    <Text style={[styles.weekGroupLabel, { color: theme.textMuted, marginTop: 10 }]}>
-                      IN 2 WEEKS
-                    </Text>
-                    <View style={styles.datesPillRow}>
-                      {availableWeekdays.slice(4, 9).map((day) => {
-                        const isSelected = selectedDates.includes(day.dateString);
-                        return (
-                          <TouchableOpacity
-                            key={day.dateString}
-                            activeOpacity={0.75}
-                            onPress={() => handleToggleDate(day.dateString)}
-                            style={[
-                              styles.weekdayPill,
-                              {
-                                backgroundColor: isDark ? '#262628' : '#F1F5F9',
-                                borderColor: isSelected
-                                  ? (isDark ? '#FFFFFF' : '#121212')
-                                  : (isDark ? '#3A3A3C' : '#E2E8F0'),
-                                borderWidth: isSelected ? 1.5 : 1,
-                              },
-                            ]}
-                          >
-                            <Text
-                              style={[
-                                styles.weekdayPillText,
-                                {
-                                  color: theme.textPrimary,
-                                  fontWeight: isSelected ? '700' : '500',
-                                },
-                              ]}
-                            >
-                              {day.dayName}, {day.dayNumber} {day.monthName}
-                            </Text>
-                          </TouchableOpacity>
-                        );
-                      })}
-                    </View>
+                    {/* Dynamically grouped orderable week dates (matches img_1.png) */}
+                    {dateWeekGroups.map((group, groupIdx) => (
+                      <View key={group.label} style={[styles.weekGroupContainer, groupIdx > 0 && { marginTop: 10 }]}>
+                        <Text style={[styles.weekGroupLabel, { color: theme.textMuted }]}>
+                          {group.label}
+                        </Text>
+                        <View style={styles.datesPillRow}>
+                          {group.days.map((day) => {
+                            const isSelected = selectedDates.includes(day.dateString);
+                            const monthLabel = day.monthName === 'Sep' ? 'Sept' : day.monthName;
+                            return (
+                              <TouchableOpacity
+                                key={day.dateString}
+                                testID={`deliver-date-${day.dateString}`}
+                                activeOpacity={0.75}
+                                onPress={() => handleToggleDate(day.dateString)}
+                                style={[
+                                  styles.weekdayPill,
+                                  {
+                                    backgroundColor: isSelected
+                                      ? (isDark ? '#FFFFFF' : '#121212')
+                                      : (isDark ? '#262628' : '#F1F5F9'),
+                                    borderColor: isSelected
+                                      ? (isDark ? '#FFFFFF' : '#121212')
+                                      : (isDark ? '#3A3A3C' : '#E2E8F0'),
+                                    borderWidth: isSelected ? 1.5 : 1,
+                                  },
+                                ]}
+                              >
+                                <Text
+                                  style={[
+                                    styles.weekdayPillText,
+                                    {
+                                      color: isSelected
+                                        ? (isDark ? '#121212' : '#FFFFFF')
+                                        : theme.textPrimary,
+                                      fontWeight: isSelected ? '700' : '500',
+                                    },
+                                  ]}
+                                >
+                                  {day.dayName}, {day.dayNumber} {monthLabel}
+                                </Text>
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </View>
+                      </View>
+                    ))}
                   </View>
                 )}
 
@@ -434,9 +428,10 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
                       QUANTITY PER DAY
                     </Text>
                     {selectedDates.map((dStr) => {
-                      const dayOpt = availableWeekdays.find((w) => w.dateString === dStr);
+                      const dayOpt = orderableWeekdays.find((w) => w.dateString === dStr);
+                      const monthLabel = dayOpt?.monthName === 'Sep' ? 'Sept' : dayOpt?.monthName;
                       const dayLabel = dayOpt
-                        ? `${dayOpt.dayName}, ${dayOpt.dayNumber} ${dayOpt.monthName}`
+                        ? `${dayOpt.dayName}, ${dayOpt.dayNumber} ${monthLabel}`
                         : dStr;
                       const currentQty = dateQuantities[dStr] || 1;
 
@@ -767,6 +762,9 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     lineHeight: 16,
     marginBottom: 10,
+  },
+  weekGroupContainer: {
+    marginBottom: 4,
   },
   weekGroupLabel: {
     fontSize: 10,
