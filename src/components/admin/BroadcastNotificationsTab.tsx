@@ -245,10 +245,10 @@ export const BroadcastNotificationsTab: React.FC = () => {
                     style={[
                       styles.choiceChip,
                       { backgroundColor: theme.surfaceHighlight, borderColor: theme.surfaceBorder },
-                      isSelected && { backgroundColor: '#2B6CB0', borderColor: '#2B6CB0' },
+                      isSelected && { backgroundColor: isDark ? '#FFFFFF' : '#121212', borderColor: isDark ? '#FFFFFF' : '#121212' },
                     ]}
                   >
-                    <Text style={[styles.choiceChipText, { color: isSelected ? '#FFFFFF' : theme.textPrimary }]}>
+                    <Text style={[styles.choiceChipText, { color: isSelected ? (isDark ? '#121212' : '#FFFFFF') : theme.textPrimary }]}>
                       {comp.companyName}
                     </Text>
                   </TouchableOpacity>
@@ -273,10 +273,10 @@ export const BroadcastNotificationsTab: React.FC = () => {
                     style={[
                       styles.choiceChip,
                       { backgroundColor: theme.surfaceHighlight, borderColor: theme.surfaceBorder },
-                      isSelected && { backgroundColor: '#2B6CB0', borderColor: '#2B6CB0' },
+                      isSelected && { backgroundColor: isDark ? '#FFFFFF' : '#121212', borderColor: isDark ? '#FFFFFF' : '#121212' },
                     ]}
                   >
-                    <Text style={[styles.choiceChipText, { color: isSelected ? '#FFFFFF' : theme.textPrimary }]}>
+                    <Text style={[styles.choiceChipText, { color: isSelected ? (isDark ? '#121212' : '#FFFFFF') : theme.textPrimary }]}>
                       {floor.label}
                     </Text>
                   </TouchableOpacity>
@@ -333,25 +333,30 @@ export const BroadcastNotificationsTab: React.FC = () => {
         <Text style={[styles.sectionTitle, { color: theme.textPrimary, marginTop: 18 }]}>
           3. Delivery Channels
         </Text>
-        <View style={styles.channelsRow}>
+        <View style={styles.channelsColumn}>
           {/* In-App Banner */}
           <TouchableOpacity
             activeOpacity={0.8}
             onPress={() => setChannelInApp(!channelInApp)}
             style={[
-              styles.channelBox,
+              styles.channelBoxResponsive,
               { backgroundColor: theme.surfaceHighlight, borderColor: theme.surfaceBorder },
-              channelInApp && { borderColor: theme.primary, backgroundColor: theme.primaryMuted },
+              channelInApp && {
+                borderColor: isDark ? '#FFFFFF' : '#121212',
+                backgroundColor: isDark ? '#2A2A2C' : '#EFE9DC',
+              },
             ]}
           >
             <Ionicons
               name={channelInApp ? 'checkbox' : 'square-outline'}
               size={18}
-              color={channelInApp ? theme.primary : theme.textSecondary}
+              color={channelInApp ? theme.textPrimary : theme.textSecondary}
             />
-            <View>
+            <View style={{ flex: 1 }}>
               <Text style={[styles.channelTitle, { color: theme.textPrimary }]}>In-App Banner</Text>
-              <Text style={[styles.channelSub, { color: theme.textSecondary }]}>Top screen alert</Text>
+              <Text style={[styles.channelSub, { color: theme.textSecondary }]}>
+                Urgent notification banner appearing inside the application
+              </Text>
             </View>
           </TouchableOpacity>
 
@@ -360,19 +365,24 @@ export const BroadcastNotificationsTab: React.FC = () => {
             activeOpacity={0.8}
             onPress={() => setChannelEmail(!channelEmail)}
             style={[
-              styles.channelBox,
+              styles.channelBoxResponsive,
               { backgroundColor: theme.surfaceHighlight, borderColor: theme.surfaceBorder },
-              channelEmail && { borderColor: theme.primary, backgroundColor: theme.primaryMuted },
+              channelEmail && {
+                borderColor: isDark ? '#FFFFFF' : '#121212',
+                backgroundColor: isDark ? '#2A2A2C' : '#EFE9DC',
+              },
             ]}
           >
             <Ionicons
               name={channelEmail ? 'checkbox' : 'square-outline'}
               size={18}
-              color={channelEmail ? theme.primary : theme.textSecondary}
+              color={channelEmail ? theme.textPrimary : theme.textSecondary}
             />
-            <View>
+            <View style={{ flex: 1 }}>
               <Text style={[styles.channelTitle, { color: theme.textPrimary }]}>Email Alert</Text>
-              <Text style={[styles.channelSub, { color: theme.textSecondary }]}>Work inbox send</Text>
+              <Text style={[styles.channelSub, { color: theme.textSecondary }]}>
+                Direct corporate email notification sent to work inbox
+              </Text>
             </View>
           </TouchableOpacity>
 
@@ -381,19 +391,24 @@ export const BroadcastNotificationsTab: React.FC = () => {
             activeOpacity={0.8}
             onPress={() => setChannelSMS(!channelSMS)}
             style={[
-              styles.channelBox,
+              styles.channelBoxResponsive,
               { backgroundColor: theme.surfaceHighlight, borderColor: theme.surfaceBorder },
-              channelSMS && { borderColor: theme.primary, backgroundColor: theme.primaryMuted },
+              channelSMS && {
+                borderColor: isDark ? '#FFFFFF' : '#121212',
+                backgroundColor: isDark ? '#2A2A2C' : '#EFE9DC',
+              },
             ]}
           >
             <Ionicons
               name={channelSMS ? 'checkbox' : 'square-outline'}
               size={18}
-              color={channelSMS ? theme.primary : theme.textSecondary}
+              color={channelSMS ? theme.textPrimary : theme.textSecondary}
             />
-            <View>
+            <View style={{ flex: 1 }}>
               <Text style={[styles.channelTitle, { color: theme.textPrimary }]}>SMS Alert</Text>
-              <Text style={[styles.channelSub, { color: theme.textSecondary }]}>Direct mobile ping</Text>
+              <Text style={[styles.channelSub, { color: theme.textSecondary }]}>
+                Direct mobile phone SMS ping for urgent updates
+              </Text>
             </View>
           </TouchableOpacity>
         </View>
@@ -432,8 +447,8 @@ export const BroadcastNotificationsTab: React.FC = () => {
         {/* 5. Live Client Preview */}
         <View style={[styles.previewContainer, { backgroundColor: isDark ? '#262628' : '#F1F5F9', borderColor: theme.surfaceBorder }]}>
           <View style={styles.previewHeader}>
-            <Ionicons name="eye-outline" size={14} color={theme.primary} />
-            <Text style={[styles.previewLabel, { color: theme.primary }]}>Live Client In-App Preview</Text>
+            <Ionicons name="eye-outline" size={14} color={theme.textPrimary} />
+            <Text style={[styles.previewLabel, { color: theme.textPrimary }]}>Live Client In-App Preview</Text>
           </View>
           <Text style={[styles.previewTitle, { color: theme.textPrimary }]}>{noticeTitle || 'Notification Title'}</Text>
           <Text style={[styles.previewMessage, { color: theme.textSecondary }]}>
@@ -441,15 +456,22 @@ export const BroadcastNotificationsTab: React.FC = () => {
           </Text>
         </View>
 
-        {/* 6. Dispatch Button */}
+        {/* 6. Dispatch Button (Danger Red styled like Sign Out) */}
         <TouchableOpacity
           activeOpacity={0.85}
           onPress={handleSendBroadcast}
           disabled={isSending}
-          style={[styles.sendBtn, { backgroundColor: '#2B6CB0' }]}
+          style={[
+            styles.sendBtn,
+            {
+              backgroundColor: theme.errorSurface,
+              borderColor: theme.errorBorder,
+              borderWidth: 1,
+            },
+          ]}
         >
-          <Ionicons name="paper-plane" size={16} color="#FFFFFF" />
-          <Text style={styles.sendBtnText}>
+          <Ionicons name="paper-plane" size={16} color={theme.error} />
+          <Text style={[styles.sendBtnText, { color: theme.error }]}>
             {isSending ? 'Dispatching...' : `Dispatch Broadcast (${recipientCount} Recipients)`}
           </Text>
         </TouchableOpacity>
@@ -602,6 +624,18 @@ const styles = StyleSheet.create({
   categoryPillText: {
     fontSize: 12,
     fontWeight: '500',
+  },
+  channelsColumn: {
+    gap: 8,
+    marginTop: 6,
+  },
+  channelBoxResponsive: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
   },
   channelsRow: {
     flexDirection: 'row',

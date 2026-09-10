@@ -4,15 +4,17 @@ import {
   Text,
   ScrollView,
   TouchableOpacity,
+  TextInput,
   StyleSheet,
   Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../theme/ThemeContext';
-import { generateWeekdayOptions } from '../../utils/sastTime';
+import { generateWeekdayOptions, parseDateISO, formatDateISO } from '../../utils/sastTime';
 import { WHITELISTED_COMPANY_DOMAINS } from '../../data/mockData';
+import { DeliveryDateOption } from '../../types';
 
-type TimeframeOption = '7d' | '30d' | 'quarter' | 'ytd';
+type TimeframeOption = '7d' | '30d' | 'quarter' | 'ytd' | 'custom';
 
 export const RevenueAnalyticsTab: React.FC = () => {
   const { theme, isDark } = useTheme();
@@ -22,8 +24,62 @@ export const RevenueAnalyticsTab: React.FC = () => {
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('all');
   const [isPushingData, setIsPushingData] = useState<boolean>(false);
 
-  // Generate 10 upcoming business days (2 weeks)
-  const availableWeekdays = useMemo(() => generateWeekdayOptions(undefined, 10), []);
+  // Custom Date Range State
+  const [customStartDate, setCustomStartDate] = useState<string>('2026-08-10');
+  const [customEndDate, setCustomEndDate] = useState<string>('2026-08-28');
+
+  // Dynamic business days matching active timeframe
+  const availableWeekdays = useMemo(() => {
+    if (selectedTimeframe === '7d') {
+      return generateWeekdayOptions(undefined, 5);
+    }
+    if (selectedTimeframe === '30d') {
+      return generateWeekdayOptions(undefined, 22);
+    }
+    if (selectedTimeframe === 'quarter') {
+      return generateWeekdayOptions(undefined, 30);
+    }
+    if (selectedTimeframe === 'ytd') {
+      return generateWeekdayOptions(undefined, 40);
+    }
+    if (selectedTimeframe === 'custom') {
+      try {
+        const start = parseDateISO(customStartDate);
+        const end = parseDateISO(customEndDate);
+        if (isNaN(start.getTime()) || isNaN(end.getTime()) || start > end) {
+          return generateWeekdayOptions(undefined, 10);
+        }
+        const days: DeliveryDateOption[] = [];
+        const curr = new Date(start);
+        while (curr <= end && days.length < 50) {
+          const dow = curr.getDay();
+          if (dow !== 0 && dow !== 6) {
+            const iso = formatDateISO(curr);
+            const dayName = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][dow];
+            const monthName = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][curr.getMonth()];
+            days.push({
+              dateString: iso,
+              dayName,
+              dayNumber: curr.getDate(),
+              monthName,
+              year: curr.getFullYear(),
+              fullFormattedDate: `${dayName}, ${curr.getDate()} ${monthName} ${curr.getFullYear()}`,
+              isAvailable: true,
+              isLocked: false,
+              isHoliday: false,
+              cutoffDeadlineFormatted: '',
+              noticeBannerText: '',
+            });
+          }
+          curr.setDate(curr.getDate() + 1);
+        }
+        return days.length > 0 ? days : generateWeekdayOptions(undefined, 10);
+      } catch {
+        return generateWeekdayOptions(undefined, 10);
+      }
+    }
+    return generateWeekdayOptions(undefined, 10);
+  }, [selectedTimeframe, customStartDate, customEndDate]);
 
   const categoriesList = [
     { id: 'all', name: 'All Categories' },
@@ -36,7 +92,8 @@ export const RevenueAnalyticsTab: React.FC = () => {
 
   // Daily breakdown values for the chart & day-level inspection
   const dailyBreakdown = useMemo(() => {
-    return availableWeekdays.slice(0, 7).map((day, idx) => {
+    const maxBars = selectedTimeframe === '7d' ? 5 : selectedTimeframe === '30d' ? 22 : 30;
+    return availableWeekdays.slice(0, maxBars).map((day, idx) => {
       // Deterministic realistic numbers per day
       const baseRev = 7800 + (idx * 640) % 3100 + (day.dayName === 'Fri' ? 1500 : 0);
       const meals = Math.round(baseRev / 85);
@@ -50,7 +107,7 @@ export const RevenueAnalyticsTab: React.FC = () => {
         batchStatus: day.isLocked ? 'Dispatched' : 'Scheduled',
       };
     });
-  }, [availableWeekdays]);
+  }, [availableWeekdays, selectedTimeframe]);
 
   // Dynamic analytics metrics based on day, company, timeframe, and category
   const analyticsData = useMemo(() => {
@@ -81,7 +138,9 @@ export const RevenueAnalyticsTab: React.FC = () => {
         ? 4.2
         : selectedTimeframe === 'quarter'
         ? 12.8
-        : 48.0;
+        : selectedTimeframe === 'ytd'
+        ? 48.0
+        : Math.max(1, availableWeekdays.length / 5);
 
     const companyMultiplier = selectedCompanyFilter === 'all' ? 1.0 : 0.65;
     const catMultiplier = selectedCategoryFilter === 'all' ? 1.0 : 0.35;
@@ -130,10 +189,11 @@ export const RevenueAnalyticsTab: React.FC = () => {
       {/* 1. Timeframe Filter Toolbar */}
       <View style={[styles.timeframeSegment, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
         {[
-          { key: '7d', label: 'Past 7 Days' },
-          { key: '30d', label: 'Past 30 Days' },
-          { key: 'quarter', label: 'This Quarter' },
-          { key: 'ytd', label: 'Year-to-Date' },
+          { key: '7d', label: '7 Days' },
+          { key: '30d', label: '30 Days' },
+          { key: 'quarter', label: 'Quarter' },
+          { key: 'ytd', label: 'YTD' },
+          { key: 'custom', label: 'Custom' },
         ].map((tf) => (
           <TouchableOpacity
             key={tf.key}
@@ -165,9 +225,78 @@ export const RevenueAnalyticsTab: React.FC = () => {
         ))}
       </View>
 
+      {/* Custom Date Range Selector */}
+      {selectedTimeframe === 'custom' && (
+        <View style={[styles.customRangeCard, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
+          <Text style={[styles.customRangeTitle, { color: theme.textPrimary }]}>Custom Analytics Date Range</Text>
+          <View style={styles.customRangeInputsRow}>
+            <View style={styles.customDateInputWrapper}>
+              <Text style={[styles.customDateLabel, { color: theme.textSecondary }]}>Start Date</Text>
+              <TextInput
+                style={[
+                  styles.customDateInput,
+                  { backgroundColor: theme.inputBackground, borderColor: theme.inputBorder, color: theme.textPrimary },
+                ]}
+                value={customStartDate}
+                onChangeText={setCustomStartDate}
+                placeholder="2026-08-10"
+                placeholderTextColor={theme.textMuted}
+              />
+            </View>
+            <View style={styles.customDateInputWrapper}>
+              <Text style={[styles.customDateLabel, { color: theme.textSecondary }]}>End Date</Text>
+              <TextInput
+                style={[
+                  styles.customDateInput,
+                  { backgroundColor: theme.inputBackground, borderColor: theme.inputBorder, color: theme.textPrimary },
+                ]}
+                value={customEndDate}
+                onChangeText={setCustomEndDate}
+                placeholder="2026-08-28"
+                placeholderTextColor={theme.textMuted}
+              />
+            </View>
+          </View>
+          <View style={styles.customPresetsRow}>
+            <TouchableOpacity
+              activeOpacity={0.7}
+              onPress={() => {
+                setCustomStartDate('2026-08-14');
+                setCustomEndDate('2026-08-28');
+              }}
+              style={[styles.presetBtn, { backgroundColor: theme.surfaceHighlight, borderColor: theme.surfaceBorder }]}
+            >
+              <Text style={[styles.presetBtnText, { color: theme.textPrimary }]}>Last 14 Days</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              activeOpacity={0.7}
+              onPress={() => {
+                setCustomStartDate('2026-07-01');
+                setCustomEndDate('2026-08-28');
+              }}
+              style={[styles.presetBtn, { backgroundColor: theme.surfaceHighlight, borderColor: theme.surfaceBorder }]}
+            >
+              <Text style={[styles.presetBtnText, { color: theme.textPrimary }]}>Last 60 Days</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              activeOpacity={0.7}
+              onPress={() => {
+                setCustomStartDate('2026-08-01');
+                setCustomEndDate('2026-08-31');
+              }}
+              style={[styles.presetBtn, { backgroundColor: theme.surfaceHighlight, borderColor: theme.surfaceBorder }]}
+            >
+              <Text style={[styles.presetBtnText, { color: theme.textPrimary }]}>Aug Full Month</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      )}
+
       {/* 2. Interactive Delivery Day / Date Picker Filter */}
       <View style={styles.sectionHeaderRow}>
-        <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>Filter By Delivery Day</Text>
+        <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>
+          Filter By Delivery Day ({availableWeekdays.length} Days in Period)
+        </Text>
         {selectedDayFilter !== 'all' && (
           <TouchableOpacity
             activeOpacity={0.7}
@@ -188,28 +317,28 @@ export const RevenueAnalyticsTab: React.FC = () => {
             styles.filterChip,
             { backgroundColor: theme.surface, borderColor: theme.surfaceBorder },
             selectedDayFilter === 'all' && {
-              backgroundColor: '#2B6CB0',
-              borderColor: '#2B6CB0',
+              backgroundColor: isDark ? '#FFFFFF' : '#000000',
+              borderColor: isDark ? '#FFFFFF' : '#000000',
             },
           ]}
         >
           <Ionicons
             name="layers-outline"
             size={13}
-            color={selectedDayFilter === 'all' ? '#FFFFFF' : theme.textSecondary}
+            color={selectedDayFilter === 'all' ? (isDark ? '#000000' : '#FFFFFF') : theme.textSecondary}
           />
           <Text
             style={[
               styles.filterChipText,
-              { color: selectedDayFilter === 'all' ? '#FFFFFF' : theme.textPrimary },
+              { color: selectedDayFilter === 'all' ? (isDark ? '#000000' : '#FFFFFF') : theme.textPrimary },
               selectedDayFilter === 'all' && { fontWeight: '700' },
             ]}
           >
-            All Days
+            All Days ({availableWeekdays.length})
           </Text>
         </TouchableOpacity>
 
-        {/* 10 Business Weekdays */}
+        {/* Business Weekdays */}
         {availableWeekdays.map((day) => {
           const isSelected = selectedDayFilter === day.dateString;
           const dayPadded = String(day.dayNumber).padStart(2, '0');
@@ -223,20 +352,20 @@ export const RevenueAnalyticsTab: React.FC = () => {
                 styles.filterChip,
                 { backgroundColor: theme.surface, borderColor: theme.surfaceBorder },
                 isSelected && {
-                  backgroundColor: '#2B6CB0',
-                  borderColor: '#2B6CB0',
+                  backgroundColor: isDark ? '#FFFFFF' : '#000000',
+                  borderColor: isDark ? '#FFFFFF' : '#000000',
                 },
               ]}
             >
               <Ionicons
                 name="calendar-outline"
                 size={12}
-                color={isSelected ? '#FFFFFF' : '#2B6CB0'}
+                color={isSelected ? (isDark ? '#000000' : '#FFFFFF') : theme.textSecondary}
               />
               <Text
                 style={[
                   styles.filterChipText,
-                  { color: isSelected ? '#FFFFFF' : theme.textPrimary },
+                  { color: isSelected ? (isDark ? '#000000' : '#FFFFFF') : theme.textPrimary },
                   isSelected && { fontWeight: '700' },
                 ]}
               >
@@ -390,7 +519,7 @@ export const RevenueAnalyticsTab: React.FC = () => {
         </View>
 
         {/* Interactive Bar Chart */}
-        <View style={styles.chartContainer}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chartScrollContainer}>
           {dailyBreakdown.map((bar) => {
             const isSelected = selectedDayFilter === bar.isoString;
             const maxRev = 12000;
@@ -406,13 +535,15 @@ export const RevenueAnalyticsTab: React.FC = () => {
                 <Text style={[styles.barAmount, { color: isSelected ? theme.primary : theme.textSecondary }]}>
                   {bar.revenueFormatted}
                 </Text>
-                <View style={[styles.barTrack, isSelected && { borderColor: theme.primary, borderWidth: 1 }]}>
+                <View style={[styles.barTrack, isSelected && { borderColor: isDark ? '#FFFFFF' : '#000000', borderWidth: 1.5 }]}>
                   <View
                     style={[
                       styles.barFill,
                       {
                         height: `${barHeightPct}%`,
-                        backgroundColor: isSelected ? '#2B6CB0' : theme.primaryMuted,
+                        backgroundColor: isSelected
+                          ? (isDark ? '#FFFFFF' : '#000000')
+                          : (isDark ? 'rgba(255,255,255,0.22)' : 'rgba(0,0,0,0.12)'),
                       },
                     ]}
                   />
@@ -423,7 +554,7 @@ export const RevenueAnalyticsTab: React.FC = () => {
               </TouchableOpacity>
             );
           })}
-        </View>
+        </ScrollView>
       </View>
 
       {/* 7. Category Volume Breakdown */}
@@ -433,7 +564,7 @@ export const RevenueAnalyticsTab: React.FC = () => {
           <View style={styles.distRow}>
             <Text style={[styles.distLabel, { color: theme.textPrimary }]}>Mains & Bowls</Text>
             <View style={[styles.distBarTrack, { backgroundColor: theme.surfaceHighlight }]}>
-              <View style={[styles.distBarFill, { width: '42%', backgroundColor: '#2B6CB0' }]} />
+              <View style={[styles.distBarFill, { width: '42%', backgroundColor: isDark ? '#FFFFFF' : '#000000' }]} />
             </View>
             <Text style={[styles.distValue, { color: theme.textPrimary }]}>42%</Text>
           </View>
@@ -638,6 +769,15 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '800',
   },
+  chartScrollContainer: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    minWidth: '100%',
+    gap: 12,
+    paddingHorizontal: 4,
+    height: 140,
+    paddingTop: 10,
+  },
   chartContainer: {
     flexDirection: 'row',
     alignItems: 'flex-end',
@@ -646,7 +786,8 @@ const styles = StyleSheet.create({
     paddingTop: 10,
   },
   barCol: {
-    flex: 1,
+    width: 50,
+    minWidth: 46,
     alignItems: 'center',
     height: '100%',
   },
@@ -671,6 +812,53 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '500',
     marginTop: 6,
+  },
+  customRangeCard: {
+    padding: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    marginBottom: 16,
+    gap: 10,
+  },
+  customRangeTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  customRangeInputsRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  customDateInputWrapper: {
+    flex: 1,
+  },
+  customDateLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+    marginBottom: 4,
+  },
+  customDateInput: {
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  customPresetsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    flexWrap: 'wrap',
+    marginTop: 2,
+  },
+  presetBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 6,
+    borderWidth: 1,
+  },
+  presetBtnText: {
+    fontSize: 11,
+    fontWeight: '600',
   },
   distRows: {
     gap: 12,

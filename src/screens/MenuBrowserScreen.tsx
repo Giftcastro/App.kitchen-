@@ -59,6 +59,7 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
     categories: allCategories,
     activeCycleWeekNumber,
   } = useCart();
+  const { hasPromptedDeliveryDate, markDeliveryDatePrompted } = useAuth();
 
   const {
     deliveryDates,
@@ -74,13 +75,17 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
   const [selectedDishForModal, setSelectedDishForModal] = useState<MenuItem | null>(null);
   const [isAllergyModalVisible, setIsAllergyModalVisible] = useState<boolean>(false);
   const [isHeaderCollapsed, setIsHeaderCollapsed] = useState<boolean>(false);
-  const [isDateModalVisible, setIsDateModalVisible] = useState<boolean>(true);
-  const [hasConfirmedInitialDate, setHasConfirmedInitialDate] = useState<boolean>(false);
+  const [isDateModalVisible, setIsDateModalVisible] = useState<boolean>(!hasPromptedDeliveryDate);
 
   const handleConfirmDate = (newDate: string) => {
     setSelectedDate(newDate);
     setIsDateModalVisible(false);
-    setHasConfirmedInitialDate(true);
+    markDeliveryDatePrompted();
+  };
+
+  const handleCloseDateModal = () => {
+    setIsDateModalVisible(false);
+    markDeliveryDatePrompted();
   };
 
   // Cart summary for the active selected delivery date
@@ -191,9 +196,18 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
     quantity: number,
     notes: string,
     size: 'standard' | 'large' = 'standard',
-    selectedAddOns: MenuAddOn[] = []
+    selectedAddOns: MenuAddOn[] = [],
+    dateAllocations?: { dateString: string; quantity: number }[]
   ) => {
-    addItem(item, quantity, notes, selectedDate, size, selectedAddOns);
+    if (dateAllocations && dateAllocations.length > 0) {
+      dateAllocations.forEach((alloc) => {
+        if (alloc.quantity > 0) {
+          addItem(item, alloc.quantity, notes, alloc.dateString, size, selectedAddOns);
+        }
+      });
+    } else {
+      addItem(item, quantity, notes, selectedDate, size, selectedAddOns);
+    }
   };
 
   const handleScroll = (event: any) => {
@@ -247,31 +261,6 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
       />
 
       {/* 3. Active Delivery Date Info Bar (Tap to Change Date) */}
-      {selectedDateOption && (
-        <TouchableOpacity
-          activeOpacity={0.8}
-          onPress={() => setIsDateModalVisible(true)}
-          style={[
-            styles.activeDateBar,
-            { backgroundColor: theme.surface, borderColor: theme.surfaceBorder },
-          ]}
-        >
-          <View style={styles.activeDateLeft}>
-            <Ionicons name="calendar" size={14} color="#2B6CB0" />
-            <Text style={[styles.activeDateLabel, { color: theme.textSecondary }]}>
-              Ordering for:{' '}
-              <Text style={[styles.activeDateValue, { color: theme.textPrimary }]}>
-                {selectedDateOption.fullFormattedDate || `${selectedDateOption.dayName}, ${selectedDateOption.dayNumber} ${selectedDateOption.monthName}`}
-              </Text>
-            </Text>
-          </View>
-          <View style={[styles.changeDateBadge, { backgroundColor: isDark ? '#2A2A2C' : '#EDF2F7' }]}>
-            <Text style={[styles.changeDateText, { color: isDark ? '#63B3ED' : '#2B6CB0' }]}>Change Date</Text>
-            <Ionicons name="chevron-forward" size={12} color={isDark ? '#63B3ED' : '#2B6CB0'} />
-          </View>
-        </TouchableOpacity>
-      )}
-
       {/* 4. Cutoff Notice Banner (Smoothly collapses on scroll) */}
       <CutoffBanner
         selectedOption={selectedDateOption}
@@ -388,8 +377,8 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
         deliveryDates={deliveryDates}
         selectedDate={selectedDate}
         onConfirm={handleConfirmDate}
-        onClose={() => setIsDateModalVisible(false)}
-        canDismiss={hasConfirmedInitialDate}
+        onClose={handleCloseDateModal}
+        canDismiss={true}
       />
     </SafeAreaView>
   );
@@ -494,40 +483,5 @@ const styles = StyleSheet.create({
   },
   footerSpacing: {
     height: 30,
-  },
-  activeDateBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginHorizontal: 16,
-    marginBottom: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 10,
-    borderWidth: 1,
-  },
-  activeDateLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    flex: 1,
-  },
-  activeDateLabel: {
-    fontSize: 12.5,
-  },
-  activeDateValue: {
-    fontWeight: '700',
-  },
-  changeDateBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 6,
-    gap: 2,
-  },
-  changeDateText: {
-    fontSize: 11.5,
-    fontWeight: '700',
   },
 });

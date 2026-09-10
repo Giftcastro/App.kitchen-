@@ -14,6 +14,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { MenuItem, DeliveryDateOption, MenuAddOn } from '../types';
 import { useTheme } from '../theme/ThemeContext';
+import { generateWeekdayOptions } from '../utils/sastTime';
 
 interface AllergyModalProps {
   visible: boolean;
@@ -27,7 +28,8 @@ interface AllergyModalProps {
     quantity: number,
     notes: string,
     size?: 'standard' | 'large',
-    selectedAddOns?: MenuAddOn[]
+    selectedAddOns?: MenuAddOn[],
+    dateAllocations?: { dateString: string; quantity: number }[]
   ) => void;
 }
 
@@ -43,10 +45,15 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
   const activeDish = dish || item || null;
   const { theme, isDark } = useTheme();
 
+  const isStandardMenu = activeDish?.menuType === 'standard';
+  const availableWeekdays = useMemo(() => generateWeekdayOptions(undefined, 10), []);
+
   const [quantity, setQuantity] = useState<number>(1);
   const [notes, setNotes] = useState<string>('');
   const [selectedSize, setSelectedSize] = useState<'standard' | 'large'>('standard');
   const [selectedAddOns, setSelectedAddOns] = useState<MenuAddOn[]>([]);
+  const [selectedDates, setSelectedDates] = useState<string[]>([]);
+  const [dateQuantities, setDateQuantities] = useState<Record<string, number>>({});
 
   useEffect(() => {
     if (visible) {
@@ -54,17 +61,18 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
       setNotes('');
       setSelectedSize('standard');
       setSelectedAddOns([]);
+      const defaultDate = selectedDateOption?.dateString || availableWeekdays[0]?.dateString || '';
+      setSelectedDates(defaultDate ? [defaultDate] : []);
+      setDateQuantities(defaultDate ? { [defaultDate]: 1 } : {});
     }
-  }, [visible, activeDish]);
+  }, [visible, activeDish, selectedDateOption, availableWeekdays]);
 
-  if (!activeDish) return null;
-
-  const hasLargeOption = !!activeDish.prices?.large;
-  const standardPrice = activeDish.prices?.standard || activeDish.price;
-  const largePrice = activeDish.prices?.large || standardPrice;
+  const hasLargeOption = !!activeDish?.prices?.large;
+  const standardPrice = activeDish?.prices?.standard || activeDish?.price || 0;
+  const largePrice = activeDish?.prices?.large || standardPrice;
   const basePrice = selectedSize === 'large' ? largePrice : standardPrice;
 
-  const availableAddOns: MenuAddOn[] = activeDish.addOns || [];
+  const availableAddOns: MenuAddOn[] = activeDish?.addOns || [];
 
   const handleToggleAddOn = (addOn: MenuAddOn) => {
     setSelectedAddOns((prev) => {
@@ -81,9 +89,40 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
     return selectedAddOns.some((a) => a.name === addOnName);
   };
 
+  const handleToggleDate = (dateStr: string) => {
+    setSelectedDates((prev) => {
+      if (prev.includes(dateStr)) {
+        const next = prev.filter((d) => d !== dateStr);
+        setDateQuantities((prevQ) => {
+          const nextQ = { ...prevQ };
+          delete nextQ[dateStr];
+          return nextQ;
+        });
+        return next;
+      } else {
+        setDateQuantities((prevQ) => ({ ...prevQ, [dateStr]: 1 }));
+        return [...prev, dateStr];
+      }
+    });
+  };
+
+  const handleClearDates = () => {
+    setSelectedDates([]);
+    setDateQuantities({});
+  };
+
+  const handleDateQtyChange = (dateStr: string, newQty: number) => {
+    if (newQty < 1 || newQty > 20) return;
+    setDateQuantities((prev) => ({ ...prev, [dateStr]: newQty }));
+  };
+
+  const totalPortions = (!isStandardMenu || selectedDates.length <= 1)
+    ? quantity
+    : selectedDates.reduce((sum, d) => sum + (dateQuantities[d] || 1), 0);
+
   const addOnsTotal = selectedAddOns.reduce((sum, a) => sum + a.price, 0);
   const singlePortionTotal = basePrice + addOnsTotal;
-  const totalCalculated = (quantity * singlePortionTotal).toFixed(2);
+  const totalCalculated = (totalPortions * singlePortionTotal).toFixed(2);
 
   const dateFormatted =
     selectedDateFormatted ||
@@ -95,9 +134,20 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
   const handleDecrement = () => setQuantity((q) => Math.max(1, q - 1));
 
   const handleAdd = () => {
-    onConfirm(activeDish, quantity, notes, selectedSize, selectedAddOns);
+    if (!activeDish) return;
+    if (isStandardMenu && selectedDates.length > 0) {
+      const dateAllocations = selectedDates.map((d) => ({
+        dateString: d,
+        quantity: selectedDates.length >= 2 ? (dateQuantities[d] || 1) : quantity,
+      }));
+      onConfirm(activeDish, totalPortions, notes, selectedSize, selectedAddOns, dateAllocations);
+    } else {
+      onConfirm(activeDish, quantity, notes, selectedSize, selectedAddOns);
+    }
     onClose();
   };
+
+  if (!activeDish) return null;
 
   return (
     <Modal
@@ -277,21 +327,209 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
                   </View>
                 )}
 
-                {/* 3. Special Notes / Severe Allergies Textarea */}
+                {/* 3. Deliver On (Optional) Multi-Date Selection (Standard Menu Only) */}
+                {isStandardMenu && (
+                  <View style={styles.sectionContainer}>
+                    <View style={styles.sectionHeaderRow}>
+                      <Text style={[styles.sectionHeading, { color: theme.textSecondary }]}>
+                        DELIVER ON (OPTIONAL)
+                      </Text>
+                      {selectedDates.length > 0 && (
+                        <TouchableOpacity onPress={handleClearDates}>
+                          <Text style={[styles.clearActionText, { color: theme.textPrimary }]}>
+                            Clear
+                          </Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
+
+                    <Text style={[styles.deliverOnSubtitle, { color: theme.textSecondary }]}>
+                      Defaults to the day you're ordering for. Add more weekdays to pre-order the same dish up to 2 weeks ahead, or clear them all for an undated order.
+                    </Text>
+
+                    {/* Group 1: NEXT WEEK */}
+                    <Text style={[styles.weekGroupLabel, { color: theme.textMuted }]}>
+                      NEXT WEEK
+                    </Text>
+                    <View style={styles.datesPillRow}>
+                      {availableWeekdays.slice(0, 4).map((day) => {
+                        const isSelected = selectedDates.includes(day.dateString);
+                        return (
+                          <TouchableOpacity
+                            key={day.dateString}
+                            activeOpacity={0.75}
+                            onPress={() => handleToggleDate(day.dateString)}
+                            style={[
+                              styles.weekdayPill,
+                              {
+                                backgroundColor: isDark ? '#262628' : '#F1F5F9',
+                                borderColor: isSelected
+                                  ? (isDark ? '#FFFFFF' : '#121212')
+                                  : (isDark ? '#3A3A3C' : '#E2E8F0'),
+                                borderWidth: isSelected ? 1.5 : 1,
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.weekdayPillText,
+                                {
+                                  color: theme.textPrimary,
+                                  fontWeight: isSelected ? '700' : '500',
+                                },
+                              ]}
+                            >
+                              {day.dayName}, {day.dayNumber} {day.monthName}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+
+                    {/* Group 2: IN 2 WEEKS */}
+                    <Text style={[styles.weekGroupLabel, { color: theme.textMuted, marginTop: 10 }]}>
+                      IN 2 WEEKS
+                    </Text>
+                    <View style={styles.datesPillRow}>
+                      {availableWeekdays.slice(4, 9).map((day) => {
+                        const isSelected = selectedDates.includes(day.dateString);
+                        return (
+                          <TouchableOpacity
+                            key={day.dateString}
+                            activeOpacity={0.75}
+                            onPress={() => handleToggleDate(day.dateString)}
+                            style={[
+                              styles.weekdayPill,
+                              {
+                                backgroundColor: isDark ? '#262628' : '#F1F5F9',
+                                borderColor: isSelected
+                                  ? (isDark ? '#FFFFFF' : '#121212')
+                                  : (isDark ? '#3A3A3C' : '#E2E8F0'),
+                                borderWidth: isSelected ? 1.5 : 1,
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.weekdayPillText,
+                                {
+                                  color: theme.textPrimary,
+                                  fontWeight: isSelected ? '700' : '500',
+                                },
+                              ]}
+                            >
+                              {day.dayName}, {day.dayNumber} {day.monthName}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  </View>
+                )}
+
+                {/* 4. Quantity: Single or QUANTITY PER DAY (img_2.png) */}
+                {isStandardMenu && selectedDates.length >= 2 ? (
+                  <View style={styles.sectionContainer}>
+                    <Text style={[styles.sectionHeading, { color: theme.textSecondary }]}>
+                      QUANTITY PER DAY
+                    </Text>
+                    {selectedDates.map((dStr) => {
+                      const dayOpt = availableWeekdays.find((w) => w.dateString === dStr);
+                      const dayLabel = dayOpt
+                        ? `${dayOpt.dayName}, ${dayOpt.dayNumber} ${dayOpt.monthName}`
+                        : dStr;
+                      const currentQty = dateQuantities[dStr] || 1;
+
+                      return (
+                        <View key={dStr} style={styles.perDayRow}>
+                          <Text style={[styles.perDayLabel, { color: theme.textPrimary }]}>
+                            {dayLabel}
+                          </Text>
+                          <View
+                            style={[
+                              styles.perDayStepper,
+                              { backgroundColor: isDark ? '#262628' : '#F1F5F9' },
+                            ]}
+                          >
+                            <TouchableOpacity
+                              onPress={() => handleDateQtyChange(dStr, currentQty - 1)}
+                              disabled={currentQty <= 1}
+                              style={[styles.smallStepBtn, currentQty <= 1 && styles.stepButtonDisabled]}
+                            >
+                              <Ionicons
+                                name="remove"
+                                size={15}
+                                color={currentQty <= 1 ? theme.textMuted : theme.textPrimary}
+                              />
+                            </TouchableOpacity>
+                            <Text
+                              style={[
+                                styles.perDayQtyNum,
+                                { color: theme.textPrimary },
+                              ]}
+                            >
+                              {currentQty}
+                            </Text>
+                            <TouchableOpacity
+                              onPress={() => handleDateQtyChange(dStr, currentQty + 1)}
+                              style={styles.smallStepBtn}
+                            >
+                              <Ionicons name="add" size={15} color={theme.textPrimary} />
+                            </TouchableOpacity>
+                          </View>
+                        </View>
+                      );
+                    })}
+                  </View>
+                ) : (
+                  <View style={styles.sectionContainer}>
+                    <Text style={[styles.sectionHeading, { color: theme.textSecondary }]}>
+                      QUANTITY
+                    </Text>
+                    <View style={styles.singleQtyWrapper}>
+                      <View
+                        style={[
+                          styles.singleQtyStepper,
+                          { backgroundColor: isDark ? '#262628' : '#F1F5F9' },
+                        ]}
+                      >
+                        <TouchableOpacity
+                          onPress={handleDecrement}
+                          disabled={quantity <= 1}
+                          style={[styles.singleStepBtn, quantity <= 1 && styles.stepButtonDisabled]}
+                        >
+                          <Ionicons
+                            name="remove"
+                            size={16}
+                            color={quantity <= 1 ? theme.textMuted : theme.textPrimary}
+                          />
+                        </TouchableOpacity>
+                        <Text style={[styles.quantityValue, { color: theme.textPrimary }]}>
+                          {quantity}
+                        </Text>
+                        <TouchableOpacity onPress={handleIncrement} style={styles.singleStepBtn}>
+                          <Ionicons name="add" size={16} color={theme.textPrimary} />
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  </View>
+                )}
+
+                {/* 5. Special Notes / Severe Allergies Textarea */}
                 <View style={styles.sectionContainer}>
                   <Text style={[styles.sectionHeading, { color: theme.textSecondary }]}>
-                    SPECIAL NOTES / SEVERE ALLERGIES (OPTIONAL)
+                    SPECIAL INSTRUCTIONS / ALLERGIES
                   </Text>
                   <TextInput
                     style={[
                       styles.notesInput,
                       {
-                        backgroundColor: theme.inputBackground,
-                        borderColor: theme.inputBorder,
+                        backgroundColor: isDark ? '#262628' : '#F1F5F9',
+                        borderColor: isDark ? '#3A3A3C' : '#E2E8F0',
                         color: theme.textPrimary,
                       },
                     ]}
-                    placeholder="e.g. Severe peanut allergy (Chef alert only)..."
+                    placeholder="e.g., No onions, allergy to nuts, extra sauce..."
                     placeholderTextColor={theme.textMuted}
                     multiline
                     numberOfLines={3}
@@ -302,65 +540,7 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
                   />
                 </View>
 
-                {/* 4. Quantity Stepper */}
-                <View
-                  style={[
-                    styles.stepperSection,
-                    {
-                      backgroundColor: theme.surface,
-                      borderColor: theme.surfaceBorder,
-                    },
-                  ]}
-                >
-                  <View>
-                    <Text style={[styles.stepperLabel, { color: theme.textPrimary }]}>
-                      Quantity
-                    </Text>
-                    <Text style={[styles.stepperSublabel, { color: theme.textSecondary }]}>
-                      Scheduled for: {dateFormatted}
-                    </Text>
-                  </View>
-
-                  <View style={styles.stepperControls}>
-                    <TouchableOpacity
-                      onPress={handleDecrement}
-                      disabled={quantity <= 1}
-                      style={[
-                        styles.stepButton,
-                        {
-                          backgroundColor: theme.surfaceHighlight,
-                          borderColor: theme.surfaceBorder,
-                        },
-                        quantity <= 1 && styles.stepButtonDisabled,
-                      ]}
-                    >
-                      <Ionicons
-                        name="remove"
-                        size={18}
-                        color={quantity <= 1 ? theme.textMuted : theme.textPrimary}
-                      />
-                    </TouchableOpacity>
-
-                    <Text style={[styles.quantityValue, { color: theme.textPrimary }]}>
-                      {quantity}
-                    </Text>
-
-                    <TouchableOpacity
-                      onPress={handleIncrement}
-                      style={[
-                        styles.stepButton,
-                        {
-                          backgroundColor: theme.surfaceHighlight,
-                          borderColor: theme.surfaceBorder,
-                        },
-                      ]}
-                    >
-                      <Ionicons name="add" size={18} color={theme.textPrimary} />
-                    </TouchableOpacity>
-                  </View>
-                </View>
-
-                {/* 5. Add to Order Button */}
+                {/* 6. Add to Cart Button (img_1.png) */}
                 <TouchableOpacity
                   activeOpacity={0.85}
                   onPress={handleAdd}
@@ -370,7 +550,7 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
                   ]}
                 >
                   <Text style={[styles.confirmButtonText, { color: isDark ? '#000000' : '#FFFFFF' }]}>
-                    Add to Order • R {totalCalculated}
+                    Add to Cart • R{totalCalculated}
                   </Text>
                 </TouchableOpacity>
               </ScrollView>
@@ -578,5 +758,85 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '800',
     letterSpacing: 0.2,
+  },
+  clearActionText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  deliverOnSubtitle: {
+    fontSize: 11.5,
+    lineHeight: 16,
+    marginBottom: 10,
+  },
+  weekGroupLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+    marginBottom: 6,
+  },
+  datesPillRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 6,
+  },
+  weekdayPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  weekdayPillText: {
+    fontSize: 11.5,
+  },
+  perDayRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 6,
+  },
+  perDayLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  perDayStepper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 6,
+    paddingVertical: 4,
+    borderRadius: 10,
+  },
+  smallStepBtn: {
+    width: 28,
+    height: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 14,
+  },
+  perDayQtyNum: {
+    fontSize: 14,
+    fontWeight: '700',
+    minWidth: 20,
+    textAlign: 'center',
+  },
+  singleQtyWrapper: {
+    flexDirection: 'row',
+  },
+  singleQtyStepper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 10,
+  },
+  singleStepBtn: {
+    width: 32,
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 16,
   },
 });

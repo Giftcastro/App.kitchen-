@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   View,
   Text,
@@ -19,7 +19,7 @@ import { PayFastModal } from '../components/PayFastModal';
 import { OrderConfirmationModal } from '../components/OrderConfirmationModal';
 import { TaxInvoiceModal } from '../components/TaxInvoiceModal';
 import { FloorPickerModal } from '../components/FloorPickerModal';
-import { OrderHistoryItem } from '../types';
+import { OrderHistoryItem, CartItem } from '../types';
 
 interface CheckoutScreenProps {
   onNavigateToMenu: () => void;
@@ -64,25 +64,34 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
   );
   const [isFloorPickerOpen, setIsFloorPickerOpen] = useState<boolean>(false);
 
-  // Get items for the currently selected target delivery date
-  const dateItems = activeDateCartItems(selectedDate);
-  const totals = getActiveDateTotals(selectedDate);
+  // Support multi-date cart items grouping
+  const displayItems: CartItem[] = cartItems;
+
+  const groupedCartByDate = useMemo(() => {
+    const map: Record<string, CartItem[]> = {};
+    displayItems.forEach((item: CartItem) => {
+      const d = item.targetDeliveryDate || selectedDate;
+      if (!map[d]) map[d] = [];
+      map[d].push(item);
+    });
+    return map;
+  }, [displayItems, selectedDate]);
+
+  const distinctDates = Object.keys(groupedCartByDate);
+
+  const subtotalDisplay = useMemo(() => {
+    return displayItems.reduce((sum: number, item: CartItem) => sum + item.totalPrice, 0);
+  }, [displayItems]);
+  const formattedSubtotal = `R ${subtotalDisplay.toFixed(2)}`;
+  const totalItemCount = displayItems.reduce((sum: number, item: CartItem) => sum + item.quantity, 0);
 
   const formattedDateLabel = selectedDateOption
     ? `${selectedDateOption.fullFormattedDate}`
     : 'Selected Delivery Date';
 
   const handlePayPress = () => {
-    if (dateItems.length === 0) {
+    if (displayItems.length === 0) {
       Alert.alert('Cart is Empty', 'Please add meals from the menu before checking out.');
-      return;
-    }
-
-    if (!isOrderable) {
-      Alert.alert(
-        'Ordering Locked',
-        'Ordering for this delivery date is closed due to the 48-hour 9:00 AM SAST cutoff or public holiday.'
-      );
       return;
     }
 
@@ -95,15 +104,20 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
   ) => {
     setIsPayFastOpen(false);
 
-    const placed = await placeOrderForDate(
-      selectedDate,
-      formattedDateLabel,
-      method,
-      paymentRef,
-      selectedOrderFloor
-    );
+    let lastPlaced: OrderHistoryItem | null = null;
+    for (const d of distinctDates) {
+      lastPlaced = await placeOrderForDate(
+        d,
+        `Delivery on ${d}`,
+        method,
+        paymentRef,
+        selectedOrderFloor
+      );
+    }
 
-    setConfirmedOrder(placed);
+    if (lastPlaced) {
+      setConfirmedOrder(lastPlaced);
+    }
     if (onNavigateToTracker) {
       onNavigateToTracker();
     } else {
@@ -185,14 +199,14 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
           <View style={styles.cardHeaderRow}>
             <Ionicons name="restaurant" size={18} color={theme.textPrimary} />
             <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>
-              Scheduled Items ({totals.itemCount})
+              Scheduled Items ({totalItemCount})
             </Text>
           </View>
 
-          {dateItems.length === 0 ? (
+          {displayItems.length === 0 ? (
             <View style={styles.emptyCartBox}>
               <Ionicons name="cart-outline" size={36} color={theme.textMuted} />
-              <Text style={[styles.emptyCartTitle, { color: theme.textPrimary }]}>No meals scheduled for this date</Text>
+              <Text style={[styles.emptyCartTitle, { color: theme.textPrimary }]}>No meals scheduled</Text>
               <Text style={[styles.emptyCartSubtitle, { color: theme.textSecondary }]}>
                 Browse our advance 14-weekday menu to schedule your lunch.
               </Text>
@@ -205,63 +219,77 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
             </View>
           ) : (
             <View style={styles.itemsList}>
-              {dateItems.map((cartItem) => (
-                <View
-                  key={cartItem.id}
-                  style={[styles.itemRow, { borderBottomColor: theme.surfaceBorder }]}
-                >
-                  <View style={styles.itemInfo}>
-                    <View style={styles.itemNameRow}>
-                      <Text style={[styles.itemTitle, { color: theme.textPrimary }]}>
-                        {cartItem.menuItem.name}
-                      </Text>
-                      {cartItem.size === 'large' && (
-                        <View style={[styles.sizeTag, { backgroundColor: theme.surfaceHighlight, borderColor: theme.surfaceBorder }]}>
-                          <Text style={[styles.sizeTagText, { color: theme.textPrimary }]}>Large</Text>
-                        </View>
-                      )}
-                    </View>
-
-                    {cartItem.selectedAddOns && cartItem.selectedAddOns.length > 0 && (
-                      <Text style={[styles.itemAddOnsText, { color: theme.textSecondary }]}>
-                        + {cartItem.selectedAddOns.map((a) => `${a.name} (+R${a.price.toFixed(0)})`).join(', ')}
-                      </Text>
-                    )}
-
-                    <Text style={[styles.itemPrice, { color: theme.textPrimary }]}>
-                      R {cartItem.totalPrice.toFixed(2)} ({cartItem.quantity} x R {cartItem.unitPrice.toFixed(2)})
+              {(Object.entries(groupedCartByDate) as [string, CartItem[]][]).map(([dKey, dItems]) => (
+                <View key={dKey} style={styles.dateGroupContainer}>
+                  <View style={[styles.dateGroupHeader, { backgroundColor: theme.surfaceHighlight, borderColor: theme.surfaceBorder }]}>
+                    <Ionicons name="calendar-outline" size={13} color={theme.textPrimary} />
+                    <Text style={[styles.dateGroupHeaderTitle, { color: theme.textPrimary }]}>
+                      Scheduled: {dKey}
                     </Text>
+                    <Text style={[styles.dateGroupHeaderCount, { color: theme.textSecondary }]}>
+                      ({dItems.reduce((s: number, i: CartItem) => s + i.quantity, 0)} meals)
+                    </Text>
+                  </View>
 
-                    {cartItem.allergyNotes ? (
-                      <View style={[styles.notePill, { backgroundColor: theme.goldWarningSurface, borderColor: theme.goldWarningBorder }]}>
-                        <Ionicons name="alert-circle-outline" size={12} color={theme.goldWarning} />
-                        <Text style={[styles.noteText, { color: theme.goldWarning }]}>
-                          Note: {cartItem.allergyNotes}
+                  {dItems.map((cartItem) => (
+                    <View
+                      key={cartItem.id}
+                      style={[styles.itemRow, { borderBottomColor: theme.surfaceBorder }]}
+                    >
+                      <View style={styles.itemInfo}>
+                        <View style={styles.itemNameRow}>
+                          <Text style={[styles.itemTitle, { color: theme.textPrimary }]}>
+                            {cartItem.menuItem.name}
+                          </Text>
+                          {cartItem.size === 'large' && (
+                            <View style={[styles.sizeTag, { backgroundColor: theme.surfaceHighlight, borderColor: theme.surfaceBorder }]}>
+                              <Text style={[styles.sizeTagText, { color: theme.textPrimary }]}>Large</Text>
+                            </View>
+                          )}
+                        </View>
+
+                        {cartItem.selectedAddOns && cartItem.selectedAddOns.length > 0 && (
+                          <Text style={[styles.itemAddOnsText, { color: theme.textSecondary }]}>
+                            + {cartItem.selectedAddOns.map((a: { name: string; price: number }) => `${a.name} (+R${a.price.toFixed(0)})`).join(', ')}
+                          </Text>
+                        )}
+
+                        <Text style={[styles.itemPrice, { color: theme.textPrimary }]}>
+                          R {cartItem.totalPrice.toFixed(2)} ({cartItem.quantity} x R {cartItem.unitPrice.toFixed(2)})
                         </Text>
-                      </View>
-                    ) : null}
-                  </View>
 
-                  {/* Quantity Stepper */}
-                  <View style={styles.qtyBox}>
-                    <TouchableOpacity
-                      onPress={() => updateQuantity(cartItem.id, cartItem.quantity - 1)}
-                      style={[styles.qtyBtn, { backgroundColor: theme.surfaceHighlight, borderColor: theme.surfaceBorderLight }]}
-                    >
-                      <Ionicons
-                        name={cartItem.quantity === 1 ? 'trash-outline' : 'remove'}
-                        size={15}
-                        color={cartItem.quantity === 1 ? theme.error : theme.textPrimary}
-                      />
-                    </TouchableOpacity>
-                    <Text style={[styles.qtyNumber, { color: theme.textPrimary }]}>{cartItem.quantity}</Text>
-                    <TouchableOpacity
-                      onPress={() => updateQuantity(cartItem.id, cartItem.quantity + 1)}
-                      style={[styles.qtyBtn, { backgroundColor: theme.surfaceHighlight, borderColor: theme.surfaceBorderLight }]}
-                    >
-                      <Ionicons name="add" size={15} color={theme.textPrimary} />
-                    </TouchableOpacity>
-                  </View>
+                        {cartItem.allergyNotes ? (
+                          <View style={[styles.notePill, { backgroundColor: theme.goldWarningSurface, borderColor: theme.goldWarningBorder }]}>
+                            <Ionicons name="alert-circle-outline" size={12} color={theme.goldWarning} />
+                            <Text style={[styles.noteText, { color: theme.goldWarning }]}>
+                              Note: {cartItem.allergyNotes}
+                            </Text>
+                          </View>
+                        ) : null}
+                      </View>
+
+                      {/* Quantity Stepper */}
+                      <View style={styles.qtyBox}>
+                        <TouchableOpacity
+                          onPress={() => updateQuantity(cartItem.id, cartItem.quantity - 1)}
+                          style={[styles.qtyBtn, { backgroundColor: theme.surfaceHighlight, borderColor: theme.surfaceBorderLight }]}
+                        >
+                          <Ionicons
+                            name={cartItem.quantity === 1 ? 'trash-outline' : 'remove'}
+                            size={15}
+                            color={cartItem.quantity === 1 ? theme.error : theme.textPrimary}
+                          />
+                        </TouchableOpacity>
+                        <Text style={[styles.qtyNumber, { color: theme.textPrimary }]}>{cartItem.quantity}</Text>
+                        <TouchableOpacity
+                          onPress={() => updateQuantity(cartItem.id, cartItem.quantity + 1)}
+                          style={[styles.qtyBtn, { backgroundColor: theme.surfaceHighlight, borderColor: theme.surfaceBorderLight }]}
+                        >
+                          <Ionicons name="add" size={15} color={theme.textPrimary} />
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  ))}
                 </View>
               ))}
 
@@ -271,44 +299,33 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
               >
                 <Ionicons name="trash-outline" size={14} color={theme.textMuted} />
                 <Text style={[styles.clearDateText, { color: theme.textMuted }]}>
-                  Clear items for this date
+                  Clear items for active date
                 </Text>
               </TouchableOpacity>
             </View>
           )}
         </View>
 
-        {/* 4. Order Financial Summary Card (Strictly Zero VAT) */}
-        {dateItems.length > 0 && (
+        {/* 4. Order Financial Summary Card */}
+        {displayItems.length > 0 && (
           <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
             <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>Financial Summary</Text>
 
             <View style={styles.summaryRow}>
               <Text style={[styles.summaryLabel, { color: theme.textSecondary }]}>Item Subtotal</Text>
-              <Text style={[styles.summaryValue, { color: theme.textPrimary }]}>{totals.formattedSubtotalZar}</Text>
+              <Text style={[styles.summaryValue, { color: theme.textPrimary }]}>{formattedSubtotal}</Text>
             </View>
-
-            {totals.discountZar > 0 && (
-              <View style={styles.summaryRow}>
-                <Text style={[styles.summaryLabel, { color: theme.textPrimary }]}>
-                  Corporate Discount {totals.discountType === 'fixed_zar' ? `(Fixed R${totals.discountValue})` : `(${totals.discountValue}%)`}
-                </Text>
-                <Text style={[styles.summaryValue, { color: theme.textPrimary, fontWeight: '700' }]}>
-                  {totals.formattedDiscountZar}
-                </Text>
-              </View>
-            )}
 
             <View style={styles.summaryRow}>
               <Text style={[styles.summaryLabel, { color: theme.textSecondary }]}>Corporate Delivery Fee (0–15km)</Text>
-              <Text style={[styles.summaryValue, { color: theme.textPrimary }]}>R {totals.deliveryFee.toFixed(2)}</Text>
+              <Text style={[styles.summaryValue, { color: theme.textPrimary }]}>R 0.00 (Free Batch)</Text>
             </View>
 
             <View style={[styles.divider, { backgroundColor: theme.surfaceBorder }]} />
 
             <View style={styles.totalRow}>
               <Text style={[styles.totalLabel, { color: theme.textPrimary }]}>Total Due</Text>
-              <Text style={[styles.totalValue, { color: theme.textPrimary }]}>{totals.formattedTotalZar}</Text>
+              <Text style={[styles.totalValue, { color: theme.textPrimary }]}>{formattedSubtotal}</Text>
             </View>
           </View>
         )}
@@ -328,17 +345,17 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
       </ScrollView>
 
       {/* 6. Checkout CTA Button */}
-      {dateItems.length > 0 && (
+      {displayItems.length > 0 && (
         <View style={[styles.bottomBar, { backgroundColor: theme.surfaceElevated, borderTopColor: theme.surfaceBorder }]}>
           <TouchableOpacity
             activeOpacity={0.85}
             onPress={handlePayPress}
             style={[styles.payBtn, { backgroundColor: theme.primary }]}
           >
-            <Text style={[styles.payBtnText, { color: '#FFFFFF' }]}>
-              Pay {totals.formattedTotalZar} with PayFast →
+            <Text style={[styles.payBtnText, { color: isDark ? '#121212' : '#FFFFFF' }]}>
+              Pay {formattedSubtotal} with PayFast →
             </Text>
-            <Text style={[styles.payBtnSublabel, { color: '#FFFFFF', opacity: 0.9 }]}>
+            <Text style={[styles.payBtnSublabel, { color: isDark ? '#121212' : '#FFFFFF', opacity: 0.9 }]}>
               PayFast Sandbox • Instant EFT & Card
             </Text>
           </TouchableOpacity>
@@ -348,9 +365,9 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
       {/* PayFast Modal */}
       <PayFastModal
         visible={isPayFastOpen}
-        totalZarFormatted={totals.formattedTotalZar}
-        totalZarAmount={totals.totalZar}
-        itemCount={totals.itemCount}
+        totalZarFormatted={formattedSubtotal}
+        totalZarAmount={subtotalDisplay}
+        itemCount={totalItemCount}
         selectedDateOption={selectedDateOption}
         userLocation={`${currentUser?.companyName || 'Intellect Design'} • ${currentUser?.deliveryFloor || 'Floor 3'}`}
         userEmail={currentUser?.email || 'alex@intellectdesign.com'}
@@ -560,6 +577,27 @@ const styles = StyleSheet.create({
   },
   itemsList: {
     marginTop: 4,
+  },
+  dateGroupContainer: {
+    marginBottom: 12,
+  },
+  dateGroupHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+    marginBottom: 4,
+  },
+  dateGroupHeaderTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  dateGroupHeaderCount: {
+    fontSize: 11,
+    fontWeight: '500',
   },
   itemRow: {
     flexDirection: 'row',

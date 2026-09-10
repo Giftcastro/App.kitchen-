@@ -159,6 +159,15 @@ export const CartModal: React.FC<CartModalProps> = ({
                       <Text style={[styles.itemUnit, { color: theme.textSecondary }]}>
                         R {cartItem.unitPrice.toFixed(2)} each
                       </Text>
+
+                      {cartItem.targetDeliveryDate ? (
+                        <View style={[styles.itemDateBadge, { backgroundColor: theme.surfaceHighlight }]}>
+                          <Ionicons name="calendar-outline" size={11} color={theme.textSecondary} />
+                          <Text style={[styles.itemDateText, { color: theme.textSecondary }]}>
+                            Deliver on: {cartItem.targetDeliveryDate}
+                          </Text>
+                        </View>
+                      ) : null}
                     </View>
 
                     <Text style={[styles.itemTotal, { color: theme.primary }]}>
@@ -374,6 +383,20 @@ const styles = StyleSheet.create({
   itemUnit: {
     fontSize: 12,
     marginTop: 2,
+  },
+  itemDateBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    borderRadius: 6,
+    marginTop: 4,
+    alignSelf: 'flex-start',
+  },
+  itemDateText: {
+    fontSize: 10.5,
+    fontWeight: '600',
   },
   itemTotal: {
     fontSize: 14,

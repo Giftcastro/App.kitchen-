@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   View,
   Text,
@@ -7,7 +7,11 @@ import {
   TextInput,
   StyleSheet,
   Alert,
+  Modal,
+  Platform,
+  TouchableWithoutFeedback,
 } from 'react-native';
+import { BlurView } from 'expo-blur';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeContext';
@@ -17,19 +21,25 @@ import { OrderHistoryItem } from '../types';
 import { RatingBar } from '../components/RatingBar';
 import { TaxInvoiceModal } from '../components/TaxInvoiceModal';
 import { DisputeModal } from '../components/DisputeModal';
+import { getNowInSAST, formatDateISO } from '../utils/sastTime';
 
 interface OrderHistoryScreenProps {
   onNavigateToMenu: () => void;
   onNavigateToTracker?: () => void;
 }
 
+type HistoryTab = 'today' | 'upcoming' | 'past';
+
 export const OrderHistoryScreen: React.FC<OrderHistoryScreenProps> = ({
   onNavigateToMenu,
   onNavigateToTracker,
 }) => {
-  const { theme } = useTheme();
+  const { theme, isDark } = useTheme();
   const { currentUser } = useAuth();
   const { orderHistory, submitOrderRating, reportOrderNonDelivery } = useCart();
+
+  const [activeTab, setActiveTab] = useState<HistoryTab>('today');
+  const [isMorningNoticeOpen, setIsMorningNoticeOpen] = useState<boolean>(false);
 
   // State for active Tax Invoice Modal
   const [selectedInvoiceOrder, setSelectedInvoiceOrder] = useState<OrderHistoryItem | null>(null);
@@ -40,6 +50,47 @@ export const OrderHistoryScreen: React.FC<OrderHistoryScreenProps> = ({
   // Local draft states for rating form
   const [draftRatings, setDraftRatings] = useState<Record<string, number>>({});
   const [draftFeedbacks, setDraftFeedbacks] = useState<Record<string, string>>({});
+
+  const todayIso = useMemo(() => formatDateISO(getNowInSAST()), []);
+
+  const todayOrders = useMemo(() => {
+    return orderHistory.filter(
+      (order) =>
+        order.targetDeliveryDate === todayIso ||
+        order.status === 'kitchen_prepping' ||
+        order.status === 'out_for_delivery'
+    );
+  }, [orderHistory, todayIso]);
+
+  const upcomingOrders = useMemo(() => {
+    return orderHistory.filter(
+      (order) =>
+        order.targetDeliveryDate > todayIso &&
+        order.status === 'paid_scheduled' &&
+        !todayOrders.some((t) => t.id === order.id)
+    );
+  }, [orderHistory, todayIso, todayOrders]);
+
+  const pastOrders = useMemo(() => {
+    return orderHistory.filter(
+      (order) =>
+        order.status === 'delivered' ||
+        order.status === 'unfulfilled' ||
+        order.status === 'cancelled' ||
+        (order.targetDeliveryDate < todayIso && !todayOrders.some((t) => t.id === order.id))
+    );
+  }, [orderHistory, todayIso, todayOrders]);
+
+  const displayedOrders = useMemo(() => {
+    switch (activeTab) {
+      case 'today':
+        return todayOrders;
+      case 'upcoming':
+        return upcomingOrders;
+      case 'past':
+        return pastOrders;
+    }
+  }, [activeTab, todayOrders, upcomingOrders, pastOrders]);
 
   const handleRatingSubmit = async (orderId: string) => {
     const starCount = draftRatings[orderId] || 0;
@@ -111,35 +162,153 @@ export const OrderHistoryScreen: React.FC<OrderHistoryScreenProps> = ({
             All past corporate orders and tax records
           </Text>
         </View>
-        <TouchableOpacity
-          onPress={onNavigateToMenu}
-          style={[styles.menuBtn, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}
-        >
-          <Ionicons name="restaurant-outline" size={18} color={theme.textSecondary} />
-        </TouchableOpacity>
+        <View style={styles.headerRightActions}>
+          {todayOrders.length > 0 && (
+            <TouchableOpacity
+              onPress={() => setIsMorningNoticeOpen(true)}
+              style={[styles.bellBtn, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}
+              accessibilityLabel="8:00 AM Morning Briefing"
+            >
+              <Ionicons name="notifications-outline" size={17} color={theme.textPrimary} />
+              <View style={[styles.bellBadge, { backgroundColor: theme.error }]} />
+            </TouchableOpacity>
+          )}
+          <TouchableOpacity
+            onPress={onNavigateToMenu}
+            style={[styles.menuBtn, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}
+          >
+            <Ionicons name="restaurant-outline" size={18} color={theme.textSecondary} />
+          </TouchableOpacity>
+        </View>
+      </View>
+
+      {/* 2. Categorized Tabs Toolbar */}
+      <View style={[styles.tabSegment, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
+        {[
+          { key: 'today', label: "Today's Lunch", count: todayOrders.length },
+          { key: 'upcoming', label: 'Upcoming', count: upcomingOrders.length },
+          { key: 'past', label: 'Past Orders', count: pastOrders.length },
+        ].map((tab) => {
+          const isSelected = activeTab === tab.key;
+          return (
+            <TouchableOpacity
+              key={tab.key}
+              activeOpacity={0.8}
+              onPress={() => setActiveTab(tab.key as HistoryTab)}
+              style={[
+                styles.tabBtn,
+                isSelected && {
+                  backgroundColor: isDark ? '#FFFFFF' : '#000000',
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.tabBtnText,
+                  { color: theme.textSecondary },
+                  isSelected && {
+                    color: isDark ? '#000000' : '#FFFFFF',
+                    fontWeight: '800',
+                  },
+                ]}
+              >
+                {tab.label}
+              </Text>
+              {tab.count > 0 && (
+                <View
+                  style={[
+                    styles.tabBadge,
+                    {
+                      backgroundColor: isSelected
+                        ? (isDark ? '#000000' : '#FFFFFF')
+                        : theme.surfaceHighlight,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.tabBadgeText,
+                      {
+                        color: isSelected
+                          ? (isDark ? '#FFFFFF' : '#000000')
+                          : theme.textPrimary,
+                      },
+                    ]}
+                  >
+                    {tab.count}
+                  </Text>
+                </View>
+              )}
+            </TouchableOpacity>
+          );
+        })}
       </View>
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-        {/* 4. Empty State */}
-        {orderHistory.length === 0 ? (
+        {/* 3. 8:00 AM Dispatch Notice Banner (when viewing Today's Lunch) */}
+        {activeTab === 'today' && todayOrders.length > 0 && (
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={() => setIsMorningNoticeOpen(true)}
+            style={[styles.morningNoticeBanner, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}
+          >
+            <View style={[styles.morningNoticeIconWrapper, { backgroundColor: theme.surfaceHighlight }]}>
+              <Ionicons name="notifications" size={17} color={theme.textPrimary} />
+            </View>
+            <View style={styles.morningNoticeTextCol}>
+              <View style={styles.morningNoticeBadgeRow}>
+                <Text style={[styles.morningNoticeTimeTag, { color: theme.textPrimary }]}>8:00 AM SAST BRIEFING</Text>
+                <View style={[styles.liveDot, { backgroundColor: theme.success }]} />
+              </View>
+              <Text style={[styles.morningNoticeTitle, { color: theme.textPrimary }]}>
+                Today's Lunch Drop is Confirmed
+              </Text>
+              <Text style={[styles.morningNoticeSub, { color: theme.textSecondary }]}>
+                Chef is batch prepping in Sandhurst. Tap to view 8:00 AM details.
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={16} color={theme.textSecondary} />
+          </TouchableOpacity>
+        )}
+
+        {/* 4. Filtered Orders or Empty State */}
+        {displayedOrders.length === 0 ? (
           <View style={[styles.emptyContainer, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
             <View style={[styles.emptyIconCircle, { backgroundColor: theme.surfaceHighlight }]}>
-              <Ionicons name="clipboard-outline" size={48} color={theme.textMuted} />
+              <Ionicons
+                name={activeTab === 'today' ? 'restaurant-outline' : activeTab === 'upcoming' ? 'calendar-outline' : 'receipt-outline'}
+                size={40}
+                color={theme.textMuted}
+              />
             </View>
-            <Text style={[styles.emptyTitle, { color: theme.textPrimary }]}>No Past Orders Yet</Text>
-            <Text style={[styles.emptySubtitle, { color: theme.textSecondary }]}>
-              Scheduled orders for your upcoming corporate lunches will appear here.
+            <Text style={[styles.emptyTitle, { color: theme.textPrimary }]}>
+              {activeTab === 'today'
+                ? 'No Lunch Scheduled for Today'
+                : activeTab === 'upcoming'
+                ? 'No Upcoming Orders Scheduled'
+                : 'No Past Orders Found'}
             </Text>
-            <TouchableOpacity
-              activeOpacity={0.85}
-              onPress={onNavigateToMenu}
-              style={[styles.browseBtn, { backgroundColor: theme.primary }]}
-            >
-              <Text style={styles.browseBtnText}>Browse 2-Week Menu →</Text>
-            </TouchableOpacity>
+            <Text style={[styles.emptySubtitle, { color: theme.textSecondary }]}>
+              {activeTab === 'today'
+                ? 'You do not have any corporate orders scheduled for today’s 12:00 PM batch drop.'
+                : activeTab === 'upcoming'
+                ? 'Schedule your lunches up to 2 weeks in advance to secure fresh corporate batch drops.'
+                : 'Completed corporate orders and SARS-compliant tax invoices will appear here.'}
+            </Text>
+            {activeTab !== 'past' && (
+              <TouchableOpacity
+                activeOpacity={0.85}
+                onPress={onNavigateToMenu}
+                style={[styles.browseBtn, { backgroundColor: isDark ? '#FFFFFF' : '#000000' }]}
+              >
+                <Text style={[styles.browseBtnText, { color: isDark ? '#000000' : '#FFFFFF' }]}>
+                  Browse 2-Week Menu →
+                </Text>
+              </TouchableOpacity>
+            )}
           </View>
         ) : (
-          orderHistory.map((order) => {
+          displayedOrders.map((order) => {
             const statusConfig = getStatusBadge(order.status);
             const isDelivered = order.status === 'delivered';
             const isDisputed = order.status === 'unfulfilled';
@@ -302,9 +471,11 @@ export const OrderHistoryScreen: React.FC<OrderHistoryScreenProps> = ({
                           <TouchableOpacity
                             activeOpacity={0.85}
                             onPress={() => handleRatingSubmit(order.id)}
-                            style={[styles.submitRatingBtn, { backgroundColor: theme.primary }]}
+                            style={[styles.submitRatingBtn, { backgroundColor: isDark ? '#FFFFFF' : '#000000' }]}
                           >
-                            <Text style={styles.submitRatingBtnText}>Submit Rating</Text>
+                            <Text style={[styles.submitRatingBtnText, { color: isDark ? '#000000' : '#FFFFFF' }]}>
+                              Submit Rating
+                            </Text>
                           </TouchableOpacity>
                         )}
                       </View>
@@ -324,6 +495,20 @@ export const OrderHistoryScreen: React.FC<OrderHistoryScreenProps> = ({
                       </TouchableOpacity>
                     )}
                   </View>
+                )}
+
+                {/* Track Today's Batch Drop Button for Active Today Orders */}
+                {onNavigateToTracker && (order.status === 'kitchen_prepping' || order.status === 'out_for_delivery') && (
+                  <TouchableOpacity
+                    activeOpacity={0.85}
+                    onPress={onNavigateToTracker}
+                    style={[styles.trackOrderBtn, { backgroundColor: isDark ? '#FFFFFF' : '#000000' }]}
+                  >
+                    <Ionicons name="navigate-outline" size={15} color={isDark ? '#000000' : '#FFFFFF'} />
+                    <Text style={[styles.trackOrderBtnText, { color: isDark ? '#000000' : '#FFFFFF' }]}>
+                      Track Today's Batch Drop
+                    </Text>
+                  </TouchableOpacity>
                 )}
               </View>
             );
@@ -349,6 +534,124 @@ export const OrderHistoryScreen: React.FC<OrderHistoryScreenProps> = ({
         onClose={() => setDisputeOrder(null)}
         onConfirmDispute={reportOrderNonDelivery}
       />
+
+      {/* 8:00 AM Delivery Notification Modal with Frosted BlurView */}
+      <Modal
+        visible={isMorningNoticeOpen}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => setIsMorningNoticeOpen(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <BlurView
+            intensity={Platform.OS === 'ios' ? 45 : 85}
+            tint={isDark ? 'dark' : 'light'}
+            style={StyleSheet.absoluteFill}
+          />
+          <TouchableWithoutFeedback onPress={() => setIsMorningNoticeOpen(false)}>
+            <View style={[styles.modalBackdropTint, { backgroundColor: isDark ? 'rgba(0,0,0,0.65)' : 'rgba(0,0,0,0.35)' }]} />
+          </TouchableWithoutFeedback>
+
+          <View
+            style={[
+              styles.noticeCard,
+              {
+                backgroundColor: isDark ? '#1C1C1E' : '#FFFFFF',
+                borderColor: isDark ? '#2E2E32' : '#E5DFD3',
+              },
+            ]}
+          >
+            <View style={styles.noticeHeaderRow}>
+              <View style={[styles.noticeBadge, { backgroundColor: theme.surfaceHighlight }]}>
+                <Ionicons name="time-outline" size={13} color={theme.textPrimary} />
+                <Text style={[styles.noticeBadgeText, { color: theme.textPrimary }]}>
+                  8:00 AM SAST MORNING BRIEFING
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setIsMorningNoticeOpen(false)}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                style={[styles.modalCloseBtn, { backgroundColor: theme.surfaceHighlight }]}
+              >
+                <Ionicons name="close" size={16} color={theme.textSecondary} />
+              </TouchableOpacity>
+            </View>
+
+            <View style={[styles.noticeIconCircle, { backgroundColor: theme.surfaceHighlight }]}>
+              <Ionicons name="restaurant" size={30} color={theme.textPrimary} />
+            </View>
+
+            <Text style={[styles.noticeTitle, { color: theme.textPrimary }]}>
+              Today's Lunch Drop is Confirmed!
+            </Text>
+            <Text style={[styles.noticeSub, { color: theme.textSecondary }]}>
+              Our Sandhurst central kitchen commenced batch cooking at 8:00 AM SAST. Your scheduled lunch order is locked in for 12:00 PM dropoff.
+            </Text>
+
+            {todayOrders[0] && (
+              <View style={[styles.noticeOrderBox, { backgroundColor: theme.surfaceHighlight, borderColor: theme.surfaceBorder }]}>
+                <View style={styles.noticeOrderHeader}>
+                  <Text style={[styles.noticeOrderRef, { color: theme.textPrimary }]}>
+                    {todayOrders[0].orderNumber}
+                  </Text>
+                  <View style={[styles.noticeStatusTag, { backgroundColor: theme.primaryMuted }]}>
+                    <Text style={[styles.noticeStatusTagText, { color: theme.primary }]}>
+                      Kitchen Prepping
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={styles.noticeDetailRow}>
+                  <Ionicons name="location-outline" size={14} color={theme.primary} />
+                  <Text style={[styles.noticeDetailText, { color: theme.textSecondary }]} numberOfLines={1}>
+                    {todayOrders[0].companyLocation} • {todayOrders[0].deliveryFloor}
+                  </Text>
+                </View>
+
+                <View style={styles.noticeDetailRow}>
+                  <Ionicons name="bicycle-outline" size={14} color={theme.primary} />
+                  <Text style={[styles.noticeDetailText, { color: theme.textSecondary }]}>
+                    Window: 12:00 PM - 12:30 PM SAST Sharp
+                  </Text>
+                </View>
+
+                <View style={[styles.noticeDivider, { backgroundColor: theme.surfaceBorder }]} />
+
+                <Text style={[styles.noticeItemsList, { color: theme.textPrimary }]}>
+                  {todayOrders[0].items.map((i) => `${i.quantity}x ${i.menuItem.name}`).join(' • ')}
+                </Text>
+              </View>
+            )}
+
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => {
+                setIsMorningNoticeOpen(false);
+                if (onNavigateToTracker) {
+                  onNavigateToTracker();
+                }
+              }}
+              style={[styles.noticePrimaryBtn, { backgroundColor: isDark ? '#FFFFFF' : '#000000' }]}
+            >
+              <Ionicons name="navigate-outline" size={16} color={isDark ? '#000000' : '#FFFFFF'} />
+              <Text style={[styles.noticePrimaryBtnText, { color: isDark ? '#000000' : '#FFFFFF' }]}>
+                Track Batch Progress
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              activeOpacity={0.8}
+              onPress={() => setIsMorningNoticeOpen(false)}
+              style={styles.noticeDismissBtn}
+            >
+              <Text style={[styles.noticeDismissText, { color: theme.textSecondary }]}>
+                Dismiss Briefing
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 };
@@ -374,6 +677,27 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     marginTop: 2,
   },
+  headerRightActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  bellBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    marginRight: 8,
+  },
+  bellBadge: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+  },
   menuBtn: {
     width: 38,
     height: 38,
@@ -381,6 +705,37 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
+  },
+  tabSegment: {
+    flexDirection: 'row',
+    marginHorizontal: 16,
+    marginTop: 12,
+    marginBottom: 4,
+    borderRadius: 12,
+    borderWidth: 1,
+    padding: 4,
+  },
+  tabBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 8,
+    borderRadius: 8,
+    gap: 6,
+  },
+  tabBtnText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  tabBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 10,
+  },
+  tabBadgeText: {
+    fontSize: 10,
+    fontWeight: '800',
   },
   scrollContent: {
     paddingHorizontal: 16,
@@ -621,6 +976,203 @@ const styles = StyleSheet.create({
   escalateButtonText: {
     fontSize: 12,
     fontWeight: '700',
+  },
+  morningNoticeBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    marginBottom: 14,
+    gap: 12,
+  },
+  morningNoticeIconWrapper: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  morningNoticeTextCol: {
+    flex: 1,
+  },
+  morningNoticeBadgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 2,
+  },
+  morningNoticeTimeTag: {
+    fontSize: 9.5,
+    fontWeight: '800',
+    letterSpacing: 0.5,
+  },
+  liveDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  morningNoticeTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  morningNoticeSub: {
+    fontSize: 11,
+    marginTop: 1,
+  },
+  trackOrderBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    borderRadius: 10,
+    marginTop: 4,
+  },
+  trackOrderBtnText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  modalOverlay: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  modalBackdropTint: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+  },
+  noticeCard: {
+    width: '100%',
+    maxWidth: 420,
+    borderRadius: 20,
+    padding: 20,
+    borderWidth: 1,
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.25,
+    shadowRadius: 16,
+    elevation: 8,
+  },
+  noticeHeaderRow: {
+    width: '100%',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 14,
+  },
+  noticeBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 20,
+  },
+  noticeBadgeText: {
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.5,
+  },
+  modalCloseBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  noticeIconCircle: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 12,
+  },
+  noticeTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+    textAlign: 'center',
+    marginBottom: 6,
+  },
+  noticeSub: {
+    fontSize: 12.5,
+    lineHeight: 18,
+    textAlign: 'center',
+    marginBottom: 16,
+    paddingHorizontal: 6,
+  },
+  noticeOrderBox: {
+    width: '100%',
+    borderRadius: 12,
+    padding: 12,
+    borderWidth: 1,
+    marginBottom: 16,
+    gap: 6,
+  },
+  noticeOrderHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 2,
+  },
+  noticeOrderRef: {
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  noticeStatusTag: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  noticeStatusTagText: {
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  noticeDetailRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  noticeDetailText: {
+    fontSize: 11.5,
+    fontWeight: '500',
+    flex: 1,
+  },
+  noticeDivider: {
+    height: 1,
+    marginVertical: 4,
+  },
+  noticeItemsList: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  noticePrimaryBtn: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 12,
+    borderRadius: 12,
+    marginBottom: 8,
+  },
+  noticePrimaryBtnText: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  noticeDismissBtn: {
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+  },
+  noticeDismissText: {
+    fontSize: 12,
+    fontWeight: '600',
   },
   footerSpacing: {
     height: 40,

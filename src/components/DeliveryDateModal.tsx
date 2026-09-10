@@ -148,12 +148,12 @@ export const DeliveryDateModal: React.FC<DeliveryDateModalProps> = ({
                     styles.datePill,
                     {
                       backgroundColor: isSelected
-                        ? '#2B6CB0'
+                        ? (isDark ? '#FFFFFF' : '#121212')
                         : isDark
                         ? '#262628'
                         : '#FFFFFF',
                       borderColor: isSelected
-                        ? '#2B6CB0'
+                        ? (isDark ? '#FFFFFF' : '#121212')
                         : isDark
                         ? '#3A3A3C'
                         : '#CBD5E1',
@@ -167,7 +167,7 @@ export const DeliveryDateModal: React.FC<DeliveryDateModalProps> = ({
                       styles.datePillText,
                       {
                         color: isSelected
-                          ? '#FFFFFF'
+                          ? (isDark ? '#121212' : '#FFFFFF')
                           : isLocked
                           ? theme.textMuted
                           : theme.textPrimary,
@@ -191,7 +191,7 @@ export const DeliveryDateModal: React.FC<DeliveryDateModalProps> = ({
               <Ionicons
                 name={selectedOption.isAvailable ? 'time-outline' : 'alert-circle'}
                 size={14}
-                color={selectedOption.isAvailable ? '#2B6CB0' : theme.error}
+                color={selectedOption.isAvailable ? theme.textSecondary : theme.error}
               />
               <Text
                 style={[
@@ -219,12 +219,23 @@ export const DeliveryDateModal: React.FC<DeliveryDateModalProps> = ({
               styles.confirmButton,
               {
                 backgroundColor: !tentativeDate || selectedOption?.isLocked
-                  ? (isDark ? '#3A3A3C' : '#CBD5E1')
-                  : '#2B6CB0',
+                  ? (isDark ? '#3A3A3C' : '#E2E8F0')
+                  : (isDark ? '#FFFFFF' : '#121212'),
               },
             ]}
           >
-            <Text style={styles.confirmButtonText}>Confirm</Text>
+            <Text
+              style={[
+                styles.confirmButtonText,
+                {
+                  color: !tentativeDate || selectedOption?.isLocked
+                    ? theme.textMuted
+                    : (isDark ? '#121212' : '#FFFFFF'),
+                },
+              ]}
+            >
+              Confirm
+            </Text>
           </TouchableOpacity>
         </View>
       </View>

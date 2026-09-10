@@ -25,6 +25,8 @@ interface AuthContextType {
   clearErrors: () => void;
   openPasswordModalForPendingUser: () => void;
   closePasswordModal: () => void;
+  hasPromptedDeliveryDate: boolean;
+  markDeliveryDatePrompted: () => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -37,6 +39,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [otpSentEmail, setOtpSentEmail] = useState<string | null>(null);
   const [pendingOtpData, setPendingOtpData] = useState<{ email: string; phone?: string } | null>(null);
   const [isPasswordModalVisible, setIsPasswordModalVisible] = useState<boolean>(false);
+  const [hasPromptedDeliveryDate, setHasPromptedDeliveryDate] = useState<boolean>(false);
+
+  const markDeliveryDatePrompted = useCallback(() => {
+    setHasPromptedDeliveryDate(true);
+  }, []);
 
   // Restore stored session on mount
   useEffect(() => {
@@ -359,6 +366,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       await AsyncStorage.removeItem(AUTH_STORAGE_KEY);
       setCurrentUser(null);
+      setHasPromptedDeliveryDate(false);
     } finally {
       setIsLoading(false);
     }
@@ -393,6 +401,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         clearErrors,
         openPasswordModalForPendingUser,
         closePasswordModal,
+        hasPromptedDeliveryDate,
+        markDeliveryDatePrompted,
       }}
     >
       {children}

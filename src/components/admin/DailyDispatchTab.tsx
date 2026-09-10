@@ -233,13 +233,24 @@ export const DailyDispatchTab: React.FC = () => {
                   {
                     color: isSelected
                       ? isDark ? '#121212' : '#FFFFFF'
-                      : theme.textSecondary,
-                    fontFamily: typography.bodyBold,
+                      : theme.textPrimary,
+                    fontWeight: isSelected ? '800' : '600',
+                    fontSize: 12,
                   },
                 ]}
-                numberOfLines={1}
               >
-                {day.tabLabel}
+                {idx === 0 ? 'Today' : idx === 1 ? 'Tomorrow' : day.dayName}
+              </Text>
+              <Text
+                style={{
+                  color: isSelected
+                    ? isDark ? '#121212' : '#FFFFFF'
+                    : theme.textSecondary,
+                  fontSize: 10,
+                  marginTop: 1,
+                }}
+              >
+                {day.formattedDate}
               </Text>
             </TouchableOpacity>
           );
@@ -248,11 +259,14 @@ export const DailyDispatchTab: React.FC = () => {
 
       <View style={[styles.summaryCard, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
         <View style={styles.summaryTopRow}>
-          <View>
+          <View style={{ flex: 1, marginRight: 10 }}>
             <Text style={[styles.summaryLabel, { color: theme.textSecondary, fontFamily: typography.bodyBold }]}>
               CHEF DISPATCH PRODUCTION SHEET
             </Text>
-            <Text style={[styles.summaryDate, { color: theme.textPrimary, fontFamily: typography.heading }]}>
+            <Text
+              style={[styles.summaryDate, { color: theme.textPrimary, fontFamily: typography.heading, flexShrink: 1 }]}
+              numberOfLines={2}
+            >
               {activeDay.formattedDate} • 12:00 PM Drop
             </Text>
           </View>
