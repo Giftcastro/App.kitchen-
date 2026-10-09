@@ -1,0 +1,541 @@
+import { supabase, isSupabaseConfigured } from '../config/supabase';
+import {
+  MenuCategory,
+  MenuItem,
+  OrderHistoryItem,
+  CartItem,
+  OrderStatus,
+  CycleWeekConfig,
+  CycleDayPlan,
+  CorporateAccount,
+  CompanyDomain,
+  UserRole,
+} from '../types';
+
+/**
+ * Service to interface directly with live Supabase PostgreSQL tables
+ * with real-time updates and graceful offline resilience.
+ */
+
+// ============================================================================
+// 1. MENU CATEGORIES & ITEMS (Live DB with Hero Images & Ingredients)
+// ============================================================================
+
+export async function fetchCategoriesFromDb(): Promise<MenuCategory[]> {
+  if (!isSupabaseConfigured()) return [];
+
+  const { data, error } = await supabase
+    .from('menu_categories')
+    .select('*')
+    .eq('is_active', true)
+    .order('display_order', { ascending: true });
+
+  if (error || !data) {
+    console.warn('Error fetching menu categories from Supabase:', error);
+    return [];
+  }
+
+  return data.map((row: any) => ({
+    id: row.id,
+    name: row.name,
+    slug: row.slug || row.name.toLowerCase().replace(/\s+/g, '-'),
+    menuType: row.menu_type || 'standard',
+    heroImage:
+      row.hero_image_url ||
+      'https://images.unsplash.com/photo-1512621776951-a57141f2eefd?w=1200&auto=format&fit=crop&q=80',
+    displayOrder: row.display_order ?? row.sort_order ?? 1,
+    isActive: row.is_active ?? true,
+    addOns: Array.isArray(row.add_ons) ? row.add_ons : [],
+  }));
+}
+
+export async function fetchMenuItemsFromDb(): Promise<MenuItem[]> {
+  if (!isSupabaseConfigured()) return [];
+
+  const { data, error } = await supabase
+    .from('menu_items')
+    .select('*, menu_categories(name)')
+    .eq('is_available', true)
+    .order('name', { ascending: true });
+
+  if (error || !data) {
+    console.warn('Error fetching menu items from Supabase:', error);
+    return [];
+  }
+
+  return data.map((row: any) => {
+    const standardPrice = parseFloat(row.price_regular || row.price || '80');
+    const largePrice = row.price_large ? parseFloat(row.price_large) : undefined;
+
+    return {
+      id: row.id,
+      categoryId: row.category_id,
+      name: row.name,
+      description: row.description || '',
+      ingredients: row.ingredients || 'Chef prepared ingredients, herbs and seasonings',
+      dietaryTags: Array.isArray(row.dietary_tags) ? row.dietary_tags : [],
+      price: standardPrice,
+      prices: {
+        standard: standardPrice,
+        large: largePrice,
+      },
+      categoryName: row.menu_categories?.name || undefined,
+      menuType: row.menu_type || 'standard',
+      isAvailable: row.is_available ?? true,
+      calories: row.calories || undefined,
+    };
+  });
+}
+
+// ============================================================================
+// 2. 8-WEEK CHEF'S CHOICE CYCLE CONTROL
+// ============================================================================
+
+export async function fetchCycleRotationsFromDb(): Promise<CycleWeekConfig[]> {
+  if (!isSupabaseConfigured()) return [];
+
+  const { data, error } = await supabase
+    .from('cycle_rotations')
+    .select('*')
+    .order('week_number', { ascending: true });
+
+  if (error || !data) {
+    return [];
+  }
+
+  return data.map((row: any) => ({
+    weekNumber: row.week_number,
+    title: row.title,
+    description: row.description || '',
+    mealCount: 25,
+    status: row.is_active_now
+      ? 'active_now'
+      : row.is_advance_locked
+      ? 'inactive'
+      : 'scheduled_next',
+  }));
+}
+
+export async function fetchCycleDayPlansFromDb(weekNumber: number): Promise<CycleDayPlan[]> {
+  if (!isSupabaseConfigured()) return [];
+
+  const { data, error } = await supabase
+    .from('cycle_day_plans')
+    .select('*')
+    .eq('week_number', weekNumber);
+
+  if (error || !data) {
+    return [];
+  }
+
+  return data.map((row: any) => ({
+    day: row.day_name,
+    main_meal: row.main_meal,
+    vegetarian_meal: row.vegetarian_meal,
+    healthy_meal: row.healthy_meal,
+    curry_of_the_day: row.curry_of_the_day,
+    gourmet_sandwich: row.gourmet_sandwich,
+  }));
+}
+
+export async function updateCycleDayPlanInDb(
+  weekNumber: number,
+  dayName: string,
+  updates: Partial<CycleDayPlan>
+): Promise<boolean> {
+  if (!isSupabaseConfigured()) return false;
+
+  const dbUpdates: any = {};
+  if (updates.main_meal) dbUpdates.main_meal = updates.main_meal;
+  if (updates.vegetarian_meal) dbUpdates.vegetarian_meal = updates.vegetarian_meal;
+  if (updates.healthy_meal) dbUpdates.healthy_meal = updates.healthy_meal;
+  if (updates.curry_of_the_day) dbUpdates.curry_of_the_day = updates.curry_of_the_day;
+  if (updates.gourmet_sandwich) dbUpdates.gourmet_sandwich = updates.gourmet_sandwich;
+  dbUpdates.updated_at = new Date().toISOString();
+
+  const { error } = await supabase
+    .from('cycle_day_plans')
+    .update(dbUpdates)
+    .match({ week_number: weekNumber, day_name: dayName });
+
+  return !error;
+}
+
+export async function setActiveCycleWeekInDb(weekNumber: number): Promise<boolean> {
+  if (!isSupabaseConfigured()) return false;
+
+  // Deactivate all, activate selected
+  await supabase.from('cycle_rotations').update({ is_active_now: false }).neq('week_number', -1);
+  const { error } = await supabase
+    .from('cycle_rotations')
+    .update({ is_active_now: true })
+    .eq('week_number', weekNumber);
+
+  return !error;
+}
+
+// ============================================================================
+// 3. ORDERS, REALTIME TRACKER & KITCHEN DISPATCH
+// ============================================================================
+
+export async function fetchUserOrdersFromDb(userId: string): Promise<OrderHistoryItem[]> {
+  if (!isSupabaseConfigured() || !userId) return [];
+
+  const { data, error } = await supabase
+    .from('orders')
+    .select(`
+      *,
+      order_items (
+        id,
+        menu_item_id,
+        dish_name,
+        quantity,
+        unit_price,
+        total_price,
+        size,
+        selected_add_ons,
+        allergy_notes
+      )
+    `)
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false });
+
+  if (error || !data) {
+    return [];
+  }
+
+  return data.map((ord: any) => ({
+    id: ord.id,
+    orderNumber: ord.order_number || `ORD-${ord.id.substring(0, 8)}`,
+    targetDeliveryDate: ord.target_delivery_date,
+    deliveryDateFormatted: ord.delivery_date_formatted || ord.target_delivery_date,
+    deliverySlot: ord.delivery_slot || '12:00 PM Sharp',
+    deliveryFloor: ord.delivery_floor || 'Floor 3 (Reception Pantry)',
+    companyLocation: ord.company_location || 'Sandhurst Building 1',
+    items: (ord.order_items || []).map((item: any) => ({
+      id: item.id,
+      menuItem: {
+        id: item.menu_item_id || item.id,
+        categoryId: 'cat_standard',
+        name: item.dish_name || 'Standard Dish',
+        description: '',
+        ingredients: '',
+        dietaryTags: [],
+        price: parseFloat(item.unit_price || '80'),
+        menuType: 'standard',
+        isAvailable: true,
+      },
+      quantity: item.quantity,
+      size: item.size || 'standard',
+      selectedAddOns: item.selected_add_ons || [],
+      allergyNotes: item.allergy_notes,
+      targetDeliveryDate: ord.target_delivery_date,
+      unitPrice: parseFloat(item.unit_price || '80'),
+      totalPrice: parseFloat(item.total_price || '80'),
+    })),
+    itemSubtotal: parseFloat(ord.item_subtotal || '0'),
+    discountType: ord.discount_type || 'percentage',
+    discountValue: parseFloat(ord.discount_value || '0'),
+    discountZar: parseFloat(ord.discount_zar || '0'),
+    discountPercentage: ord.discount_type === 'percentage' ? parseFloat(ord.discount_value || '0') : 0,
+    deliveryFee: parseFloat(ord.delivery_fee || '0'),
+    vatAmount: parseFloat(ord.vat_amount || '0'),
+    totalPaid: parseFloat(ord.total_amount || '0'),
+    paymentMethod: ord.payment_method || 'Instant EFT',
+    paymentReference: ord.payment_reference || '',
+    status: (ord.status as OrderStatus) || 'paid_scheduled',
+    stage: (ord.stage as 1 | 2 | 3 | 4) || 1,
+    createdAt: ord.created_at,
+    itnVerifiedAt: ord.itn_verified_at,
+    taxInvoiceNumber: ord.tax_invoice_number || `INV-${ord.id.substring(0, 8)}`,
+  }));
+}
+
+export async function fetchAllOrdersForDateFromDb(targetDate: string): Promise<OrderHistoryItem[]> {
+  if (!isSupabaseConfigured()) return [];
+
+  const { data, error } = await supabase
+    .from('orders')
+    .select(`
+      *,
+      profiles (
+        full_name,
+        email,
+        phone_number
+      ),
+      order_items (
+        id,
+        menu_item_id,
+        dish_name,
+        quantity,
+        unit_price,
+        total_price,
+        size,
+        selected_add_ons,
+        allergy_notes
+      )
+    `)
+    .eq('target_delivery_date', targetDate);
+
+  if (error || !data) {
+    return [];
+  }
+
+  return data.map((ord: any) => ({
+    id: ord.id,
+    orderNumber: ord.order_number || `ORD-${ord.id.substring(0, 8)}`,
+    targetDeliveryDate: ord.target_delivery_date,
+    deliveryDateFormatted: ord.delivery_date_formatted || ord.target_delivery_date,
+    deliverySlot: ord.delivery_slot || '12:00 PM Sharp',
+    deliveryFloor: ord.delivery_floor || 'Floor 3 (Reception Pantry)',
+    companyLocation: ord.company_location || 'Sandhurst Building 1',
+    items: (ord.order_items || []).map((item: any) => ({
+      id: item.id,
+      menuItem: {
+        id: item.menu_item_id || item.id,
+        categoryId: 'cat_standard',
+        name: item.dish_name || 'Standard Dish',
+        description: '',
+        ingredients: '',
+        dietaryTags: [],
+        price: parseFloat(item.unit_price || '80'),
+        menuType: 'standard',
+        isAvailable: true,
+      },
+      quantity: item.quantity,
+      size: item.size || 'standard',
+      selectedAddOns: item.selected_add_ons || [],
+      allergyNotes: item.allergy_notes,
+      targetDeliveryDate: ord.target_delivery_date,
+      unitPrice: parseFloat(item.unit_price || '80'),
+      totalPrice: parseFloat(item.total_price || '80'),
+    })),
+    itemSubtotal: parseFloat(ord.item_subtotal || '0'),
+    deliveryFee: parseFloat(ord.delivery_fee || '0'),
+    vatAmount: 0,
+    totalPaid: parseFloat(ord.total_amount || '0'),
+    paymentMethod: ord.payment_method || 'Instant EFT',
+    paymentReference: ord.payment_reference || '',
+    status: (ord.status as OrderStatus) || 'paid_scheduled',
+    stage: (ord.stage as 1 | 2 | 3 | 4) || 1,
+    createdAt: ord.created_at,
+    taxInvoiceNumber: ord.tax_invoice_number || `INV-${ord.id.substring(0, 8)}`,
+  }));
+}
+
+export async function createOrderInDb(
+  order: OrderHistoryItem,
+  userId: string
+): Promise<string | null> {
+  if (!isSupabaseConfigured() || !userId) return null;
+
+  const { data: orderData, error: orderError } = await supabase
+    .from('orders')
+    .insert({
+      user_id: userId,
+      order_number: order.orderNumber,
+      target_delivery_date: order.targetDeliveryDate,
+      delivery_date_formatted: order.deliveryDateFormatted,
+      delivery_slot: order.deliverySlot,
+      delivery_floor: order.deliveryFloor,
+      company_location: order.companyLocation,
+      item_subtotal: order.itemSubtotal,
+      discount_type: order.discountType,
+      discount_value: order.discountValue,
+      discount_zar: order.discountZar,
+      delivery_fee: order.deliveryFee,
+      vat_amount: order.vatAmount,
+      total_amount: order.totalPaid,
+      status: order.status,
+      stage: order.stage,
+      payment_method: order.paymentMethod,
+      payment_reference: order.paymentReference,
+      tax_invoice_number: order.taxInvoiceNumber,
+    })
+    .select('id')
+    .single();
+
+  if (orderError || !orderData) {
+    console.warn('Error inserting order into Supabase:', orderError);
+    return null;
+  }
+
+  const orderId = orderData.id;
+
+  // Insert line items
+  const itemsToInsert = order.items.map((item) => ({
+    order_id: orderId,
+    menu_item_id: item.menuItem.id.startsWith('dish_') ? null : item.menuItem.id,
+    dish_name: item.menuItem.name,
+    quantity: item.quantity,
+    unit_price: item.unitPrice,
+    total_price: item.totalPrice,
+    size: item.size || 'standard',
+    selected_add_ons: item.selectedAddOns || [],
+    allergy_notes: item.allergyNotes || null,
+  }));
+
+  const { error: itemsError } = await supabase.from('order_items').insert(itemsToInsert);
+
+  if (itemsError) {
+    console.warn('Error inserting order items into Supabase:', itemsError);
+  }
+
+  return orderId;
+}
+
+export async function updateOrderStatusInDb(
+  orderId: string,
+  newStatus: OrderStatus,
+  newStage: 1 | 2 | 3 | 4
+): Promise<boolean> {
+  if (!isSupabaseConfigured()) return false;
+
+  const { error } = await supabase
+    .from('orders')
+    .update({
+      status: newStatus,
+      stage: newStage,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', orderId);
+
+  return !error;
+}
+
+// ============================================================================
+// 4. ADMIN MENU CRUD (Adding/Editing dishes & categories in real time)
+// ============================================================================
+
+export async function adminAddMenuItemToDb(item: Omit<MenuItem, 'id'>): Promise<string | null> {
+  if (!isSupabaseConfigured()) return null;
+
+  const { data, error } = await supabase
+    .from('menu_items')
+    .insert({
+      category_id: item.categoryId,
+      name: item.name,
+      description: item.description,
+      ingredients: item.ingredients,
+      dietary_tags: item.dietaryTags,
+      price_regular: item.price,
+      price_large: item.prices?.large || null,
+      menu_type: item.menuType,
+      is_available: true,
+    })
+    .select('id')
+    .single();
+
+  if (error || !data) {
+    console.warn('Error adding menu item to Supabase:', error);
+    return null;
+  }
+
+  return data.id;
+}
+
+export async function adminUpdateMenuItemInDb(
+  id: string,
+  updates: Partial<MenuItem>
+): Promise<boolean> {
+  if (!isSupabaseConfigured()) return false;
+
+  const dbUpdates: any = { updated_at: new Date().toISOString() };
+  if (updates.name !== undefined) dbUpdates.name = updates.name;
+  if (updates.description !== undefined) dbUpdates.description = updates.description;
+  if (updates.ingredients !== undefined) dbUpdates.ingredients = updates.ingredients;
+  if (updates.dietaryTags !== undefined) dbUpdates.dietary_tags = updates.dietaryTags;
+  if (updates.price !== undefined) dbUpdates.price_regular = updates.price;
+  if (updates.prices?.large !== undefined) dbUpdates.price_large = updates.prices.large;
+  if (updates.categoryId !== undefined) dbUpdates.category_id = updates.categoryId;
+  if (updates.menuType !== undefined) dbUpdates.menu_type = updates.menuType;
+  if (updates.isAvailable !== undefined) dbUpdates.is_available = updates.isAvailable;
+
+  const { error } = await supabase.from('menu_items').update(dbUpdates).eq('id', id);
+
+  return !error;
+}
+
+export async function adminArchiveMenuItemInDb(id: string): Promise<boolean> {
+  if (!isSupabaseConfigured()) return false;
+
+  const { error } = await supabase
+    .from('menu_items')
+    .update({ is_available: false, updated_at: new Date().toISOString() })
+    .eq('id', id);
+
+  return !error;
+}
+
+export async function adminAddCategoryToDb(cat: Omit<MenuCategory, 'id'>): Promise<string | null> {
+  if (!isSupabaseConfigured()) return null;
+
+  const { data, error } = await supabase
+    .from('menu_categories')
+    .insert({
+      name: cat.name,
+      slug: cat.slug || cat.name.toLowerCase().replace(/\s+/g, '-'),
+      menu_type: cat.menuType || 'standard',
+      hero_image_url: cat.heroImage,
+      display_order: cat.displayOrder || 1,
+      is_active: true,
+      add_ons: cat.addOns || [],
+    })
+    .select('id')
+    .single();
+
+  if (error || !data) {
+    console.warn('Error adding category to Supabase:', error);
+    return null;
+  }
+
+  return data.id;
+}
+
+export async function adminUpdateCategoryInDb(
+  id: string,
+  updates: Partial<MenuCategory>
+): Promise<boolean> {
+  if (!isSupabaseConfigured()) return false;
+
+  const dbUpdates: any = { updated_at: new Date().toISOString() };
+  if (updates.name !== undefined) dbUpdates.name = updates.name;
+  if (updates.slug !== undefined) dbUpdates.slug = updates.slug;
+  if (updates.heroImage !== undefined) dbUpdates.hero_image_url = updates.heroImage;
+  if (updates.menuType !== undefined) dbUpdates.menu_type = updates.menuType;
+  if (updates.displayOrder !== undefined) dbUpdates.display_order = updates.displayOrder;
+  if (updates.isActive !== undefined) dbUpdates.is_active = updates.isActive;
+  if (updates.addOns !== undefined) dbUpdates.add_ons = updates.addOns;
+
+  const { error } = await supabase.from('menu_categories').update(dbUpdates).eq('id', id);
+
+  return !error;
+}
+
+// ============================================================================
+// 5. CORPORATE WHITELIST & DOMAINS
+// ============================================================================
+
+export async function fetchWhitelistedDomainsFromDb(): Promise<CompanyDomain[]> {
+  if (!isSupabaseConfigured()) return [];
+
+  const { data, error } = await supabase
+    .from('company_domains')
+    .select('*, companies(name, distance_km)')
+    .eq('is_active', true);
+
+  if (error || !data) {
+    return [];
+  }
+
+  return data.map((row: any) => ({
+    id: row.id,
+    domain: row.domain,
+    companyName: row.companies?.name || 'Partner Company',
+    locationName: `${row.companies?.name || 'Corporate'} Campus`,
+    buildingName: 'Building 1',
+    deliveryFloor: 'Floor 3 (Reception Pantry)',
+    distanceKm: parseFloat(row.companies?.distance_km || '8.0'),
+    isActive: row.is_active,
+  }));
+}

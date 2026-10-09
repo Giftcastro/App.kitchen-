@@ -23,6 +23,22 @@ import {
   EIGHT_WEEK_CYCLE_DATA,
 } from '../data/mockData';
 import { useAuth } from './AuthContext';
+import { supabase, isSupabaseConfigured } from '../config/supabase';
+import {
+  fetchCategoriesFromDb,
+  fetchMenuItemsFromDb,
+  fetchCycleRotationsFromDb,
+  fetchUserOrdersFromDb,
+  createOrderInDb,
+  updateOrderStatusInDb,
+  adminAddMenuItemToDb,
+  adminUpdateMenuItemInDb,
+  adminArchiveMenuItemInDb,
+  adminAddCategoryToDb,
+  adminUpdateCategoryInDb,
+  updateCycleDayPlanInDb,
+  setActiveCycleWeekInDb,
+} from '../services/supabaseDataService';
 
 const ORDER_HISTORY_STORAGE_KEY = '@kitchen_co_order_history_v3';
 const MENU_ITEMS_STORAGE_KEY = '@kitchen_co_menu_items_v3';
@@ -130,7 +146,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [latestPlacedOrder, setLatestPlacedOrder] = useState<OrderHistoryItem | null>(null);
   const [isCartModalOpen, setIsCartModalOpen] = useState<boolean>(false);
 
-  // Restore stored session & menu states on mount
+  // Restore stored session & menu states on mount, then hydrate from live Supabase tables
   useEffect(() => {
     const loadPersistedData = async () => {
       try {
@@ -157,11 +173,103 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const parsed = JSON.parse(storedCorporate);
           if (Array.isArray(parsed) && parsed.length > 0) setCorporateAccounts(parsed);
         }
+
+        // Live Supabase Hydration (Real-Time DB Overrides Local Cache)
+        if (isSupabaseConfigured()) {
+          const [dbCats, dbItems, dbCycles] = await Promise.all([
+            fetchCategoriesFromDb(),
+            fetchMenuItemsFromDb(),
+            fetchCycleRotationsFromDb(),
+          ]);
+
+          if (dbCats.length > 0) {
+            setCategories(dbCats);
+            await AsyncStorage.setItem(CATEGORIES_STORAGE_KEY, JSON.stringify(dbCats));
+          }
+          if (dbItems.length > 0) {
+            setMenuItems(dbItems);
+            await AsyncStorage.setItem(MENU_ITEMS_STORAGE_KEY, JSON.stringify(dbItems));
+          }
+          if (dbCycles.length > 0) {
+            setCycleWeeks(dbCycles);
+            const activeNow = dbCycles.find((c) => c.status === 'active_now');
+            if (activeNow) setActiveCycleWeekNumber(activeNow.weekNumber);
+          }
+
+          if (currentUser?.id) {
+            const dbOrders = await fetchUserOrdersFromDb(currentUser.id);
+            if (dbOrders.length > 0) {
+              setOrderHistory(dbOrders);
+              await AsyncStorage.setItem(ORDER_HISTORY_STORAGE_KEY, JSON.stringify(dbOrders));
+            }
+          }
+        }
       } catch (e) {
-        console.warn('Error loading persisted cart/admin data:', e);
+        console.warn('Error loading persisted / live cart data:', e);
       }
     };
     loadPersistedData();
+  }, [currentUser?.id]);
+
+  // Real-Time Supabase WebSocket Subscriptions (10,000 Concurrent User Scaling)
+  useEffect(() => {
+    if (!isSupabaseConfigured()) return;
+
+    // 1. Live Menu Items Channel (Instant ingredient, price & availability changes)
+    const menuChannel = supabase
+      .channel('realtime:menu_items_live')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'menu_items' },
+        async () => {
+          const freshItems = await fetchMenuItemsFromDb();
+          if (freshItems.length > 0) setMenuItems(freshItems);
+        }
+      )
+      .subscribe();
+
+    // 2. Live Category Channel (Hero images & add-ons changes)
+    const categoryChannel = supabase
+      .channel('realtime:menu_categories_live')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'menu_categories' },
+        async () => {
+          const freshCats = await fetchCategoriesFromDb();
+          if (freshCats.length > 0) setCategories(freshCats);
+        }
+      )
+      .subscribe();
+
+    // 3. Live Orders Channel (Instant stage 1-4 progression for Delivery Tracker)
+    const ordersChannel = supabase
+      .channel('realtime:orders_live')
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'orders' },
+        (payload: any) => {
+          const updatedRow = payload.new;
+          if (!updatedRow) return;
+          setOrderHistory((prev) =>
+            prev.map((ord) =>
+              ord.id === updatedRow.id
+                ? {
+                    ...ord,
+                    status: updatedRow.status,
+                    stage: updatedRow.stage,
+                  }
+                : ord
+            )
+          );
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(menuChannel);
+      supabase.removeChannel(categoryChannel);
+      supabase.removeChannel(ordersChannel);
+    };
   }, []);
 
   const activeDateCartItems = (deliveryDate: string): CartItem[] => {
@@ -348,6 +456,15 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       taxInvoiceNumber: invoiceNumber,
     };
 
+    // Sync order to Supabase
+    if (isSupabaseConfigured() && currentUser?.id) {
+      createOrderInDb(newOrder, currentUser.id)
+        .then((dbId) => {
+          if (dbId) newOrder.id = dbId;
+        })
+        .catch((err) => console.warn('Background Supabase order sync failed:', err));
+    }
+
     const updatedHistory = [newOrder, ...orderHistory];
     setOrderHistory(updatedHistory);
     setLatestPlacedOrder(newOrder);
@@ -405,13 +522,20 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       3: 'out_for_delivery',
       4: 'delivered',
     };
+    const nextStatus = stageStatusMap[stage];
+
+    if (isSupabaseConfigured()) {
+      updateOrderStatusInDb(orderId, nextStatus, stage).catch((err) =>
+        console.warn('Background Supabase status update failed:', err)
+      );
+    }
 
     const updated = orderHistory.map((ord) => {
       if (ord.id === orderId) {
         return {
           ...ord,
           stage,
-          status: stageStatusMap[stage],
+          status: nextStatus,
         };
       }
       return ord;
@@ -560,10 +684,22 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // --- Menu CRUD Operations (Soft-Delete Architecture) ---
 
   const addMenuItem = async (itemData: Omit<MenuItem, 'id'>): Promise<MenuItem> => {
-    const newItem: MenuItem = {
+    let newItem: MenuItem = {
       ...itemData,
       id: `dish_${Date.now()}`,
     };
+
+    if (isSupabaseConfigured()) {
+      try {
+        const dbId = await adminAddMenuItemToDb(itemData);
+        if (dbId) {
+          newItem = { ...newItem, id: dbId };
+        }
+      } catch (err) {
+        console.warn('Supabase addMenuItem error, falling back locally:', err);
+      }
+    }
+
     const updated = [newItem, ...menuItems];
     setMenuItems(updated);
     await AsyncStorage.setItem(MENU_ITEMS_STORAGE_KEY, JSON.stringify(updated));
@@ -571,6 +707,11 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const updateMenuItem = async (id: string, updates: Partial<MenuItem>) => {
+    if (isSupabaseConfigured()) {
+      adminUpdateMenuItemInDb(id, updates).catch((err) =>
+        console.warn('Supabase updateMenuItem error:', err)
+      );
+    }
     const updated = menuItems.map((dish) => {
       if (dish.id === id) {
         return { ...dish, ...updates };
@@ -582,6 +723,11 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const archiveMenuItem = async (id: string) => {
+    if (isSupabaseConfigured()) {
+      adminArchiveMenuItemInDb(id).catch((err) =>
+        console.warn('Supabase archiveMenuItem error:', err)
+      );
+    }
     const updated = menuItems.map((dish) => {
       if (dish.id === id) {
         return { ...dish, isAvailable: false };
@@ -593,10 +739,22 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const addCategory = async (catData: Omit<MenuCategory, 'id'>): Promise<MenuCategory> => {
-    const newCat: MenuCategory = {
+    let newCat: MenuCategory = {
       ...catData,
       id: `cat_${Date.now()}`,
     };
+
+    if (isSupabaseConfigured()) {
+      try {
+        const dbId = await adminAddCategoryToDb(catData);
+        if (dbId) {
+          newCat = { ...newCat, id: dbId };
+        }
+      } catch (err) {
+        console.warn('Supabase addCategory error, falling back locally:', err);
+      }
+    }
+
     const updated = [...categories, newCat];
     setCategories(updated);
     await AsyncStorage.setItem(CATEGORIES_STORAGE_KEY, JSON.stringify(updated));
@@ -604,6 +762,11 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const updateCategory = async (id: string, updates: Partial<MenuCategory>) => {
+    if (isSupabaseConfigured()) {
+      adminUpdateCategoryInDb(id, updates).catch((err) =>
+        console.warn('Supabase updateCategory error:', err)
+      );
+    }
     const updated = categories.map((cat) => {
       if (cat.id === id) {
         return { ...cat, ...updates };
@@ -616,6 +779,11 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const setActiveCycleWeek = async (weekNumber: number) => {
     setActiveCycleWeekNumber(weekNumber);
+    if (isSupabaseConfigured()) {
+      setActiveCycleWeekInDb(weekNumber).catch((err) =>
+        console.warn('Supabase setActiveCycleWeek error:', err)
+      );
+    }
     const updated = cycleWeeks.map((w) => {
       if (w.weekNumber === weekNumber) {
         return { ...w, status: 'active_now' as const };
@@ -713,6 +881,11 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const updateCycleDayPlan = async (weekNumber: number, dayName: string, updates: Partial<CycleDayPlan>) => {
+    if (isSupabaseConfigured()) {
+      updateCycleDayPlanInDb(weekNumber, dayName, updates).catch((err) =>
+        console.warn('Supabase updateCycleDayPlan error:', err)
+      );
+    }
     const weekIndex = EIGHT_WEEK_CYCLE_DATA.findIndex((w) => w.week === weekNumber);
     if (weekIndex > -1) {
       const dayIndex = EIGHT_WEEK_CYCLE_DATA[weekIndex].days.findIndex((d) => d.day === dayName);

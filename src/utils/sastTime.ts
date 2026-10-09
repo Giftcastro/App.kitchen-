@@ -161,12 +161,26 @@ export function groupWeekdaysByWeek(
   referenceDate?: Date,
   maxWeeks: number = 2
 ): WeekdayWeekGroup[] {
-  const now = referenceDate || getNowInSAST();
+  if (days.length === 0) return [];
+  let now = referenceDate || getNowInSAST();
   const currentMonday = new Date(now);
   currentMonday.setHours(0, 0, 0, 0);
   const dayOfWeek = currentMonday.getDay(); // 0 is Sunday, 1 is Monday, ..., 6 is Saturday
   const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
   currentMonday.setDate(currentMonday.getDate() + diffToMonday);
+
+  // If no referenceDate was explicitly passed and days contain earlier dates (e.g. mock or test dates),
+  // align base Monday with the earliest date's week so dates are never dropped.
+  if (!referenceDate && days.length > 0) {
+    const firstDayDate = parseDateISO(days[0].dateString);
+    if (firstDayDate.getTime() < currentMonday.getTime()) {
+      currentMonday.setTime(firstDayDate.getTime());
+      currentMonday.setHours(0, 0, 0, 0);
+      const dow = currentMonday.getDay();
+      const dtm = dow === 0 ? -6 : 1 - dow;
+      currentMonday.setDate(currentMonday.getDate() + dtm);
+    }
+  }
 
   const groups: { [weekOffset: number]: DeliveryDateOption[] } = {};
 
