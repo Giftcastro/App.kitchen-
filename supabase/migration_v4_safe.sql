@@ -1,11 +1,11 @@
+--- migration v4
+
 -- =====================================================================
--- KITCHEN CO. — SAFE PRODUCTION SUPABASE MIGRATION (NON-DESTRUCTIVE)
+-- KITCHEN CO.
 -- =====================================================================
--- 100% Non-destructive: No DROP TABLE, no DROP POLICY, no ON CONFLICT errors.
--- Upgrades your live database, preserving all users, profiles & logins.
+-- 1migrations v4
 -- =====================================================================
 
--- ---------- 1. Extensions ----------
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 
@@ -33,8 +33,6 @@ BEGIN
   END IF;
 END$$;
 
--- =====================================================================
--- 3. UPGRADE EXISTING TABLES WITH NEW COLUMNS (Non-Destructive)
 -- =====================================================================
 
 -- ---- companies ----
@@ -232,9 +230,9 @@ CREATE TABLE IF NOT EXISTS public.dispatch_audit_logs (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- =====================================================================
--- 4. PERFORMANCE INDEXES (Optimized for 10,000+ Daily Corporate Users)
--- =====================================================================
+
+
+
 CREATE INDEX IF NOT EXISTS idx_company_domains_domain ON public.company_domains(domain);
 CREATE INDEX IF NOT EXISTS idx_orders_user_id ON public.orders(user_id);
 CREATE INDEX IF NOT EXISTS idx_orders_target_date ON public.orders(target_delivery_date);
@@ -289,9 +287,8 @@ GRANT ALL ON public.order_disputes TO service_role;
 GRANT SELECT, INSERT ON public.dispatch_audit_logs TO authenticated;
 GRANT ALL ON public.dispatch_audit_logs TO service_role;
 
--- =====================================================================
--- 6. SECURITY DEFINER ROLE HELPER (Zero RLS Recursion)
--- =====================================================================
+
+--- RLS Recursion)
 CREATE OR REPLACE FUNCTION public.has_role(_user_id UUID, _role public.app_role)
 RETURNS BOOLEAN
 LANGUAGE sql
@@ -307,9 +304,6 @@ $$;
 
 GRANT EXECUTE ON FUNCTION public.has_role(UUID, public.app_role) TO anon, authenticated;
 
--- =====================================================================
--- 7. ROW LEVEL SECURITY (RLS) POLICIES (Safe Non-Destructive Creation)
--- =====================================================================
 ALTER TABLE public.companies             ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.company_domains       ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.delivery_locations    ENABLE ROW LEVEL SECURITY;
@@ -384,9 +378,7 @@ BEGIN
   END IF;
 END $$;
 
--- =====================================================================
--- 8. REALTIME REPLICATION (Instant WebSocket Push to App)
--- =====================================================================
+
 DO $$
 BEGIN
   BEGIN
@@ -415,9 +407,7 @@ BEGIN
   END;
 END$$;
 
--- =====================================================================
--- 9. SEED DATA (Safe Updates & Inserts Without ON CONFLICT Requirements)
--- =====================================================================
+
 
 -- ---- Companies ----
 UPDATE public.companies SET distance_km = 8.0, discount_type = 'percentage', discount_value = 10, updated_at = NOW() WHERE name = 'Intellect Design Arena';
@@ -485,7 +475,6 @@ WHERE NOT EXISTS (
   SELECT 1 FROM public.menu_categories mc WHERE UPPER(mc.name) = UPPER(v.name)
 );
 
--- ---- Menu Items with Full Ingredients & Dietary Tags ----
 UPDATE public.menu_items mi
 SET
   description = v.description,
@@ -669,8 +658,4 @@ FROM (VALUES
 WHERE NOT EXISTS (
   SELECT 1 FROM public.cycle_day_plans cdp WHERE cdp.week_number = v.week_number AND cdp.day_name = v.day_name
 );
-
--- =====================================================================
--- SUCCESS VERIFICATION
--- =====================================================================
 SELECT 'Kitchen Co. Live Database Successfully Upgraded Without Data Loss!' AS status;
