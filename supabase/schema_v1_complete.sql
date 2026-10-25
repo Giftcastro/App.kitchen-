@@ -620,119 +620,144 @@ BEGIN
   SELECT id INTO v_ecogra_id FROM public.companies WHERE name = 'eCOGRA' LIMIT 1;
   SELECT id INTO v_rcl_id FROM public.companies WHERE name = 'RCL Foods' LIMIT 1;
   SELECT id INTO v_tata_id FROM public.companies WHERE name = 'TATA Africa Holdings' LIMIT 1;
-
-  -- 1. Admin: ingrid@kyc.com
   v_uid := 'a0000000-0000-0000-0000-000000000001'::uuid;
   INSERT INTO auth.users (
     instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
-    raw_app_meta_data, raw_user_meta_data, created_at, updated_at
+    recovery_sent_at, last_sign_in_at, raw_app_meta_data, raw_user_meta_data,
+    created_at, updated_at, confirmation_token, email_change, email_change_token_new,
+    recovery_token, email_change_token_current, phone, phone_change, phone_change_token,
+    reauthentication_token, is_super_admin, is_sso_user, is_anonymous, email_change_confirm_status
   ) VALUES (
     '00000000-0000-0000-0000-000000000000', v_uid, 'authenticated', 'authenticated',
-    'ingrid@kyc.com', crypt('REMOVED', gen_salt('bf')), NOW(),
+    'ingrid@kyc.com', crypt('REMOVED', gen_salt('bf')), NOW(), NOW(), NOW(),
     '{"provider":"email","providers":["email"]}'::jsonb,
-    '{"full_name":"Ingrid van der Merwe","role":"admin"}'::jsonb, NOW(), NOW()
+    '{"full_name": "Ingrid van der Merwe", "role": "admin", "sub": "a0000000-0000-0000-0000-000000000001", "email": "ingrid@kyc.com", "email_verified": true}'::jsonb,
+    NOW(), NOW(), '', '', '', '', '', '', '', '', '', false, false, false, 0
   ) ON CONFLICT (id) DO UPDATE SET
     encrypted_password = crypt('REMOVED', gen_salt('bf')),
-    email_confirmed_at = NOW();
+    email_confirmed_at = NOW(), confirmation_token = '', recovery_token = '', email_change = '',
+    email_change_token_new = '', email_change_token_current = '', phone = '', phone_change = '',
+    phone_change_token = '', reauthentication_token = '', is_sso_user = false, is_anonymous = false, email_change_confirm_status = 0;
 
-  INSERT INTO auth.identities (id, user_id, identity_data, provider, provider_id, last_sign_in_at, created_at, updated_at)
-  VALUES (v_uid, v_uid, jsonb_build_object('sub', v_uid::text, 'email', 'ingrid@kyc.com'), 'email', 'ingrid@kyc.com', NOW(), NOW(), NOW())
-  ON CONFLICT (provider, provider_id) DO NOTHING;
+  DELETE FROM auth.identities WHERE user_id = v_uid;
+  INSERT INTO auth.identities (identity_id, id, user_id, identity_data, provider, last_sign_in_at, created_at, updated_at)
+  VALUES (gen_random_uuid(), v_uid::text, v_uid, jsonb_build_object('sub', v_uid::text, 'email', 'ingrid@kyc.com', 'email_verified', true, 'phone_verified', false), 'email', NOW(), NOW(), NOW());
 
   INSERT INTO public.profiles (id, email, full_name, phone_number, role, company_id, location_name, building_name, delivery_floor)
-  VALUES (v_uid, 'ingrid@kyc.com', 'Ingrid van der Merwe', '+27 82 999 1100', 'admin', NULL, 'Kitchen Co Headquarters', 'Central Command Kitchen', 'Executive Suite')
-  ON CONFLICT (id) DO UPDATE SET role = 'admin', full_name = EXCLUDED.full_name;
+  VALUES (v_uid, 'ingrid@kyc.com', 'Ingrid van der Merwe', '+27 82 555 0192', 'admin', NULL, 'Kitchen Co Headquarters', 'Central Command Kitchen', 'Executive Suite')
+  ON CONFLICT (id) DO UPDATE SET role = 'admin', full_name = EXCLUDED.full_name, company_id = NULL, delivery_floor = EXCLUDED.delivery_floor;
 
-  -- 2. Demo User eCOGRA: ahmed.maseko@ecogra.org (Password: REMOVED)
   v_uid := 'a0000000-0000-0000-0000-000000000002'::uuid;
   INSERT INTO auth.users (
     instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
-    raw_app_meta_data, raw_user_meta_data, created_at, updated_at
+    recovery_sent_at, last_sign_in_at, raw_app_meta_data, raw_user_meta_data,
+    created_at, updated_at, confirmation_token, email_change, email_change_token_new,
+    recovery_token, email_change_token_current, phone, phone_change, phone_change_token,
+    reauthentication_token, is_super_admin, is_sso_user, is_anonymous, email_change_confirm_status
   ) VALUES (
     '00000000-0000-0000-0000-000000000000', v_uid, 'authenticated', 'authenticated',
-    'ahmed.maseko@ecogra.org', crypt('REMOVED', gen_salt('bf')), NOW(),
+    'ahmed.maseko@ecogra.org', crypt('REMOVED', gen_salt('bf')), NOW(), NOW(), NOW(),
     '{"provider":"email","providers":["email"]}'::jsonb,
-    '{"full_name":"Ahmed Maseko","role":"user"}'::jsonb, NOW(), NOW()
+    '{"full_name": "Ahmed Maseko", "role": "user", "sub": "a0000000-0000-0000-0000-000000000002", "email": "ahmed.maseko@ecogra.org", "email_verified": true}'::jsonb,
+    NOW(), NOW(), '', '', '', '', '', '', '', '', '', false, false, false, 0
   ) ON CONFLICT (id) DO UPDATE SET
     encrypted_password = crypt('REMOVED', gen_salt('bf')),
-    email_confirmed_at = NOW();
+    email_confirmed_at = NOW(), confirmation_token = '', recovery_token = '', email_change = '',
+    email_change_token_new = '', email_change_token_current = '', phone = '', phone_change = '',
+    phone_change_token = '', reauthentication_token = '', is_sso_user = false, is_anonymous = false, email_change_confirm_status = 0;
 
-  INSERT INTO auth.identities (id, user_id, identity_data, provider, provider_id, last_sign_in_at, created_at, updated_at)
-  VALUES (v_uid, v_uid, jsonb_build_object('sub', v_uid::text, 'email', 'ahmed.maseko@ecogra.org'), 'email', 'ahmed.maseko@ecogra.org', NOW(), NOW(), NOW())
-  ON CONFLICT (provider, provider_id) DO NOTHING;
+  DELETE FROM auth.identities WHERE user_id = v_uid;
+  INSERT INTO auth.identities (identity_id, id, user_id, identity_data, provider, last_sign_in_at, created_at, updated_at)
+  VALUES (gen_random_uuid(), v_uid::text, v_uid, jsonb_build_object('sub', v_uid::text, 'email', 'ahmed.maseko@ecogra.org', 'email_verified', true, 'phone_verified', false), 'email', NOW(), NOW(), NOW());
 
   INSERT INTO public.profiles (id, email, full_name, phone_number, role, company_id, location_name, building_name, delivery_floor)
-  VALUES (v_uid, 'ahmed.maseko@ecogra.org', 'Ahmed Maseko', '+27 82 441 9021', 'user', v_ecogra_id, 'eCOGRA Rosebank Hub', 'Rosebank Office Park', 'Floor 2 (IT & Compliance Pantry)')
-  ON CONFLICT (id) DO UPDATE SET company_id = v_ecogra_id, delivery_floor = EXCLUDED.delivery_floor;
+  VALUES (v_uid, 'ahmed.maseko@ecogra.org', 'Ahmed Maseko', '+27 82 555 0192', 'user', v_ecogra_id, 'eCOGRA Rosebank Hub', 'Rosebank Office Park', 'Floor 2 (IT & Compliance Pantry)')
+  ON CONFLICT (id) DO UPDATE SET role = 'user', full_name = EXCLUDED.full_name, company_id = v_ecogra_id, delivery_floor = EXCLUDED.delivery_floor;
 
-  -- 3. Demo User RCL Foods: anele.mthembu@rclfoods.com (Password: REMOVED)
   v_uid := 'a0000000-0000-0000-0000-000000000003'::uuid;
   INSERT INTO auth.users (
     instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
-    raw_app_meta_data, raw_user_meta_data, created_at, updated_at
+    recovery_sent_at, last_sign_in_at, raw_app_meta_data, raw_user_meta_data,
+    created_at, updated_at, confirmation_token, email_change, email_change_token_new,
+    recovery_token, email_change_token_current, phone, phone_change, phone_change_token,
+    reauthentication_token, is_super_admin, is_sso_user, is_anonymous, email_change_confirm_status
   ) VALUES (
     '00000000-0000-0000-0000-000000000000', v_uid, 'authenticated', 'authenticated',
-    'anele.mthembu@rclfoods.com', crypt('REMOVED', gen_salt('bf')), NOW(),
+    'anele.mthembu@rclfoods.com', crypt('REMOVED', gen_salt('bf')), NOW(), NOW(), NOW(),
     '{"provider":"email","providers":["email"]}'::jsonb,
-    '{"full_name":"Anele Mthembu","role":"user"}'::jsonb, NOW(), NOW()
+    '{"full_name": "Anele Mthembu", "role": "user", "sub": "a0000000-0000-0000-0000-000000000003", "email": "anele.mthembu@rclfoods.com", "email_verified": true}'::jsonb,
+    NOW(), NOW(), '', '', '', '', '', '', '', '', '', false, false, false, 0
   ) ON CONFLICT (id) DO UPDATE SET
     encrypted_password = crypt('REMOVED', gen_salt('bf')),
-    email_confirmed_at = NOW();
+    email_confirmed_at = NOW(), confirmation_token = '', recovery_token = '', email_change = '',
+    email_change_token_new = '', email_change_token_current = '', phone = '', phone_change = '',
+    phone_change_token = '', reauthentication_token = '', is_sso_user = false, is_anonymous = false, email_change_confirm_status = 0;
 
-  INSERT INTO auth.identities (id, user_id, identity_data, provider, provider_id, last_sign_in_at, created_at, updated_at)
-  VALUES (v_uid, v_uid, jsonb_build_object('sub', v_uid::text, 'email', 'anele.mthembu@rclfoods.com'), 'email', 'anele.mthembu@rclfoods.com', NOW(), NOW(), NOW())
-  ON CONFLICT (provider, provider_id) DO NOTHING;
+  DELETE FROM auth.identities WHERE user_id = v_uid;
+  INSERT INTO auth.identities (identity_id, id, user_id, identity_data, provider, last_sign_in_at, created_at, updated_at)
+  VALUES (gen_random_uuid(), v_uid::text, v_uid, jsonb_build_object('sub', v_uid::text, 'email', 'anele.mthembu@rclfoods.com', 'email_verified', true, 'phone_verified', false), 'email', NOW(), NOW(), NOW());
 
   INSERT INTO public.profiles (id, email, full_name, phone_number, role, company_id, location_name, building_name, delivery_floor)
-  VALUES (v_uid, 'anele.mthembu@rclfoods.com', 'Anele Mthembu', '+27 71 884 1205', 'user', v_rcl_id, 'RCL Foods Dunkeld HQ', 'Ten Bompas Office Complex, Building 2', 'Floor 1 (Corporate Canteen Pantry)')
-  ON CONFLICT (id) DO UPDATE SET company_id = v_rcl_id, delivery_floor = EXCLUDED.delivery_floor;
+  VALUES (v_uid, 'anele.mthembu@rclfoods.com', 'Anele Mthembu', '+27 82 555 0192', 'user', v_rcl_id, 'RCL Foods Dunkeld HQ', 'Ten Bompas Office Complex, Building 2', 'Floor 1 (Corporate Canteen Pantry)')
+  ON CONFLICT (id) DO UPDATE SET role = 'user', full_name = EXCLUDED.full_name, company_id = v_rcl_id, delivery_floor = EXCLUDED.delivery_floor;
 
-  -- 4. Demo User TATA Africa: tamryn.louw@tataafrica.com (Password: REMOVED)
   v_uid := 'a0000000-0000-0000-0000-000000000004'::uuid;
   INSERT INTO auth.users (
     instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
-    raw_app_meta_data, raw_user_meta_data, created_at, updated_at
+    recovery_sent_at, last_sign_in_at, raw_app_meta_data, raw_user_meta_data,
+    created_at, updated_at, confirmation_token, email_change, email_change_token_new,
+    recovery_token, email_change_token_current, phone, phone_change, phone_change_token,
+    reauthentication_token, is_super_admin, is_sso_user, is_anonymous, email_change_confirm_status
   ) VALUES (
     '00000000-0000-0000-0000-000000000000', v_uid, 'authenticated', 'authenticated',
-    'tamryn.louw@tataafrica.com', crypt('REMOVED', gen_salt('bf')), NOW(),
+    'tamryn.louw@tataafrica.com', crypt('REMOVED', gen_salt('bf')), NOW(), NOW(), NOW(),
     '{"provider":"email","providers":["email"]}'::jsonb,
-    '{"full_name":"Tamryn Louw","role":"user"}'::jsonb, NOW(), NOW()
+    '{"full_name": "Tamryn Louw", "role": "user", "sub": "a0000000-0000-0000-0000-000000000004", "email": "tamryn.louw@tataafrica.com", "email_verified": true}'::jsonb,
+    NOW(), NOW(), '', '', '', '', '', '', '', '', '', false, false, false, 0
   ) ON CONFLICT (id) DO UPDATE SET
     encrypted_password = crypt('REMOVED', gen_salt('bf')),
-    email_confirmed_at = NOW();
+    email_confirmed_at = NOW(), confirmation_token = '', recovery_token = '', email_change = '',
+    email_change_token_new = '', email_change_token_current = '', phone = '', phone_change = '',
+    phone_change_token = '', reauthentication_token = '', is_sso_user = false, is_anonymous = false, email_change_confirm_status = 0;
 
-  INSERT INTO auth.identities (id, user_id, identity_data, provider, provider_id, last_sign_in_at, created_at, updated_at)
-  VALUES (v_uid, v_uid, jsonb_build_object('sub', v_uid::text, 'email', 'tamryn.louw@tataafrica.com'), 'email', 'tamryn.louw@tataafrica.com', NOW(), NOW(), NOW())
-  ON CONFLICT (provider, provider_id) DO NOTHING;
+  DELETE FROM auth.identities WHERE user_id = v_uid;
+  INSERT INTO auth.identities (identity_id, id, user_id, identity_data, provider, last_sign_in_at, created_at, updated_at)
+  VALUES (gen_random_uuid(), v_uid::text, v_uid, jsonb_build_object('sub', v_uid::text, 'email', 'tamryn.louw@tataafrica.com', 'email_verified', true, 'phone_verified', false), 'email', NOW(), NOW(), NOW());
 
   INSERT INTO public.profiles (id, email, full_name, phone_number, role, company_id, location_name, building_name, delivery_floor)
-  VALUES (v_uid, 'tamryn.louw@tataafrica.com', 'Tamryn Louw', '+27 83 227 4991', 'user', v_tata_id, 'TATA Sandton Towers', '140 West Street Building, Tower B', 'Tower B, Floor 4 (Holding Operations Staging)')
-  ON CONFLICT (id) DO UPDATE SET company_id = v_tata_id, delivery_floor = EXCLUDED.delivery_floor;
+  VALUES (v_uid, 'tamryn.louw@tataafrica.com', 'Tamryn Louw', '+27 82 555 0192', 'user', v_tata_id, 'TATA Sandton Towers', '140 West Street Building, Tower B', 'Tower B, Floor 4 (Holding Operations Staging)')
+  ON CONFLICT (id) DO UPDATE SET role = 'user', full_name = EXCLUDED.full_name, company_id = v_tata_id, delivery_floor = EXCLUDED.delivery_floor;
 
-  -- 5. Chef: chef@kitchenco.co.za (Password: REMOVED)
   v_uid := 'a0000000-0000-0000-0000-000000000005'::uuid;
   INSERT INTO auth.users (
     instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
-    raw_app_meta_data, raw_user_meta_data, created_at, updated_at
+    recovery_sent_at, last_sign_in_at, raw_app_meta_data, raw_user_meta_data,
+    created_at, updated_at, confirmation_token, email_change, email_change_token_new,
+    recovery_token, email_change_token_current, phone, phone_change, phone_change_token,
+    reauthentication_token, is_super_admin, is_sso_user, is_anonymous, email_change_confirm_status
   ) VALUES (
     '00000000-0000-0000-0000-000000000000', v_uid, 'authenticated', 'authenticated',
-    'chef@kitchenco.co.za', crypt('REMOVED', gen_salt('bf')), NOW(),
+    'chef@kitchenco.co.za', crypt('REMOVED', gen_salt('bf')), NOW(), NOW(), NOW(),
     '{"provider":"email","providers":["email"]}'::jsonb,
-    '{"full_name":"Executive Chef Marco","role":"chef"}'::jsonb, NOW(), NOW()
+    '{"full_name": "Executive Chef Marco", "role": "chef", "sub": "a0000000-0000-0000-0000-000000000005", "email": "chef@kitchenco.co.za", "email_verified": true}'::jsonb,
+    NOW(), NOW(), '', '', '', '', '', '', '', '', '', false, false, false, 0
   ) ON CONFLICT (id) DO UPDATE SET
     encrypted_password = crypt('REMOVED', gen_salt('bf')),
-    email_confirmed_at = NOW();
+    email_confirmed_at = NOW(), confirmation_token = '', recovery_token = '', email_change = '',
+    email_change_token_new = '', email_change_token_current = '', phone = '', phone_change = '',
+    phone_change_token = '', reauthentication_token = '', is_sso_user = false, is_anonymous = false, email_change_confirm_status = 0;
 
-  INSERT INTO auth.identities (id, user_id, identity_data, provider, provider_id, last_sign_in_at, created_at, updated_at)
-  VALUES (v_uid, v_uid, jsonb_build_object('sub', v_uid::text, 'email', 'chef@kitchenco.co.za'), 'email', 'chef@kitchenco.co.za', NOW(), NOW(), NOW())
-  ON CONFLICT (provider, provider_id) DO NOTHING;
+  DELETE FROM auth.identities WHERE user_id = v_uid;
+  INSERT INTO auth.identities (identity_id, id, user_id, identity_data, provider, last_sign_in_at, created_at, updated_at)
+  VALUES (gen_random_uuid(), v_uid::text, v_uid, jsonb_build_object('sub', v_uid::text, 'email', 'chef@kitchenco.co.za', 'email_verified', true, 'phone_verified', false), 'email', NOW(), NOW(), NOW());
 
   INSERT INTO public.profiles (id, email, full_name, phone_number, role, company_id, location_name, building_name, delivery_floor)
-  VALUES (v_uid, 'chef@kitchenco.co.za', 'Executive Chef Marco', '+27 82 888 4411', 'chef', NULL, 'Kitchen Co Commercial Kitchen', 'Central Production Facility', 'Executive Kitchen Station')
-  ON CONFLICT (id) DO UPDATE SET role = 'chef', full_name = EXCLUDED.full_name;
+  VALUES (v_uid, 'chef@kitchenco.co.za', 'Executive Chef Marco', '+27 82 555 0192', 'chef', NULL, 'Kitchen Co Commercial Kitchen', 'Central Production Facility', 'Executive Kitchen Station')
+  ON CONFLICT (id) DO UPDATE SET role = 'chef', full_name = EXCLUDED.full_name, company_id = NULL, delivery_floor = EXCLUDED.delivery_floor;
+
+  UPDATE auth.users SET confirmation_token = COALESCE(confirmation_token, ''), recovery_token = COALESCE(recovery_token, ''), email_change = COALESCE(email_change, ''), email_change_token_new = COALESCE(email_change_token_new, ''), email_change_token_current = COALESCE(email_change_token_current, ''), phone = COALESCE(phone, ''), phone_change = COALESCE(phone_change, ''), phone_change_token = COALESCE(phone_change_token, ''), reauthentication_token = COALESCE(reauthentication_token, ''), is_sso_user = COALESCE(is_sso_user, false), is_anonymous = COALESCE(is_anonymous, false), email_change_confirm_status = COALESCE(email_change_confirm_status, 0);
 END$$;
 
--- ---------------------------------------------------------------------
 -- 10. SEED DATA: MENU CATEGORIES & HERO IMAGES
 -- CIAO ITALY IS DISPLAY ORDER 1
 -- ---------------------------------------------------------------------
