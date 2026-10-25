@@ -62,7 +62,7 @@ export const CorporateWhitelistTab: React.FC = () => {
 
     const discountNum = parseFloat(discountPercentageInput) || 0;
     const cleanDomain = primaryDomain.replace(/^@/, '').trim().toLowerCase();
-    const loc = deliveryLocation.trim() || 'Sandhurst Building 1, Floor 3';
+    const loc = deliveryLocation.trim() || 'Corporate Campus Reception';
 
     await addCorporateAccount(companyName.trim(), cleanDomain, [loc], distNum, 'percentage', discountNum);
 
@@ -241,34 +241,7 @@ export const CorporateWhitelistTab: React.FC = () => {
                 </TouchableOpacity>
               </View>
 
-              {/* Allowed Domain Suffixes */}
-              <View style={styles.domainSection}>
-                <Text style={[styles.blockLabel, { color: theme.textSecondary }]}>APPROVED EMAIL DOMAINS:</Text>
-                <View style={styles.domainsRow}>
-                  {account.domains.map((dom) => (
-                    <View
-                      key={dom}
-                      style={[styles.domainPill, { backgroundColor: theme.surfaceHighlight, borderColor: theme.surfaceBorderLight }]}
-                    >
-                      <Ionicons name="shield-checkmark" size={12} color={theme.success} />
-                      <Text style={[styles.domainText, { color: theme.textPrimary }]}>@{dom}</Text>
-                    </View>
-                  ))}
 
-                  <TouchableOpacity
-                    onPress={() => {
-                      setSelectedAccountId(account.id);
-                      setIsAddDomainOpen(true);
-                    }}
-                    style={[styles.addDomainBtn, { borderColor: theme.primary }]}
-                  >
-                    <Ionicons name="add" size={12} color={theme.primary} />
-                    <Text style={[styles.addDomainBtnText, { color: theme.primary }]}>+ Domain</Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-
-              <View style={[styles.divider, { backgroundColor: theme.surfaceBorder }]} />
 
               {/* Designated Delivery Locations */}
               <View style={styles.locationsSection}>
@@ -341,7 +314,7 @@ export const CorporateWhitelistTab: React.FC = () => {
               <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Corporate Building & Floor Location</Text>
               <TextInput
                 style={[styles.modalInput, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder, color: theme.textPrimary }]}
-                placeholder="e.g. 11 Alice Lane, Sandhurst, Building 1, Floor 3"
+                placeholder="e.g. 10 Katherine Street, Building 2, Floor 3"
                 placeholderTextColor={theme.textMuted}
                 value={deliveryLocation}
                 onChangeText={setDeliveryLocation}

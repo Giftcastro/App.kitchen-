@@ -329,9 +329,9 @@ export async function shareText(text: string, title: string): Promise<void> {
 
 // ── Invoice Formatter ──────────────────────────────────────────────────
 
-export const SUPPLIER_NAME = 'Your KitchenCO (Pty) Ltd';
-export const SUPPLIER_VAT = 'Reg No: 2024/104928/07 | VAT Reg No: 4910298412';
-export const SUPPLIER_ADDRESS = '11 Alice Lane, Sandton, Johannesburg, 2196 | Phone: +27 11 883 0000';
+export const SUPPLIER_NAME = 'Kitchen Co. (Pty) Ltd';
+export const SUPPLIER_VAT = 'VAT Reg No: 4910298412 | Reg No: 2024/104928/07';
+export const SUPPLIER_ADDRESS = 'Corporate Culinary Hub, Sandton, 2196 | +27 11 883 0000';
 export const VAT_RATE = 0.15;
-export const INVOICE_BILLING_EMAIL = 'jotshava@icloud.com';
-export const INVOICE_SUPPORT_EMAIL = 'jotshava@icloud.com';
+export const INVOICE_BILLING_EMAIL = 'tax@yourkitchenco.co.za';
+export const INVOICE_SUPPORT_EMAIL = 'orders@yourkitchenco.co.za';

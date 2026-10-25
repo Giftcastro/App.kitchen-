@@ -148,7 +148,7 @@ export const AuthScreen: React.FC = () => {
     setIsForgotBusy(false);
     Alert.alert(
       'Password Reset Dispatched',
-      `A password reset link has been dispatched to ${forgotEmail.trim()}.\n\n(Testing notice: Process routed to jotshava@icloud.com)`,
+      `A password reset link has been dispatched to ${forgotEmail.trim()}. Please check your email inbox to reset your password.`,
       [
         {
           text: 'Return to Sign In',
@@ -387,7 +387,7 @@ export const AuthScreen: React.FC = () => {
                 >
                   <Ionicons name="sparkles-outline" size={13} color={theme.textMuted} />
                   <Text style={[styles.demoToggleText, { color: theme.textMuted }]}>
-                    {showDemoOptions ? 'Hide Demo Options' : 'Demo Mode'}
+                    {showDemoOptions ? 'Hide' : 'Demo Mode'}
                   </Text>
                   <Ionicons name={showDemoOptions ? 'chevron-up' : 'chevron-down'} size={13} color={theme.textMuted} />
                 </TouchableOpacity>

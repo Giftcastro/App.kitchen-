@@ -45,3 +45,5 @@ yarn-error.*
 # Project documentation & architecture models (local only)
 PROJECT.md
 PROJECT_V1_MODEL.md
+
+.idea/

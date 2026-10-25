@@ -49,7 +49,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 }) => {
   const { theme, isDark, themeMode, setThemeMode, brandTheme, setBrandTheme, brandThemes } = useTheme();
   const { currentUser, updateDropoffFloor, updateUserProfile, signOut } = useAuth();
-  const { orderHistory, corporateAccounts } = useCart();
+  const {
+    orderHistory,
+    corporateAccounts,
+    broadcastMessages,
+    unreadBroadcastCount,
+    markBroadcastsAsRead,
+  } = useCart();
 
   // Modals
   const [isAvatarModalOpen, setIsAvatarModalOpen] = useState<boolean>(false);
@@ -76,40 +82,21 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   ) || corporateAccounts[0];
   const availableFloors = userCompany?.locations || [];
 
-  // Mock messages across the 3 channels
-  const messages: BroadcastNotification[] = useMemo(() => [
-    {
-      id: 'msg_kc_1',
-      title: 'Spring Culinary Menu Activated',
-      body: 'Our Mediterranean pantry selections and rotating week cycles are now live across Sandton dispatch stations.',
-      targetAudience: 'all',
-      sentAt: '2026-10-24 09:00',
-      recipientCount: 230,
-      channel: 'kitchenco',
-    },
-    {
-      id: 'msg_corp_1',
-      title: `${userCompany?.companyName || 'Corporate'} Catering Benefit`,
-      body: `Your company meal subsidy of R25.00 per dish is automatically applied at checkout for all scheduled weekday deliveries.`,
-      targetAudience: 'company',
-      companyId: userCompany?.id,
-      sentAt: '2026-10-23 11:30',
-      recipientCount: 88,
-      channel: 'company',
-    },
-    {
-      id: 'msg_me_1',
-      title: 'Scheduled Drop-off Confirmation',
-      body: `Good morning ${currentUser?.fullName || 'Alex'}! Your meal will arrive at ${currentUser?.deliveryFloor || 'Floor 3 Reception Pantry'} strictly at 12:00 PM SAST.`,
-      targetAudience: 'user',
-      targetUserId: currentUser?.id,
-      sentAt: '2026-10-25 08:30',
-      recipientCount: 1,
-      channel: 'me',
-    },
-  ], [userCompany, currentUser]);
-
-  const filteredMessages = messages.filter((m) => m.channel === messageChannel);
+  // Filter messages dynamically from Supabase
+  const filteredMessages = useMemo(() => {
+    return broadcastMessages.filter((m) => {
+      if (messageChannel === 'kitchenco') {
+        return m.channel === 'kitchenco' || m.targetAudience === 'all' || m.targetAudience === 'All Customers';
+      }
+      if (messageChannel === 'company') {
+        return m.channel === 'company' || (userCompany?.companyName && m.targetAudience.includes(userCompany.companyName));
+      }
+      if (messageChannel === 'me') {
+        return m.channel === 'me' || m.targetAudience.startsWith('Active');
+      }
+      return true;
+    });
+  }, [broadcastMessages, messageChannel, userCompany]);
 
   // Avatar helper
   const selectedAvatar = AVATARS.find((a) => a.id === currentUser?.avatarId) || AVATARS[0];
@@ -122,11 +109,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const handleSupportContact = () => {
     Alert.alert(
       'Kitchen Co. Support Desk',
-      'Sandton Central Culinary Concierge:\n\nEmail: jotshava@icloud.com\nTel: +27 11 883 0000',
+      'Sandton Central Culinary Concierge:\n\nEmail: orders@yourkitchenco.co.za\nTel: +27 11 883 0000',
       [
         {
           text: 'Send Email',
-          onPress: () => Linking.openURL('mailto:jotshava@icloud.com?subject=Kitchen%20Co%20Inquiry'),
+          onPress: () => Linking.openURL('mailto:orders@yourkitchenco.co.za?subject=Kitchen%20Co%20Inquiry'),
         },
         { text: 'Cancel', style: 'cancel' },
       ]
@@ -150,7 +137,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     setComplaintBody('');
     Alert.alert(
       'Complaint Ticket Lodged',
-      `Ticket reference ${ticketRef} has been assigned.\nOur culinary dispatch officer will contact you directly at ${currentUser?.email} (CC: jotshava@icloud.com).`,
+      `Ticket reference ${ticketRef} has been assigned.\nOur culinary dispatch officer will contact you directly at ${currentUser?.email} (CC: orders@yourkitchenco.co.za).`,
       [{ text: 'OK' }]
     );
   };
@@ -197,15 +184,15 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
             <View style={styles.profileInfo}>
               <Text style={[styles.fullName, { color: theme.textPrimary }]}>
-                {currentUser?.fullName || 'Alex Van Der Berg'}
+                {currentUser?.fullName || 'Corporate Client'}
               </Text>
               <Text style={[styles.emailText, { color: theme.textSecondary }]}>
-                {currentUser?.email || 'alex@example.com'}
+                {currentUser?.email || 'client@example.com'}
               </Text>
 
               <View style={[styles.roleBadge, { backgroundColor: theme.subtleFillStrong }]}>
                 <Text style={[styles.roleBadgeText, { color: theme.primary }]}>
-                  {currentUser?.role === 'admin' ? 'Executive Kitchen Admin' : 'Corporate Gourmet Client'}
+                  {currentUser?.role === 'admin' ? 'Executive Kitchen Admin' : currentUser?.role === 'chef' ? 'Head Chef Ops' : 'Corporate Gourmet Client'}
                 </Text>
               </View>
             </View>
@@ -215,7 +202,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         {/* 2. Messages (1-Directional Communications) */}
         <TouchableOpacity
           activeOpacity={0.8}
-          onPress={() => setIsMessagesModalOpen(true)}
+          onPress={() => {
+            setIsMessagesModalOpen(true);
+            markBroadcastsAsRead();
+          }}
           style={[styles.card, styles.messagesBannerCard, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}
         >
           <View style={styles.messagesBannerLeft}>
@@ -231,7 +221,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               </Text>
             </View>
           </View>
-          <Ionicons name="chevron-forward" size={18} color={theme.textMuted} />
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            {unreadBroadcastCount > 0 ? (
+              <View style={[styles.unreadBadge, { backgroundColor: theme.error, marginRight: 8 }]}>
+                <Text style={styles.unreadBadgeText}>{unreadBroadcastCount} New</Text>
+              </View>
+            ) : null}
+            <Ionicons name="chevron-forward" size={18} color={theme.textMuted} />
+          </View>
         </TouchableOpacity>
 
         {/* 3. Designated Drop-off Point & Workplace Info */}
@@ -244,7 +241,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               <View style={{ marginLeft: 10 }}>
                 <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Assigned Company</Text>
                 <Text style={[styles.fieldValue, { color: theme.textPrimary }]}>
-                  {userCompany?.companyName || currentUser?.companyName || 'Intellect Design Arena'}
+                  {userCompany?.companyName || currentUser?.companyName || 'Corporate Partner'}
                 </Text>
               </View>
             </View>
@@ -259,7 +256,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               <View style={{ marginLeft: 10 }}>
                 <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Drop-off Location</Text>
                 <Text style={[styles.fieldValue, { color: theme.textPrimary }]}>
-                  {userCompany?.locations[0] || '11 Alice Lane, Sandhurst, Building 1'}
+                  {currentUser?.locationName || userCompany?.locations[0] || currentUser?.buildingName || 'Corporate Campus'}
                 </Text>
               </View>
             </View>
@@ -429,7 +426,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               <View style={{ marginLeft: 10 }}>
                 <Text style={[styles.menuNavTitle, { color: theme.textPrimary }]}>Contact Kitchen Desk</Text>
                 <Text style={[styles.menuNavSubtitle, { color: theme.textSecondary }]}>
-                  jotshava@icloud.com • +27 11 883 0000
+                  orders@yourkitchenco.co.za • +27 11 883 0000
                 </Text>
               </View>
             </View>
@@ -1225,6 +1222,18 @@ const styles = StyleSheet.create({
   confirmModalActionText: {
     color: '#FFFFFF',
     fontSize: 13,
+    fontWeight: '700',
+  },
+  unreadBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  unreadBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 11,
     fontWeight: '700',
   },
 });

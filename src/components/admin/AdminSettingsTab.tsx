@@ -23,7 +23,7 @@ export const AdminSettingsTab: React.FC = () => {
   const { currentUser, signOut } = useAuth();
 
   const [pushNotifications, setPushNotifications] = useState(true);
-  const [dispatchEmail, setDispatchEmail] = useState('jotshava@icloud.com');
+  const [dispatchEmail, setDispatchEmail] = useState(currentUser?.email || 'admin@yourkitchenco.co.za');
   const [isSaved, setIsSaved] = useState(false);
   const [isSignOutModalOpen, setIsSignOutModalOpen] = useState(false);
 
@@ -66,17 +66,24 @@ export const AdminSettingsTab: React.FC = () => {
       <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
         <View style={styles.accountRow}>
           <View style={[styles.avatarCircle, { backgroundColor: theme.brandGold }]}>
-            <Text style={{ fontSize: 18, color: theme.onBrandGold, fontWeight: '800' }}>JM</Text>
+            <Text style={{ fontSize: 18, color: theme.onBrandGold, fontWeight: '800' }}>
+              {(currentUser?.fullName || 'Admin')
+                .split(' ')
+                .map((n) => n[0])
+                .slice(0, 2)
+                .join('')
+                .toUpperCase()}
+            </Text>
           </View>
           <View style={{ flex: 1, gap: 2 }}>
             <Text style={[styles.accountName, { color: theme.textPrimary }]}>
-              {currentUser?.fullName || 'Jotshava M.'}
+              {currentUser?.fullName || 'Kitchen Co Administrator'}
             </Text>
             <Text style={[styles.accountRole, { color: theme.brandGold }]}>
               Admin · System Administrator
             </Text>
             <Text style={[styles.accountEmail, { color: theme.textSecondary }]}>
-              {currentUser?.email || 'jotshava@icloud.com'}
+              {currentUser?.email || 'admin@yourkitchenco.co.za'}
             </Text>
           </View>
         </View>
@@ -102,7 +109,7 @@ export const AdminSettingsTab: React.FC = () => {
             value={dispatchEmail}
             onChangeText={setDispatchEmail}
             keyboardType="email-address"
-            placeholder="jotshava@icloud.com"
+            placeholder="admin@yourkitchenco.co.za"
             placeholderTextColor={theme.textMuted}
             style={[styles.input, { backgroundColor: theme.background, borderColor: theme.surfaceBorder, color: theme.textPrimary }]}
           />

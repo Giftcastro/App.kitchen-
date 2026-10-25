@@ -191,9 +191,9 @@ export class KitchenExports {
       }
       pdf.mono(`  Delivery Fee:                         R ${(o.deliveryFee || 0).toFixed(2).padStart(8)}`, 9);
       pdf.rule(50);
-      pdf.mono(`  TOTAL PAID (incl. 15% VAT):           R ${o.totalPaid.toFixed(2).padStart(8)}`, 10);
+      pdf.mono(`  TOTAL PAID (Strictly 0% VAT):         R ${o.totalPaid.toFixed(2).padStart(8)}`, 10);
       pdf.blank(6);
-      pdf.text('Enquiries: jotshava@icloud.com | +27 11 883 0000', 8);
+      pdf.text('Enquiries: orders@yourkitchenco.co.za | +27 11 883 0000', 8);
     }
 
     await sharePdf(`Invoices_${this.fileStamp()}`, pdf, 'Invoices');

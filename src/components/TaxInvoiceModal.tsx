@@ -11,7 +11,10 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeContext';
+import { useAuth } from '../context/AuthContext';
+import { useCart } from '../context/CartContext';
 import { OrderHistoryItem } from '../types';
+import { PdfWriter, sharePdf } from '../services/export';
 
 interface TaxInvoiceModalProps {
   visible: boolean;
@@ -25,15 +28,103 @@ export const TaxInvoiceModal: React.FC<TaxInvoiceModalProps> = ({
   onClose,
 }) => {
   const { theme } = useTheme();
+  const { currentUser } = useAuth();
+  const { corporateAccounts } = useCart();
 
   if (!visible || !order) return null;
 
-  const handleDownloadPDF = () => {
-    Alert.alert(
-      'Tax Invoice Download',
-      `SARS Compliant Tax Invoice ${order.taxInvoiceNumber} has been formatted. PDF download will be exported to your device documents.`,
-      [{ text: 'OK' }]
-    );
+  // Resolve customer, company and location dynamically
+  const customerName = order.customerName || currentUser?.fullName || 'Corporate Customer';
+  const customerEmail = order.customerEmail || currentUser?.email || '';
+
+  const matchedCompany = corporateAccounts.find(
+    (c) =>
+      c.companyName === order.companyName ||
+      (order.companyLocation && order.companyLocation.includes(c.companyName))
+  );
+
+  const companyName =
+    order.companyName ||
+    matchedCompany?.companyName ||
+    currentUser?.companyName ||
+    'Corporate Partner';
+
+  const locationAddress =
+    order.companyLocation ||
+    matchedCompany?.locations?.[0] ||
+    currentUser?.buildingName ||
+    currentUser?.locationName ||
+    'Corporate Campus';
+
+  const dropoffFloor = order.deliveryFloor || currentUser?.deliveryFloor || 'Corporate Canteen Pantry';
+  const deliveryTimeStr = `${order.deliveryDateFormatted || order.targetDeliveryDate} • ${order.deliverySlot || '12:00 PM Sharp'}`;
+
+  const handleDownloadPDF = async () => {
+    try {
+      const pdf = new PdfWriter();
+      pdf.heading('KITCHEN CO. (PTY) LTD', 15, 2);
+      pdf.text('VAT Reg No: 4910298412 | Reg No: 2024/104928/07', 8, 2);
+      pdf.text('Corporate Culinary Hub, Sandton, 2196 | orders@yourkitchenco.co.za', 8, 8);
+
+      pdf.heading('SARS TAX INVOICE', 16, 2);
+      pdf.text(
+        `Invoice No: ${order.taxInvoiceNumber}   Order Ref: #${order.orderNumber}   Status: ${order.status.toUpperCase()}`,
+        9,
+        2
+      );
+      pdf.text(
+        `Date Issued: ${order.createdAt ? order.createdAt.slice(0, 10) : order.targetDeliveryDate}   Payment: ${order.paymentMethod || 'Instant EFT'}`,
+        9,
+        8
+      );
+
+      pdf.subHeading('BILLED & DELIVERED TO', 10, 2);
+      pdf.text(`Client: ${customerName}`, 9);
+      if (customerEmail) pdf.text(`Email: ${customerEmail}`, 9);
+      pdf.text(`Corporate Account: ${companyName}`, 9);
+      pdf.text(`Delivery Location: ${locationAddress}`, 9);
+      if (dropoffFloor) pdf.text(`Drop-off Floor: ${dropoffFloor}`, 9);
+      pdf.text(`Scheduled Delivery: ${deliveryTimeStr}`, 9, 8);
+
+      pdf.subHeading('ORDER LINE ITEMS', 10, 2);
+      for (const item of order.items) {
+        const addOnsStr =
+          item.selectedAddOns && item.selectedAddOns.length > 0
+            ? ` (+${item.selectedAddOns.map((a) => a.name).join(', ')})`
+            : '';
+        const sizeStr = item.size === 'large' ? ' (Large)' : '';
+        const label = `  ${item.quantity}x ${item.menuItem.name}${sizeStr}${addOnsStr}`;
+        pdf.mono(
+          label.padEnd(46).slice(0, 46) + ` R ${item.totalPrice.toFixed(2).padStart(8)}`,
+          9
+        );
+        if (item.allergyNotes) {
+          pdf.mono(`      * Allergy / Note: ${item.allergyNotes}`, 8);
+        }
+      }
+
+      pdf.blank(4);
+      pdf.rule(56);
+      pdf.mono(`  Meal Subtotal:                        R ${order.itemSubtotal.toFixed(2).padStart(8)}`, 9);
+      if (order.discountZar && order.discountZar > 0) {
+        pdf.mono(`  Corporate Subsidy/Discount:          -R ${order.discountZar.toFixed(2).padStart(8)}`, 9);
+      }
+      pdf.mono(`  Corporate Delivery Fee:               R ${order.deliveryFee.toFixed(2).padStart(8)}`, 9);
+      pdf.rule(56);
+      pdf.mono(`  TOTAL PAID (Strictly 0% VAT):         R ${order.totalPaid.toFixed(2).padStart(8)}`, 10);
+      pdf.blank(6);
+      pdf.text(`Payment Audit: Verified via ${order.paymentMethod} | Ref: ${order.paymentReference}`, 8, 4);
+      pdf.text('Enquiries: orders@yourkitchenco.co.za | +27 11 883 0000', 8);
+
+      await sharePdf(
+        `SARS_Tax_Invoice_${order.taxInvoiceNumber}`,
+        pdf,
+        `Tax Invoice ${order.taxInvoiceNumber}`
+      );
+    } catch (e: any) {
+      console.warn('PDF export failed:', e);
+      Alert.alert('Download Error', 'Could not generate PDF export. Please try again.');
+    }
   };
 
   return (
@@ -69,10 +160,18 @@ export const TaxInvoiceModal: React.FC<TaxInvoiceModalProps> = ({
 
               <View style={styles.detailBlock}>
                 <Text style={[styles.sectionHeading, { color: theme.primary }]}>CUSTOMER & DROP-OFF</Text>
-                <Text style={[styles.boldText, { color: theme.textPrimary }]}>Intellect Design Arena (Corporate Partner)</Text>
-                <Text style={[styles.metaText, { color: theme.textSecondary }]}>11 Alice Lane, Sandhurst, Building 1</Text>
-                <Text style={[styles.metaText, { color: theme.textSecondary }]}>{order.deliveryFloor}</Text>
-                <Text style={[styles.metaText, { color: theme.textSecondary }]}>Scheduled Delivery: {order.deliveryDateFormatted} • 12:00 PM</Text>
+                <Text style={[styles.boldText, { color: theme.textPrimary }]}>
+                  {customerName} {customerEmail ? `(${customerEmail})` : ''}
+                </Text>
+                <Text style={[styles.metaText, { color: theme.textSecondary }]}>
+                  {companyName} • {locationAddress}
+                </Text>
+                {dropoffFloor ? (
+                  <Text style={[styles.metaText, { color: theme.textSecondary }]}>{dropoffFloor}</Text>
+                ) : null}
+                <Text style={[styles.metaText, { color: theme.textSecondary }]}>
+                  Scheduled Delivery: {deliveryTimeStr}
+                </Text>
               </View>
             </View>
 

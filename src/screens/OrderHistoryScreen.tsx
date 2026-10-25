@@ -264,7 +264,7 @@ export const OrderHistoryScreen: React.FC<OrderHistoryScreenProps> = ({
                 Today's Lunch Drop is Confirmed
               </Text>
               <Text style={[styles.morningNoticeSub, { color: theme.textSecondary }]}>
-                Chef is batch prepping in Sandhurst. Tap to view 8:00 AM details.
+                Chef is batch prepping in the central kitchen. Tap to view 8:00 AM details.
               </Text>
             </View>
             <Ionicons name="chevron-forward" size={16} color={theme.textSecondary} />
@@ -407,7 +407,7 @@ export const OrderHistoryScreen: React.FC<OrderHistoryScreenProps> = ({
                         Non-Delivery Ticket: {order.dispute.supportTicketRef}
                       </Text>
                       <Text style={[styles.disputeStatus, { color: theme.textSecondary }]}>
-                        Status: Kitchen Support Desk is reviewing the Sandhurst batch manifest.
+                        Status: Kitchen Support Desk is reviewing the central dispatch batch manifest.
                       </Text>
                     </View>
                   </View>
@@ -529,7 +529,7 @@ export const OrderHistoryScreen: React.FC<OrderHistoryScreenProps> = ({
       <DisputeModal
         visible={Boolean(disputeOrder)}
         order={disputeOrder}
-        userEmail={currentUser?.email || 'alex.vanderberg@intellectdesign.com'}
+        userEmail={currentUser?.email || ''}
         userName={currentUser?.fullName || 'Alex Van Der Berg'}
         onClose={() => setDisputeOrder(null)}
         onConfirmDispute={reportOrderNonDelivery}
@@ -586,7 +586,7 @@ export const OrderHistoryScreen: React.FC<OrderHistoryScreenProps> = ({
               Today's Lunch Drop is Confirmed!
             </Text>
             <Text style={[styles.noticeSub, { color: theme.textSecondary }]}>
-              Our Sandhurst central kitchen commenced batch cooking at 8:00 AM SAST. Your scheduled lunch order is locked in for 12:00 PM dropoff.
+              Our central kitchen commenced batch cooking at 8:00 AM SAST. Your scheduled lunch order is locked in for 12:00 PM dropoff.
             </Text>
 
             {todayOrders[0] && (

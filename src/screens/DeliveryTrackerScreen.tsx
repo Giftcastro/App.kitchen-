@@ -536,7 +536,7 @@ export const DeliveryTrackerScreen: React.FC<DeliveryTrackerScreenProps> = ({
       <DisputeModal
         visible={!!disputeOrder}
         order={disputeOrder}
-        userEmail={currentUser?.email || 'alex@intellectdesign.com'}
+        userEmail={currentUser?.email || ''}
         userName={currentUser?.fullName || 'Alex Vance'}
         onClose={() => setDisputeOrder(null)}
         onConfirmDispute={async (orderId: string, reason: string) => {

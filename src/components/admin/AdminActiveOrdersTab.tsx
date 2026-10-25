@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   View,
   Text,
@@ -26,6 +26,10 @@ export const AdminActiveOrdersTab: React.FC = () => {
   // Local state for orders (to allow instant status updates and simulation)
   const [localOrders, setLocalOrders] = useState<OrderHistoryItem[]>(orderHistory);
 
+  useEffect(() => {
+    setLocalOrders(orderHistory);
+  }, [orderHistory]);
+
   // Active filters
   const [selectedCompany, setSelectedCompany] = useState<string>(ALL_COMPANIES);
   const [selectedDate, setSelectedDate] = useState<string>(ALL_DATES);
@@ -43,20 +47,23 @@ export const AdminActiveOrdersTab: React.FC = () => {
   // Confirmation Modal state for bulk delivery
   const [isBulkConfirmOpen, setIsBulkConfirmOpen] = useState<boolean>(false);
 
-  // Build row items with company details resolved
+  // Build row items with real customer and company details resolved
   const rows: AdminActiveOrderRow[] = useMemo(() => {
     return localOrders.map((o) => {
       const company =
+        o.companyName ||
         corporateAccounts.find((c) => o.companyLocation?.includes(c.companyName))?.companyName ||
         corporateAccounts[0]?.companyName ||
-        'Intellect Design Arena';
+        'Corporate Partner';
 
-      const customerName = 'Jotshava M. (jotshava@icloud.com)';
+      const customerName = o.customerName
+        ? `${o.customerName}${o.customerEmail ? ` (${o.customerEmail})` : ''}`
+        : 'Corporate Customer';
 
       return {
         order: o,
         companyName: company,
-        locationName: o.companyLocation || 'Sandhurst Building 1',
+        locationName: o.companyLocation || 'Corporate Campus',
         customerName,
         deliveryDateLabel: o.deliveryDateFormatted || o.targetDeliveryDate,
       };

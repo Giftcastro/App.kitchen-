@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   View,
   Text,
@@ -15,6 +15,7 @@ import { useTheme } from '../../theme/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
 import { UserRole } from '../../types';
+import { fetchAdminUsersFromDb } from '../../services/supabaseDataService';
 
 interface ManagedUser {
   id: string;
@@ -32,59 +33,18 @@ export const AdminUsersTab: React.FC = () => {
   const { currentUser } = useAuth();
   const { corporateAccounts } = useCart();
 
-  // Users list
-  const [users, setUsers] = useState<ManagedUser[]>([
-    {
-      id: 'usr_me',
-      fullName: 'Jotshava M.',
-      email: 'jotshava@icloud.com',
-      role: 'admin',
-      companyName: 'Intellect Design Arena',
-      deliveryFloor: 'Floor 3 (Reception Pantry)',
-      isActive: true,
-      joinedDate: '2026-01-15T08:00:00Z',
-    },
-    {
-      id: 'usr_02',
-      fullName: 'Marco Pierre',
-      email: 'chef@kitchenco.co.za',
-      role: 'chef',
-      companyName: 'Kitchen Co Central Hub',
-      deliveryFloor: 'Central Kitchen Ops',
-      isActive: true,
-      joinedDate: '2026-02-01T08:00:00Z',
-    },
-    {
-      id: 'usr_03',
-      fullName: 'Sarah Jenkins',
-      email: 'sarah.j@intellectdesign.com',
-      role: 'user',
-      companyName: 'Intellect Design Arena',
-      deliveryFloor: 'Floor 4 (Engineering)',
-      isActive: true,
-      joinedDate: '2026-03-10T08:00:00Z',
-    },
-    {
-      id: 'usr_04',
-      fullName: 'David Khumalo',
-      email: 'david@sandtontech.co.za',
-      role: 'user',
-      companyName: 'Sandton Tech Hub',
-      deliveryFloor: 'Level 2 Pantry',
-      isActive: true,
-      joinedDate: '2026-03-22T08:00:00Z',
-    },
-    {
-      id: 'usr_05',
-      fullName: 'Lindiwe Dlamini',
-      email: 'lindiwe@intellectdesign.com',
-      role: 'user',
-      companyName: 'Intellect Design Arena',
-      deliveryFloor: 'Floor 5 (Operations)',
-      isActive: false,
-      joinedDate: '2026-04-05T08:00:00Z',
-    },
-  ]);
+  // Users list (hydrated directly from Supabase profiles)
+  const [users, setUsers] = useState<ManagedUser[]>([]);
+
+  useEffect(() => {
+    const loadUsers = async () => {
+      const dbUsers = await fetchAdminUsersFromDb();
+      if (dbUsers.length > 0) {
+        setUsers(dbUsers);
+      }
+    };
+    loadUsers();
+  }, []);
 
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -101,7 +61,7 @@ export const AdminUsersTab: React.FC = () => {
   const [addName, setAddName] = useState('');
   const [addEmail, setAddEmail] = useState('');
   const [addRole, setAddRole] = useState<UserRole>('user');
-  const [addCompany, setAddCompany] = useState(corporateAccounts[0]?.companyName || 'Intellect Design Arena');
+  const [addCompany, setAddCompany] = useState(corporateAccounts[0]?.companyName || 'Corporate Partner');
   const [addFloor, setAddFloor] = useState('Floor 3 (Reception Pantry)');
 
   // Filtered users

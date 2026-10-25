@@ -51,7 +51,7 @@ export const PayFastModal: React.FC<PayFastModalProps> = ({
 
   const userLocation = customUserLocation || (currentUser
     ? `${currentUser.companyName} • ${currentUser.deliveryFloor}`
-    : 'Intellect Design • Floor 3 (Reception Pantry)');
+    : 'Corporate Partner • Main Drop-off Floor');
 
   const handlePayFastLaunch = async () => {
     setIsProcessing(true);
@@ -182,12 +182,12 @@ export const PayFastModal: React.FC<PayFastModalProps> = ({
             */}
 
             {/* Security Guarantee Pill */}
-            <View style={[styles.securityBadge, { backgroundColor: theme.surfaceHighlight }]}>
-              <Ionicons name="lock-closed" size={14} color={theme.textPrimary} />
-              <Text style={[styles.securityText, { color: theme.textSecondary }]}>
-                256-Bit SSL Encrypted • PCI DSS Level 1 Certified
-              </Text>
-            </View>
+            {/*<View style={[styles.securityBadge, { backgroundColor: theme.surfaceHighlight }]}>*/}
+            {/*  <Ionicons name="lock-closed" size={14} color={theme.textPrimary} />*/}
+            {/*  <Text style={[styles.securityText, { color: theme.textSecondary }]}>*/}
+            {/*    256-Bit SSL Encrypted • PCI DSS Level 1 Certified*/}
+            {/*  </Text>*/}
+            {/*</View>*/}
 
             {/* Pay Button CTA */}
             <TouchableOpacity
@@ -215,7 +215,7 @@ export const PayFastModal: React.FC<PayFastModalProps> = ({
               style={styles.sandboxLink}
             >
               <Text style={[styles.sandboxLinkText, { color: theme.textSecondary }]}>
-                ⚡ Instant Test Simulator (Bypass Webview)
+                Instant Test Simulator (Bypass Webview)
               </Text>
             </TouchableOpacity>
           </ScrollView>

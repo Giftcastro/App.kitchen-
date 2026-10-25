@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -32,12 +32,25 @@ export const AdminCompaniesTab: React.FC = () => {
     corporateAccounts.map((c) => ({
       ...c,
       isActive: true,
-      billingEmail: c.id === 'corp_01' ? 'billing@intellectdesign.com' : 'finance@sandtontech.co.za',
-      mealSubsidyAmount: c.id === 'corp_01' ? 25.0 : 0.0,
-      deliveryFeeMode: c.id === 'corp_01' ? 'free' : 'distance',
+      billingEmail: `accounts@${c.companyName.toLowerCase().replace(/[^a-z0-9]/g, '')}.co.za`,
+      mealSubsidyAmount: 0.0,
+      deliveryFeeMode: 'distance',
       flatFeeAmount: 0.0,
     }))
   );
+
+  useEffect(() => {
+    if (corporateAccounts.length > 0) {
+      setCompanies(corporateAccounts.map((c) => ({
+        ...c,
+        isActive: true,
+        billingEmail: `accounts@${c.companyName.toLowerCase().replace(/[^a-z0-9]/g, '')}.co.za`,
+        mealSubsidyAmount: 0.0,
+        deliveryFeeMode: 'distance',
+        flatFeeAmount: 0.0,
+      })));
+    }
+  }, [corporateAccounts]);
 
   // Financials Modal
   const [isFinancialsModalOpen, setIsFinancialsModalOpen] = useState(false);
@@ -169,7 +182,7 @@ export const AdminCompaniesTab: React.FC = () => {
       discountValue: 0,
       createdAt: new Date().toISOString(),
       isActive: true,
-      billingEmail: newBillingEmail.trim() || 'jotshava@icloud.com',
+      billingEmail: newBillingEmail.trim() || `accounts@${newCompanyName.toLowerCase().replace(/[^a-z0-9]/g, '')}.co.za`,
       mealSubsidyAmount: 0,
       deliveryFeeMode: 'distance',
       flatFeeAmount: 0,
@@ -226,7 +239,7 @@ export const AdminCompaniesTab: React.FC = () => {
                     {company.companyName}
                   </Text>
                   <Text style={[styles.billingEmail, { color: theme.textSecondary }]}>
-                    📧 Billing: {company.billingEmail || 'jotshava@icloud.com'}
+                    📧 Billing: {company.billingEmail || `accounts@${company.companyName.toLowerCase().replace(/[^a-z0-9]/g, '')}.co.za`}
                   </Text>
                 </View>
                 <View
@@ -268,13 +281,10 @@ export const AdminCompaniesTab: React.FC = () => {
                 </View>
               </View>
 
-              {/* Locations & Domains */}
+              {/* Locations */}
               <View style={styles.detailsRow}>
                 <Text style={[styles.detailText, { color: theme.textMuted }]}>
                   📍 {company.locations[0]} ({company.distanceKm.toFixed(1)} km)
-                </Text>
-                <Text style={[styles.detailText, { color: theme.textMuted }]}>
-                  🌐 Domains: {company.domains.join(', ')}
                 </Text>
               </View>
 

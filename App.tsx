@@ -33,7 +33,7 @@ type ActiveView = 'home' | 'checkout' | 'orders' | 'profile' | 'admin';
 const MainNavigator: React.FC = () => {
   const { theme, isDark } = useTheme();
   const { currentUser, isLoading } = useAuth();
-  const { cartItems } = useCart();
+  const { cartItems, unreadBroadcastCount } = useCart();
   const [activeView, setActiveView] = useState<ActiveView>('home');
   const [isAdminPreview, setIsAdminPreview] = useState<boolean>(false);
   const [isAdminPreviewCollapsed, setIsAdminPreviewCollapsed] = useState<boolean>(false);
@@ -187,6 +187,7 @@ const MainNavigator: React.FC = () => {
           currentTab={currentBottomTab}
           onTabChange={(tab) => setActiveView(tab)}
           cartItemCount={totalCartCount}
+          unreadMessageCount={unreadBroadcastCount}
         />
       )}
     </View>

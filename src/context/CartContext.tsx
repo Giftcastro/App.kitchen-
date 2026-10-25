@@ -12,6 +12,7 @@ import {
   BatchSiteGroup,
   MenuAddOn,
   CycleDayPlan,
+  BroadcastNotification,
 } from '../types';
 import {
   getDeliveryFeeForDistance,
@@ -35,6 +36,7 @@ import {
   adminUpdateCategoryInDb,
   updateCycleDayPlanInDb,
   setActiveCycleWeekInDb,
+  fetchBroadcastMessagesFromDb,
 } from '../services/supabaseDataService';
 
 const ORDER_HISTORY_STORAGE_KEY = '@kitchen_co_order_history_v3';
@@ -42,6 +44,7 @@ const MENU_ITEMS_STORAGE_KEY = '@kitchen_co_menu_items_v3';
 const CATEGORIES_STORAGE_KEY = '@kitchen_co_categories_v3';
 const CYCLE_STORAGE_KEY = '@kitchen_co_cycles_v3';
 const CORPORATE_STORAGE_KEY = '@kitchen_co_corporate_accounts_v3';
+const READ_BROADCASTS_STORAGE_KEY = '@kitchen_co_read_broadcasts_v3';
 
 interface CartContextType {
   cartItems: CartItem[];
@@ -126,6 +129,10 @@ interface CartContextType {
   ) => Promise<void>;
   addDomainToAccount: (accountId: string, domain: string) => Promise<void>;
   updateCycleDayPlan: (weekNumber: number, dayName: string, updates: Partial<CycleDayPlan>) => Promise<void>;
+  broadcastMessages: BroadcastNotification[];
+  unreadBroadcastCount: number;
+  markBroadcastsAsRead: () => Promise<void>;
+  refreshBroadcasts: () => Promise<void>;
 }
 
 const CartContext = createContext<CartContextType | undefined>(undefined);
@@ -142,6 +149,8 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isAdvanceCycleLocked, setIsAdvanceCycleLocked] = useState<boolean>(false);
   const [latestPlacedOrder, setLatestPlacedOrder] = useState<OrderHistoryItem | null>(null);
   const [isCartModalOpen, setIsCartModalOpen] = useState<boolean>(false);
+  const [broadcastMessages, setBroadcastMessages] = useState<BroadcastNotification[]>([]);
+  const [unreadBroadcastCount, setUnreadBroadcastCount] = useState<number>(0);
 
   // Restore stored session & menu states on mount, then hydrate strictly from live Supabase tables
   useEffect(() => {
@@ -204,13 +213,47 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
           } else {
             setOrderHistory([]);
           }
+
+          // Hydrate live broadcasts & unread count
+          await refreshBroadcasts();
         }
       } catch (e) {
         console.warn('Error loading persisted / live cart data:', e);
       }
     };
     loadPersistedData();
-  }, [currentUser?.id, currentUser?.role]);
+  }, [currentUser?.id, currentUser?.role, currentUser?.companyName]);
+
+  const refreshBroadcasts = async () => {
+    try {
+      const allMsgs = await fetchBroadcastMessagesFromDb();
+      const relevant = allMsgs.filter((msg) => {
+        if (currentUser?.role === 'admin' || currentUser?.role === 'chef') return true;
+        if (!msg.targetAudience || msg.targetAudience === 'all' || msg.targetAudience === 'All Customers') return true;
+        if (currentUser?.companyName && msg.targetAudience.includes(currentUser.companyName)) return true;
+        if (msg.targetAudience.startsWith('Active')) return true;
+        return false;
+      });
+      setBroadcastMessages(relevant);
+
+      const readRaw = await AsyncStorage.getItem(READ_BROADCASTS_STORAGE_KEY);
+      const readIds: string[] = readRaw ? JSON.parse(readRaw) : [];
+      const unread = relevant.filter((m) => !readIds.includes(m.id)).length;
+      setUnreadBroadcastCount(unread);
+    } catch (e) {
+      console.warn('Error refreshing broadcasts:', e);
+    }
+  };
+
+  const markBroadcastsAsRead = async () => {
+    try {
+      const allIds = broadcastMessages.map((m) => m.id);
+      await AsyncStorage.setItem(READ_BROADCASTS_STORAGE_KEY, JSON.stringify(allIds));
+      setUnreadBroadcastCount(0);
+    } catch (e) {
+      console.warn('Error marking broadcasts as read:', e);
+    }
+  };
 
   // Real-Time Supabase WebSocket Subscriptions (10,000 Concurrent User Scaling)
   useEffect(() => {
@@ -275,11 +318,24 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       )
       .subscribe();
 
+    // 5. Live Broadcast Messages Channel (Instant notification for users)
+    const broadcastsChannel = supabase
+      .channel('realtime:broadcasts_live')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'broadcast_messages' },
+        async () => {
+          await refreshBroadcasts();
+        }
+      )
+      .subscribe();
+
     return () => {
       supabase.removeChannel(menuChannel);
       supabase.removeChannel(categoryChannel);
       supabase.removeChannel(ordersChannel);
       supabase.removeChannel(companiesChannel);
+      supabase.removeChannel(broadcastsChannel);
     };
   }, [currentUser?.id, currentUser?.role]);
 
@@ -448,7 +504,10 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       deliveryDateFormatted,
       deliverySlot: '12:00 PM Sharp',
       deliveryFloor: selectedFloor || currentUser?.deliveryFloor || 'Floor 3 (Reception Pantry)',
-      companyLocation: currentUser?.locationName || 'Intellect Design Arena • 11 Alice Lane',
+      customerName: currentUser?.fullName,
+      customerEmail: currentUser?.email,
+      companyName: currentUser?.companyName,
+      companyLocation: currentUser?.locationName || (currentUser?.companyName ? `${currentUser.companyName} Campus` : 'Corporate Campus'),
       items: [...items],
       itemSubtotal: totals.subtotalZar,
       discountType: totals.discountType,
@@ -620,11 +679,14 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const siteKey = `${ord.companyLocation}_${ord.deliveryFloor}`;
 
       if (!groupsMap[siteKey]) {
+        const matchedComp = corporateAccounts.find((c) =>
+          ord.companyLocation && ord.companyLocation.includes(c.companyName)
+        );
         groupsMap[siteKey] = {
           id: siteKey,
-          companyName: 'Intellect Design Arena',
-          locationName: '11 Alice Lane, Sandhurst, Building 1',
-          deliveryFloor: ord.deliveryFloor || 'Floor 3 (Reception Pantry)',
+          companyName: ord.companyName || matchedComp?.companyName || 'Corporate Partner',
+          locationName: ord.companyLocation || matchedComp?.locations[0] || 'Corporate Campus',
+          deliveryFloor: ord.deliveryFloor || 'Corporate Canteen Pantry',
           totalMeals: 0,
           status: ord.status,
           recipients: [],
@@ -640,36 +702,31 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       groupsMap[siteKey].recipients.push({
         orderNumber: ord.orderNumber,
-        clientName: 'Alex Van Der Berg',
-        clientEmail: 'alex.vanderberg@intellectdesign.com',
+        clientName: ord.customerName || 'Corporate Client',
+        clientEmail: ord.customerEmail || '',
         mealsSummary: summaryText,
         allergyNotes: allergyNote,
       });
     });
 
-    // If no orders match the target date, provide a realistic staged site group
+    // If no orders match the target date, provide a realistic staged site group from corporate accounts
     if (Object.keys(groupsMap).length === 0) {
+      const firstComp = corporateAccounts[0];
       return [
         {
-          id: 'site_intellect_fl3',
-          companyName: 'Intellect Design Arena',
-          locationName: '11 Alice Lane, Sandhurst, Building 1',
-          deliveryFloor: 'Floor 3 (Reception Pantry)',
-          totalMeals: 42,
+          id: `site_${firstComp?.id || 'demo'}`,
+          companyName: firstComp?.companyName || 'RCL Foods',
+          locationName: firstComp?.locations[0] || 'RCL Foods Dunkeld HQ',
+          deliveryFloor: 'Floor 1 (Corporate Canteen Pantry)',
+          totalMeals: 1,
           status: 'kitchen_prepping',
           recipients: [
             {
-              orderNumber: 'ORD-2026-0826-KCO',
-              clientName: 'Alex Van Der Berg',
-              clientEmail: 'alex.vanderberg@intellectdesign.com',
-              mealsSummary: '2x Cape Malay Chicken Curry, 1x Halloumi Beetroot Salad',
-              allergyNotes: 'Nut allergy alert',
-            },
-            {
-              orderNumber: 'ORD-2026-0827-KCO',
-              clientName: 'Sarah Naidoo',
-              clientEmail: 'sarah.naidoo@intellectdesign.com',
-              mealsSummary: '1x Norwegian Salmon Fillet',
+              orderNumber: 'ORD-2026-1021-RCL',
+              clientName: 'Anele Mthembu',
+              clientEmail: 'anele.mthembu@rclfoods.com',
+              mealsSummary: '1x Beef Lasagne, 1x Grilled Beef Fillet',
+              allergyNotes: 'Gluten free preparation',
             },
           ],
         },
@@ -952,6 +1009,10 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         updateCorporateAccountDiscount,
         addDomainToAccount,
         updateCycleDayPlan,
+        broadcastMessages,
+        unreadBroadcastCount,
+        markBroadcastsAsRead,
+        refreshBroadcasts,
       }}
     >
       {children}

@@ -513,7 +513,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     }
 
-    console.log(`[KitchenCo Auth] Password reset link sent for ${cleanEmail} (testing default redirect: jotshava@icloud.com)`);
+    console.log(`[KitchenCo Auth] Password reset link dispatched for ${cleanEmail}`);
     return true;
   };
 

@@ -37,9 +37,10 @@ export const AdminReportsTab: React.FC = () => {
 
     for (const o of orderHistory) {
       const comp =
+        o.companyName ||
         corporateAccounts.find((c) => o.companyLocation?.includes(c.companyName))?.companyName ||
         corporateAccounts[0]?.companyName ||
-        'Intellect Design Arena';
+        'Corporate Partner';
       map.set(comp, (map.get(comp) ?? 0) + (o.totalPaid || 0));
     }
 
@@ -98,7 +99,7 @@ export const AdminReportsTab: React.FC = () => {
       'TOP SELLING DISHES:',
       ...topDishes.slice(0, 5).map((d) => `  • ${d.name.padEnd(30)} ${d.qty} orders (R ${d.revenue.toFixed(2)})`),
       '----------------------------------------',
-      'Support & Operations: jotshava@icloud.com',
+      'Support & Operations: orders@yourkitchenco.co.za',
     ];
 
     try {

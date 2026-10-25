@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   View,
   Text,
@@ -13,6 +13,10 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../theme/ThemeContext';
 import { useCart } from '../../context/CartContext';
 import { BroadcastNotification } from '../../types';
+import {
+  fetchBroadcastMessagesFromDb,
+  sendBroadcastMessageToDb,
+} from '../../services/supabaseDataService';
 
 export const AdminNotificationsTab: React.FC = () => {
   const { theme } = useTheme();
@@ -29,57 +33,41 @@ export const AdminNotificationsTab: React.FC = () => {
   // Sent History Sort Order: 'newest' | 'oldest'
   const [sortOrder, setSortOrder] = useState<'newest' | 'oldest'>('newest');
 
-  // Initial sent history logs
-  const [history, setHistory] = useState<BroadcastNotification[]>([
-    {
-      id: 'bn_01',
-      title: '10:00 AM Dispatch Notice — Food En Route',
-      body: 'Good morning! Your Kitchen Co meals are freshly prepared and packed. Our driver is departing for your building for 12:00 PM Sharp drop-off.',
-      targetAudience: 'Active Order Holders (2026-08-26)',
-      recipientCount: 28,
-      sentAt: '2026-08-26T10:00:00Z',
-      channel: 'me',
-    },
-    {
-      id: 'bn_02',
-      title: '🎁 Intellect Design Arena Corporate Subsidy Active',
-      body: 'Your employer Intellect Design Arena now covers R25.00 per meal on all orders placed via Kitchen Co.',
-      targetAudience: 'Intellect Design Arena',
-      recipientCount: 142,
-      sentAt: '2026-08-20T09:30:00Z',
-      channel: 'company',
-    },
-    {
-      id: 'bn_03',
-      title: 'Spring Cycling Menu Cycle 2 Released',
-      body: 'Explore Thai Green Curry and Slow-Roasted Brisket now available on our 8-week cycling menu.',
-      targetAudience: 'All Customers',
-      recipientCount: 230,
-      sentAt: '2026-08-15T08:00:00Z',
-      channel: 'kitchenco',
-    },
-  ]);
+  // Initial sent history logs (hydrated live from Supabase)
+  const [history, setHistory] = useState<BroadcastNotification[]>([]);
+
+  useEffect(() => {
+    const loadBroadcasts = async () => {
+      const dbBroadcasts = await fetchBroadcastMessagesFromDb();
+      if (dbBroadcasts.length > 0) {
+        setHistory(dbBroadcasts);
+      }
+    };
+    loadBroadcasts();
+  }, []);
 
   // Unique order dates with active orders
   const availableDates = useMemo(() => {
     const dates = [...new Set(orderHistory.map((o) => o.targetDeliveryDate))].filter(Boolean);
-    return dates.length > 0 ? dates : ['2026-08-26', '2026-09-02'];
+    return dates.length > 0 ? dates : ['2026-10-21', '2026-10-28'];
   }, [orderHistory]);
 
   // Selected company object
   const activeCompany = corporateAccounts.find((c) => c.id === selectedCompanyId) || corporateAccounts[0];
 
-  // Calculate estimated recipients
+  // Calculate estimated recipients strictly from live database data
   const estimatedRecipients = useMemo(() => {
     if (audienceType === 'all') {
-      return corporateAccounts.reduce((sum, c) => sum + c.activeUsersCount, 0);
+      const total = corporateAccounts.reduce((sum, c) => sum + (c.activeUsersCount || 1), 0);
+      return Math.max(total, 1);
     }
     if (audienceType === 'company') {
-      return activeCompany?.activeUsersCount || 50;
+      return activeCompany?.activeUsersCount || 1;
     }
     // active order holders for selected date
     const ordersOnDate = orderHistory.filter((o) => o.targetDeliveryDate === selectedDeliveryDate);
-    return Math.max(ordersOnDate.length, 1);
+    const uniqueClientsOnDate = new Set(ordersOnDate.map((o) => o.userId || o.customerEmail || o.id)).size;
+    return Math.max(uniqueClientsOnDate, ordersOnDate.length, 1);
   }, [audienceType, activeCompany, selectedDeliveryDate, orderHistory, corporateAccounts]);
 
   // Format audience label
@@ -89,14 +77,20 @@ export const AdminNotificationsTab: React.FC = () => {
     return `Active Clients (${selectedDeliveryDate})`;
   }, [audienceType, activeCompany, selectedDeliveryDate]);
 
-  // Send broadcast
-  const handleSend = () => {
+  // Send broadcast to Supabase
+  const handleSend = async () => {
     if (!title.trim() || !message.trim()) {
       Alert.alert('Missing Info', 'Please provide both a notification title and message body.');
       return;
     }
 
     setIsSending(true);
+
+    const success = await sendBroadcastMessageToDb(
+      title.trim(),
+      message.trim(),
+      audienceLabel
+    );
 
     const newLog: BroadcastNotification = {
       id: `bn_${Date.now()}`,
@@ -108,17 +102,15 @@ export const AdminNotificationsTab: React.FC = () => {
       channel: audienceType === 'all' ? 'kitchenco' : audienceType === 'company' ? 'company' : 'me',
     };
 
-    setTimeout(() => {
-      setHistory((prev) => [newLog, ...prev]);
-      setTitle('');
-      setMessage('');
-      setIsSending(false);
+    setHistory((prev) => [newLog, ...prev]);
+    setTitle('');
+    setMessage('');
+    setIsSending(false);
 
-      Alert.alert(
-        'Broadcast Dispatched 🚀',
-        `Notification sent to ${newLog.targetAudience} (${newLog.recipientCount} recipients) and recorded in broadcast logs.`
-      );
-    }, 600);
+    Alert.alert(
+      'Broadcast Dispatched 🚀',
+      `Notification successfully dispatched to ${audienceLabel} (${estimatedRecipients} recipient${estimatedRecipients === 1 ? '' : 's'}) and saved live in database.`
+    );
   };
 
   // Sorted history

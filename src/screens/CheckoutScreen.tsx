@@ -175,10 +175,10 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
             <Ionicons name="location-sharp" size={18} color={theme.textPrimary} />
             <View style={styles.siteInfo}>
               <Text style={[styles.siteName, { color: theme.textPrimary }]}>
-                {userCompany?.companyName || currentUser?.companyName || 'Intellect Design Arena'}
+                {userCompany?.companyName || currentUser?.companyName || 'Corporate Partner'}
               </Text>
               <Text style={[styles.siteAddress, { color: theme.textSecondary }]}>
-                {currentUser?.buildingName || '11 Alice Lane, Sandhurst, Building 1'} (Static Address)
+                {currentUser?.locationName || userCompany?.locations[0] || currentUser?.buildingName || 'Corporate Campus'} (Designated Drop-off)
               </Text>
               <View style={styles.floorRow}>
                 <Text style={[styles.siteFloor, { color: theme.textPrimary, fontWeight: '700' }]}>
@@ -369,8 +369,8 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
         totalZarAmount={subtotalDisplay}
         itemCount={totalItemCount}
         selectedDateOption={selectedDateOption}
-        userLocation={`${currentUser?.companyName || 'Intellect Design'} • ${currentUser?.deliveryFloor || 'Floor 3'}`}
-        userEmail={currentUser?.email || 'alex@intellectdesign.com'}
+        userLocation={`${currentUser?.companyName || 'Corporate Partner'} • ${currentUser?.deliveryFloor || 'Drop-off Floor'}`}
+        userEmail={currentUser?.email || ''}
         onClose={() => setIsPayFastOpen(false)}
         onPaymentSuccess={handlePaymentSuccess}
       />

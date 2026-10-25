@@ -34,8 +34,8 @@ const STAGES: StepInfo[] = [
   {
     stage: 3,
     title: 'Out for Batch Drop',
-    subtitle: 'Insulated thermal carriers dispatched to Sandhurst Corporate Park.',
-    timeHint: 'En Route to Building 1 (11:30 AM)',
+    subtitle: 'Insulated thermal carriers dispatched to your corporate campus.',
+    timeHint: 'En Route to Your Building (11:30 AM)',
     icon: 'car',
   },
   {

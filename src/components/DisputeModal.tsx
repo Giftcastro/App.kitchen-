@@ -51,7 +51,7 @@ export const DisputeModal: React.FC<DisputeModalProps> = ({
       `PayFast Reference: ${order.paymentReference}\n` +
       `Total Paid: R ${order.totalPaid.toFixed(2)}\n\n` +
       `Issue Description:\n${reason}\n\n` +
-      `Please investigate with the Sandhurst batch delivery driver immediately.`
+      `Please investigate with the batch delivery driver immediately.`
     );
 
     onConfirmDispute(order.id, reason);

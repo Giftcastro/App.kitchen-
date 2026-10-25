@@ -80,7 +80,7 @@ export const CancellationPolicyModal: React.FC<CancellationPolicyModalProps> = (
                 <Text style={[styles.heading, { color: theme.textPrimary }]}>Batch Drop-Off at 12:00 PM</Text>
               </View>
               <Text style={[styles.bodyText, { color: theme.textSecondary }]}>
-                All corporate meals arrive in insulated thermal carriers at 12:00 PM sharp to your assigned pantry drop-off floor at Intellect Design Arena (Sandhurst Building 1).
+                All corporate meals arrive in insulated thermal carriers at 12:00 PM sharp to your company's assigned pantry drop-off floor.
               </Text>
             </View>
 

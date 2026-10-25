@@ -10,6 +10,7 @@ import {
   CorporateAccount,
   CompanyDomain,
   UserRole,
+  BroadcastNotification,
 } from '../types';
 
 /**
@@ -178,15 +179,26 @@ export async function setActiveCycleWeekInDb(weekNumber: number): Promise<boolea
 // 3. ORDERS, REALTIME TRACKER & KITCHEN DISPATCH
 // ============================================================================
 
-function mapDbOrderToHistoryItem(ord: any): OrderHistoryItem {
+function mapDbOrderToHistoryItem(ord: any, profile?: any): OrderHistoryItem {
+  const customerName = profile?.full_name || ord.customer_name || '';
+  const customerEmail = profile?.email || ord.customer_email || '';
+  const companyName = profile?.companies?.name || ord.company_name || '';
+  const location =
+    ord.company_location ||
+    (profile?.location_name ? `${profile.location_name}${profile.building_name ? ` • ${profile.building_name}` : ''}` : '');
+
   return {
     id: ord.id,
+    userId: ord.user_id,
+    customerName: customerName || undefined,
+    customerEmail: customerEmail || undefined,
+    companyName: companyName || undefined,
     orderNumber: ord.order_number || `ORD-${ord.id.substring(0, 8)}`,
     targetDeliveryDate: ord.target_delivery_date,
     deliveryDateFormatted: ord.delivery_date_formatted || ord.target_delivery_date,
     deliverySlot: ord.delivery_slot || '12:00 PM Sharp',
-    deliveryFloor: ord.delivery_floor || 'Floor 3 (Reception Pantry)',
-    companyLocation: ord.company_location || 'Sandhurst Building 1',
+    deliveryFloor: ord.delivery_floor || (profile?.delivery_floor || 'Floor 3 (Reception Pantry)'),
+    companyLocation: location,
     items: (ord.order_items || []).map((item: any) => ({
       id: item.id,
       menuItem: {
@@ -229,131 +241,121 @@ function mapDbOrderToHistoryItem(ord: any): OrderHistoryItem {
 export async function fetchUserOrdersFromDb(userId: string): Promise<OrderHistoryItem[]> {
   if (!isSupabaseConfigured() || !userId) return [];
 
-  const { data, error } = await supabase
-    .from('orders')
-    .select(`
-      *,
-      order_items (
-        id,
-        menu_item_id,
-        dish_name,
-        quantity,
-        unit_price,
-        total_price,
-        size,
-        selected_add_ons,
-        allergy_notes
-      )
-    `)
-    .eq('user_id', userId)
-    .order('created_at', { ascending: false });
+  const [ordersRes, profileRes] = await Promise.all([
+    supabase
+      .from('orders')
+      .select(`
+        *,
+        order_items (
+          id,
+          menu_item_id,
+          dish_name,
+          quantity,
+          unit_price,
+          total_price,
+          size,
+          selected_add_ons,
+          allergy_notes
+        )
+      `)
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false }),
+    supabase
+      .from('profiles')
+      .select('id, full_name, email, location_name, building_name, delivery_floor, companies(id, name)')
+      .eq('id', userId)
+      .maybeSingle(),
+  ]);
 
-  if (error || !data) {
+  if (ordersRes.error || !ordersRes.data) {
     return [];
   }
 
-  return data.map(mapDbOrderToHistoryItem);
+  const profile = profileRes.data;
+  return ordersRes.data.map((ord: any) => mapDbOrderToHistoryItem(ord, profile));
 }
 
 export async function fetchAllOrdersFromDb(): Promise<OrderHistoryItem[]> {
   if (!isSupabaseConfigured()) return [];
 
-  const { data, error } = await supabase
-    .from('orders')
-    .select(`
-      *,
-      order_items (
-        id,
-        menu_item_id,
-        dish_name,
-        quantity,
-        unit_price,
-        total_price,
-        size,
-        selected_add_ons,
-        allergy_notes
-      )
-    `)
-    .order('created_at', { ascending: false });
+  const [ordersRes, profilesRes] = await Promise.all([
+    supabase
+      .from('orders')
+      .select(`
+        *,
+        order_items (
+          id,
+          menu_item_id,
+          dish_name,
+          quantity,
+          unit_price,
+          total_price,
+          size,
+          selected_add_ons,
+          allergy_notes
+        )
+      `)
+      .order('created_at', { ascending: false }),
+    supabase
+      .from('profiles')
+      .select('id, full_name, email, location_name, building_name, delivery_floor, companies(id, name)'),
+  ]);
 
-  if (error || !data) {
-    console.warn('Error fetching all orders from Supabase:', error);
+  if (ordersRes.error || !ordersRes.data) {
+    console.warn('Error fetching all orders from Supabase:', ordersRes.error);
     return [];
   }
 
-  return data.map(mapDbOrderToHistoryItem);
+  const profileMap = new Map<string, any>();
+  (profilesRes.data || []).forEach((p: any) => {
+    profileMap.set(p.id, p);
+  });
+
+  return ordersRes.data.map((ord: any) => {
+    const prof = profileMap.get(ord.user_id);
+    return mapDbOrderToHistoryItem(ord, prof);
+  });
 }
 
 export async function fetchAllOrdersForDateFromDb(targetDate: string): Promise<OrderHistoryItem[]> {
   if (!isSupabaseConfigured()) return [];
 
-  const { data, error } = await supabase
-    .from('orders')
-    .select(`
-      *,
-      profiles (
-        full_name,
-        email,
-        phone_number
-      ),
-      order_items (
-        id,
-        menu_item_id,
-        dish_name,
-        quantity,
-        unit_price,
-        total_price,
-        size,
-        selected_add_ons,
-        allergy_notes
-      )
-    `)
-    .eq('target_delivery_date', targetDate);
+  const [ordersRes, profilesRes] = await Promise.all([
+    supabase
+      .from('orders')
+      .select(`
+        *,
+        order_items (
+          id,
+          menu_item_id,
+          dish_name,
+          quantity,
+          unit_price,
+          total_price,
+          size,
+          selected_add_ons,
+          allergy_notes
+        )
+      `)
+      .eq('target_delivery_date', targetDate),
+    supabase
+      .from('profiles')
+      .select('id, full_name, email, location_name, building_name, delivery_floor, companies(id, name)'),
+  ]);
 
-  if (error || !data) {
+  if (ordersRes.error || !ordersRes.data) {
     return [];
   }
 
-  return data.map((ord: any) => ({
-    id: ord.id,
-    orderNumber: ord.order_number || `ORD-${ord.id.substring(0, 8)}`,
-    targetDeliveryDate: ord.target_delivery_date,
-    deliveryDateFormatted: ord.delivery_date_formatted || ord.target_delivery_date,
-    deliverySlot: ord.delivery_slot || '12:00 PM Sharp',
-    deliveryFloor: ord.delivery_floor || 'Floor 3 (Reception Pantry)',
-    companyLocation: ord.company_location || 'Sandhurst Building 1',
-    items: (ord.order_items || []).map((item: any) => ({
-      id: item.id,
-      menuItem: {
-        id: item.menu_item_id || item.id,
-        categoryId: 'cat_standard',
-        name: item.dish_name || 'Standard Dish',
-        description: '',
-        ingredients: '',
-        dietaryTags: [],
-        price: parseFloat(item.unit_price || '80'),
-        menuType: 'standard',
-        isAvailable: true,
-      },
-      quantity: item.quantity,
-      size: item.size || 'standard',
-      selectedAddOns: item.selected_add_ons || [],
-      allergyNotes: item.allergy_notes,
-      targetDeliveryDate: ord.target_delivery_date,
-      unitPrice: parseFloat(item.unit_price || '80'),
-      totalPrice: parseFloat(item.total_price || '80'),
-    })),
-    itemSubtotal: parseFloat(ord.item_subtotal || '0'),
-    deliveryFee: parseFloat(ord.delivery_fee || '0'),
-    vatAmount: 0,
-    totalPaid: parseFloat(ord.total_amount || '0'),
-    paymentMethod: ord.payment_method || 'Instant EFT',
-    paymentReference: ord.payment_reference || '',
-    status: (ord.status as OrderStatus) || 'paid_scheduled',
-    stage: (ord.stage as 1 | 2 | 3 | 4) || 1,
-    createdAt: ord.created_at,
-    taxInvoiceNumber: ord.tax_invoice_number || `INV-${ord.id.substring(0, 8)}`,
-  }));
+  const profileMap = new Map<string, any>();
+  (profilesRes.data || []).forEach((p: any) => {
+    profileMap.set(p.id, p);
+  });
+
+  return ordersRes.data.map((ord: any) => {
+    const prof = profileMap.get(ord.user_id);
+    return mapDbOrderToHistoryItem(ord, prof);
+  });
 }
 
 export async function createOrderInDb(
@@ -592,7 +594,8 @@ export async function fetchCorporateAccountsFromDb(): Promise<CorporateAccount[]
         location_name,
         building_name,
         dropoff_floors (floor_label)
-      )
+      ),
+      profiles (id)
     `)
     .eq('is_active', true);
 
@@ -610,12 +613,13 @@ export async function fetchCorporateAccountsFromDb(): Promise<CorporateAccount[]
     });
 
     const discountVal = parseFloat(comp.discount_value || '0');
+    const realUserCount = Array.isArray(comp.profiles) && comp.profiles.length > 0 ? comp.profiles.length : 1;
 
     return {
       id: comp.id,
       companyName: comp.name,
       domains: domains.length > 0 ? domains : [`${comp.slug}.co.za`],
-      activeUsersCount: 15,
+      activeUsersCount: realUserCount,
       locations: locations.length > 0 ? locations : [`${comp.name} Sandton Complex`],
       distanceKm: parseFloat(comp.distance_km || '8.0'),
       discountType: comp.discount_type || 'percentage',
@@ -643,4 +647,102 @@ export async function fetchPublicHolidaysFromDb(): Promise<string[]> {
   }
 
   return data.map((r: any) => r.holiday_date);
+}
+
+// ============================================================================
+// 7. BROADCAST NOTIFICATIONS (Live from Supabase)
+// ============================================================================
+
+export async function fetchBroadcastMessagesFromDb(): Promise<BroadcastNotification[]> {
+  if (!isSupabaseConfigured()) return [];
+
+  const { data, error } = await supabase
+    .from('broadcast_messages')
+    .select('*')
+    .eq('is_active', true)
+    .order('created_at', { ascending: false });
+
+  if (error || !data) {
+    console.warn('Error fetching broadcast messages from Supabase:', error);
+    return [];
+  }
+
+  return data.map((b: any) => {
+    const isCompany = b.target_audience && b.target_audience !== 'all' && !b.target_audience.startsWith('Active');
+    const isMe = b.target_audience && b.target_audience.startsWith('Active');
+    return {
+      id: b.id,
+      title: b.title,
+      body: b.message,
+      targetAudience: b.target_audience || 'all',
+      recipientCount: 0,
+      sentAt: b.created_at,
+      channel: isMe ? 'me' : isCompany ? 'company' : 'kitchenco',
+    };
+  });
+}
+
+export async function sendBroadcastMessageToDb(
+  title: string,
+  message: string,
+  targetAudience: string = 'all'
+): Promise<boolean> {
+  if (!isSupabaseConfigured()) return false;
+
+  const user = (await supabase.auth.getUser()).data.user;
+  const { error } = await supabase
+    .from('broadcast_messages')
+    .insert({
+      title,
+      message,
+      target_audience: targetAudience,
+      sender_id: user?.id || null,
+      is_active: true,
+    });
+
+  if (error) {
+    console.warn('Error inserting broadcast into Supabase:', error);
+    return false;
+  }
+  return true;
+}
+
+// ============================================================================
+// 8. ADMIN USER MANAGEMENT (Live from Supabase Profiles)
+// ============================================================================
+
+export interface DbManagedUser {
+  id: string;
+  fullName: string;
+  email: string;
+  role: UserRole;
+  companyName: string;
+  deliveryFloor: string;
+  isActive: boolean;
+  joinedDate: string;
+}
+
+export async function fetchAdminUsersFromDb(): Promise<DbManagedUser[]> {
+  if (!isSupabaseConfigured()) return [];
+
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('*, companies(name)')
+    .order('created_at', { ascending: false });
+
+  if (error || !data) {
+    console.warn('Error fetching profiles from Supabase:', error);
+    return [];
+  }
+
+  return data.map((p: any) => ({
+    id: p.id,
+    fullName: p.full_name || p.email.split('@')[0],
+    email: p.email,
+    role: (p.role as UserRole) || 'user',
+    companyName: p.companies?.name || (p.role === 'admin' ? 'Kitchen Co Administration' : p.role === 'chef' ? 'Kitchen Co Culinary Hub' : 'Corporate Customer'),
+    deliveryFloor: p.delivery_floor || 'Main Drop-off',
+    isActive: !p.is_suspended,
+    joinedDate: p.created_at || new Date().toISOString(),
+  }));
 }

@@ -222,6 +222,10 @@ export interface DisputeInfo {
 
 export interface OrderHistoryItem {
   id: string;
+  userId?: string;
+  customerName?: string;
+  customerEmail?: string;
+  companyName?: string;
   orderNumber: string; // e.g. "ORD-2026-0826-KCO"
   targetDeliveryDate: string; // YYYY-MM-DD
   deliveryDateFormatted: string;

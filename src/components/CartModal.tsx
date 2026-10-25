@@ -39,7 +39,7 @@ export const CartModal: React.FC<CartModalProps> = ({
   items,
   selectedDateOption,
   deliveryDateFormatted,
-  userLocation = 'Intellect Design Arena • Floor 3',
+  userLocation = 'Corporate Drop-off Floor',
   totalZarFormatted,
   totals,
   onClose,

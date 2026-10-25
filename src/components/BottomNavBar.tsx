@@ -9,12 +9,14 @@ interface BottomNavBarProps {
   currentTab: TabScreen;
   onTabChange: (tab: TabScreen) => void;
   cartItemCount?: number;
+  unreadMessageCount?: number;
 }
 
 export const BottomNavBar: React.FC<BottomNavBarProps> = ({
   currentTab,
   onTabChange,
   cartItemCount = 0,
+  unreadMessageCount = 0,
 }) => {
   const { theme, isDark } = useTheme();
 
@@ -107,11 +109,18 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
             ],
           ]}
         >
-          <Ionicons
-            name={currentTab === 'profile' ? 'person' : 'person-outline'}
-            size={18}
-            color={currentTab === 'profile' ? theme.textPrimary : theme.textMuted}
-          />
+          <View style={styles.iconWithDot}>
+            <Ionicons
+              name={currentTab === 'profile' ? 'person' : 'person-outline'}
+              size={18}
+              color={currentTab === 'profile' ? theme.textPrimary : theme.textMuted}
+            />
+            {unreadMessageCount > 0 ? (
+              <View style={[styles.cartBadge, { backgroundColor: theme.error }]}>
+                <Text style={[styles.cartBadgeText, { color: '#FFFFFF' }]}>{unreadMessageCount}</Text>
+              </View>
+            ) : null}
+          </View>
           <Text
             style={[
               styles.tabLabel,
