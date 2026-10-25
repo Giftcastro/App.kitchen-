@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-nati
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../theme/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
+import { BrandLogo } from '../BrandLogo';
 
 export type AdminRoute =
   | 'overview'
@@ -61,10 +62,13 @@ export const AdminNavStrip: React.FC<AdminNavStripProps> = ({
 
   return (
     <View style={[styles.container, { backgroundColor: theme.surfaceElevated, borderBottomColor: theme.surfaceBorder }]}>
-      {/* 1. Brand Row with 9AM Cutoff and Live Clock */}
+      {/* 1. Brand Row with Logo, Admin Tag, 9AM Cutoff and Live Clock */}
       <View style={styles.brandRow}>
         <View style={styles.brandLeft}>
-          <Text style={[styles.brandCaption, { color: theme.brandGold }]}>⚙️ Central Command</Text>
+          <BrandLogo variant="compact" style={{ height: 26, width: 88, marginRight: 8 }} />
+          <View style={[styles.adminPill, { backgroundColor: theme.primaryMuted, borderColor: theme.primary }]}>
+            <Text style={[styles.adminPillText, { color: theme.primary }]}>Admin</Text>
+          </View>
         </View>
         <View style={styles.brandRight}>
           <View style={[styles.cutoffChip, { backgroundColor: theme.goldWarningSurface, borderColor: theme.goldWarningBorder }]}>
@@ -166,6 +170,18 @@ const styles = StyleSheet.create({
   brandLeft: {
     flexDirection: 'row',
     alignItems: 'center',
+  },
+  adminPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  adminPillText: {
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.5,
+    textTransform: 'uppercase',
   },
   brandCaption: {
     fontSize: 12,

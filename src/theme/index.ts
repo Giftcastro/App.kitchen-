@@ -1,12 +1,44 @@
+import { Platform } from 'react-native';
 import { ThemeColors } from '../types';
 
 export const typography = {
-  heading: 'GotchaGothic',
-  headingLight: 'GotchaGothic-Light',
+  heading: Platform.select({
+    web: "'Century Gothic', 'CenturyGothic', 'AppleGothic', 'URW Gothic L', 'Avant Garde', sans-serif",
+    ios: 'Century Gothic',
+    android: 'sans-serif',
+    default: 'GotchaGothic',
+  }) as string,
+  headingLight: Platform.select({
+    web: "'Century Gothic', 'CenturyGothic', 'AppleGothic', 'URW Gothic L', sans-serif",
+    ios: 'Century Gothic',
+    android: 'sans-serif-light',
+    default: 'GotchaGothic-Light',
+  }) as string,
   headingStamp: 'GotchaGothic-StampBasic',
-  body: 'RobotoCondensed_400Regular',
-  bodyMedium: 'RobotoCondensed_500Medium',
-  bodyBold: 'RobotoCondensed_700Bold',
+  body: Platform.select({
+    web: "'Century Gothic', 'CenturyGothic', 'AppleGothic', sans-serif",
+    ios: 'Century Gothic',
+    android: 'sans-serif',
+    default: 'RobotoCondensed_400Regular',
+  }) as string,
+  bodyMedium: Platform.select({
+    web: "'Century Gothic', 'CenturyGothic', 'AppleGothic', sans-serif",
+    ios: 'Century Gothic',
+    android: 'sans-serif-medium',
+    default: 'RobotoCondensed_500Medium',
+  }) as string,
+  bodyBold: Platform.select({
+    web: "'Century Gothic', 'CenturyGothic', 'AppleGothic', sans-serif",
+    ios: 'Century Gothic',
+    android: 'sans-serif',
+    default: 'RobotoCondensed_700Bold',
+  }) as string,
+  centuryGothic: Platform.select({
+    web: "'Century Gothic', 'CenturyGothic', 'AppleGothic', sans-serif",
+    ios: 'Century Gothic',
+    android: 'sans-serif',
+    default: 'Century Gothic',
+  }) as string,
 };
 
 export const darkColors: ThemeColors = {

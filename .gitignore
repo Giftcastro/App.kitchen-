@@ -41,3 +41,7 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# Project documentation & architecture models (local only)
+PROJECT.md
+PROJECT_V1_MODEL.md
