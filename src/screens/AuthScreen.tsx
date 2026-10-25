@@ -18,7 +18,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { typography } from '../theme';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
-import { BrandHeader } from '../components/BrandHeader';
+import { BrandLogo } from '../components/BrandLogo';
 import { INITIAL_CORPORATE_ACCOUNTS } from '../data/mockData';
 import { CorporateAccount } from '../types';
 
@@ -251,54 +251,10 @@ export const AuthScreen: React.FC = () => {
         style={styles.keyboardContainer}
       >
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-          {/* Centered Brand Header */}
-          <BrandHeader />
-
-          {/* Mode Switcher (Sign In vs Sign Up) */}
-          {mode !== 'forgot_password' && (
-            <View style={[styles.switcherContainer, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder }]}>
-              <TouchableOpacity
-                activeOpacity={0.8}
-                onPress={() => {
-                  clearErrors();
-                  setMode('sign_in');
-                }}
-                style={[
-                  styles.switcherBtn,
-                  mode === 'sign_in' && [styles.switcherBtnActive, { backgroundColor: theme.primary }],
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.switcherText,
-                    { color: mode === 'sign_in' ? theme.textInverse : theme.textSecondary },
-                  ]}
-                >
-                  Sign In
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                activeOpacity={0.8}
-                onPress={() => {
-                  clearErrors();
-                  setMode('sign_up');
-                }}
-                style={[
-                  styles.switcherBtn,
-                  mode === 'sign_up' && [styles.switcherBtnActive, { backgroundColor: theme.primary }],
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.switcherText,
-                    { color: mode === 'sign_up' ? theme.textInverse : theme.textSecondary },
-                  ]}
-                >
-                  Sign Up
-                </Text>
-              </TouchableOpacity>
-            </View>
-          )}
+          {/* Centered Brand Header - Lower & Large */}
+          <View style={styles.logoSection}>
+            <BrandLogo variant="large" />
+          </View>
 
           {/* Global Error Banner */}
           {error ? (
@@ -309,15 +265,10 @@ export const AuthScreen: React.FC = () => {
           ) : null}
 
           {/* ═══════════════════════════════════════════════
-              MODE 1: SIGN IN
+              MODE 1: LOG IN (MINIMAL & SLICK)
              ═══════════════════════════════════════════════ */}
           {mode === 'sign_in' && (
             <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
-              <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>Welcome Back</Text>
-              <Text style={[styles.cardSubtitle, { color: theme.textSecondary }]}>
-                Sign in with your personal or corporate email to order gourmet culinary drops.
-              </Text>
-
               {/* Email */}
               <View style={styles.inputGroup}>
                 <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Email Address</Text>
@@ -401,7 +352,7 @@ export const AuthScreen: React.FC = () => {
                 {isLoading ? (
                   <ActivityIndicator color={theme.textInverse} />
                 ) : (
-                  <Text style={[styles.primaryButtonText, { color: theme.textInverse }]}>SIGN IN</Text>
+                  <Text style={[styles.primaryButtonText, { color: theme.textInverse }]}>Log In</Text>
                 )}
               </TouchableOpacity>
 
@@ -435,9 +386,6 @@ export const AuthScreen: React.FC = () => {
               {/* Demo Mode / Instant Simulation */}
               <View style={[styles.demoBox, { backgroundColor: theme.subtleFill, borderColor: theme.surfaceBorder }]}>
                 <Text style={[styles.demoBoxTitle, { color: theme.textPrimary }]}>Demo</Text>
-                <Text style={[styles.demoBoxSubtitle, { color: theme.textSecondary }]}>
-
-                </Text>
                 <View style={styles.demoButtonsRow}>
                   <TouchableOpacity
                     onPress={() => simulateSignIn('user')}
@@ -480,7 +428,7 @@ export const AuthScreen: React.FC = () => {
                 style={styles.backRow}
               >
                 <Ionicons name="arrow-back" size={16} color={theme.primary} />
-                <Text style={[styles.backText, { color: theme.primary }]}>Back to Sign In</Text>
+                <Text style={[styles.backText, { color: theme.primary }]}>Back to Log In</Text>
               </TouchableOpacity>
 
               <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>Reset Password</Text>
@@ -524,6 +472,18 @@ export const AuthScreen: React.FC = () => {
              ═══════════════════════════════════════════════ */}
           {mode === 'sign_up' && (
             <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
+              {/* Back to Log In */}
+              <TouchableOpacity
+                onPress={() => {
+                  clearErrors();
+                  setMode('sign_in');
+                }}
+                style={styles.backRow}
+              >
+                <Ionicons name="arrow-back" size={16} color={theme.primary} />
+                <Text style={[styles.backText, { color: theme.primary }]}>Back to Log In</Text>
+              </TouchableOpacity>
+
               {/* Stepper Indicator */}
               <View style={styles.stepperContainer}>
                 <View style={[styles.stepDot, signUpStage === 'email' ? styles.stepDotActive : styles.stepDotCompleted, { borderColor: theme.primary, backgroundColor: signUpStage === 'email' ? theme.primary : theme.primaryMuted }]}>
@@ -590,7 +550,7 @@ export const AuthScreen: React.FC = () => {
                   <View style={styles.footerLinkRow}>
                     <Text style={{ color: theme.textSecondary, fontSize: 13 }}>Already have an account? </Text>
                     <TouchableOpacity onPress={() => setMode('sign_in')}>
-                      <Text style={[styles.boldLink, { color: theme.primary }]}>Sign In</Text>
+                      <Text style={[styles.boldLink, { color: theme.primary }]}>Log In</Text>
                     </TouchableOpacity>
                   </View>
                 </>
@@ -887,6 +847,12 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: 20,
     paddingBottom: 40,
+  },
+  logoSection: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 56,
+    marginBottom: 32,
   },
   switcherContainer: {
     flexDirection: 'row',
