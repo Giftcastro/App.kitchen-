@@ -174,7 +174,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             onPress={onNavigateToAdmin}
             style={[styles.adminCommandPill, { backgroundColor: theme.brandGold }]}
           >
-            <Text style={[styles.adminCommandPillText, { color: theme.onBrandGold }]}>⚙️ Command</Text>
+            <Text style={[styles.adminCommandPillText, { color: theme.onBrandGold }]}>⚙️ Admin</Text>
           </TouchableOpacity>
         )}
       </View>

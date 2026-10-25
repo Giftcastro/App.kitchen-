@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../theme/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { UserRole } from '../../types';
+import { BrandLogo } from '../BrandLogo';
 
 export const AdminHeader: React.FC = () => {
   const { theme } = useTheme();
@@ -35,9 +36,9 @@ export const AdminHeader: React.FC = () => {
       <View style={styles.topRow}>
         <View style={styles.brandCol}>
           <View style={styles.brandTitleRow}>
-            <Ionicons name="hardware-chip-outline" size={18} color={theme.primary} />
+            <BrandLogo variant="compact" style={{ height: 26, width: 88, marginRight: 8 }} />
             <Text style={[styles.brandTitle, { color: theme.textPrimary }]}>
-              Central Command
+              Admin
             </Text>
           </View>
           <Text style={[styles.brandSub, { color: theme.textSecondary }]}>

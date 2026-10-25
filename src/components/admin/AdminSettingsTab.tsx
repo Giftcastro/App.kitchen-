@@ -73,7 +73,7 @@ export const AdminSettingsTab: React.FC = () => {
               {currentUser?.fullName || 'Jotshava M.'}
             </Text>
             <Text style={[styles.accountRole, { color: theme.brandGold }]}>
-              Central Command · System Administrator
+              Admin · System Administrator
             </Text>
             <Text style={[styles.accountEmail, { color: theme.textSecondary }]}>
               {currentUser?.email || 'jotshava@icloud.com'}
@@ -231,7 +231,7 @@ export const AdminSettingsTab: React.FC = () => {
         style={[styles.signOutBtn, { borderColor: theme.error, backgroundColor: theme.surface }]}
       >
         <Ionicons name="log-out-outline" size={16} color={theme.error} />
-        <Text style={[styles.signOutText, { color: theme.error }]}>Sign Out of Central Command</Text>
+        <Text style={[styles.signOutText, { color: theme.error }]}>Sign Out of Admin</Text>
       </TouchableOpacity>
 
       {/* Sign Out Confirmation Modal (Web & Native) */}
@@ -247,10 +247,10 @@ export const AdminSettingsTab: React.FC = () => {
               <Ionicons name="log-out-outline" size={28} color={theme.error} />
             </View>
             <Text style={[styles.confirmModalTitle, { color: theme.textPrimary }]}>
-              Sign Out of Central Command
+              Sign Out of Admin
             </Text>
             <Text style={[styles.confirmModalDesc, { color: theme.textSecondary }]}>
-              Are you sure you want to sign out from Central Command? You will be redirected to the sign-in portal.
+              Are you sure you want to sign out from the Admin portal? You will be redirected to the sign-in portal.
             </Text>
             <View style={styles.confirmModalBtnRow}>
               <TouchableOpacity

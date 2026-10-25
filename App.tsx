@@ -21,6 +21,7 @@ import { OrdersScreen } from './src/screens/OrdersScreen';
 import { AdminPortalScreen } from './src/screens/AdminPortalScreen';
 import { BottomNavBar, TabScreen } from './src/components/BottomNavBar';
 import { Text, TouchableOpacity } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 
 type ActiveView = 'home' | 'checkout' | 'orders' | 'profile' | 'admin';
 
@@ -35,6 +36,7 @@ const MainNavigator: React.FC = () => {
   const { cartItems } = useCart();
   const [activeView, setActiveView] = useState<ActiveView>('home');
   const [isAdminPreview, setIsAdminPreview] = useState<boolean>(false);
+  const [isAdminPreviewCollapsed, setIsAdminPreviewCollapsed] = useState<boolean>(false);
 
   // Set initial view according to role
   useEffect(() => {
@@ -83,23 +85,56 @@ const MainNavigator: React.FC = () => {
     <View style={[styles.appContainer, { backgroundColor: theme.background }]}>
       <StatusBar style={isDark ? 'light' : 'dark'} />
 
-      {/* Floating Admin Preview Banner when an admin previews customer app */}
+      {/* Retractable Floating Admin Preview Widget */}
       {isAdminPreview && activeView !== 'admin' && (
-        <View style={[styles.adminPreviewBanner, { backgroundColor: theme.chipBg, borderColor: theme.primary }]}>
-          <Text style={[styles.adminPreviewText, { color: theme.textPrimary }]}>
-            👤 <Text style={{ fontWeight: '700' }}>Admin Preview</Text> (Viewing as Customer)
-          </Text>
+        isAdminPreviewCollapsed ? (
           <TouchableOpacity
-            onPress={() => {
-              setIsAdminPreview(false);
-              setActiveView('admin');
-            }}
-            activeOpacity={0.8}
-            style={[styles.adminPreviewBtn, { backgroundColor: theme.primary }]}
+            activeOpacity={0.85}
+            onPress={() => setIsAdminPreviewCollapsed(false)}
+            style={[
+              styles.adminPreviewBall,
+              { backgroundColor: theme.primary, borderColor: theme.brandGold },
+            ]}
           >
-            <Text style={[styles.adminPreviewBtnText, { color: theme.textInverse }]}>Back to Admin</Text>
+            <Text style={{ fontSize: 18 }}>⚙️</Text>
+            <View style={[styles.adminPreviewBallDot, { backgroundColor: theme.brandGold }]} />
           </TouchableOpacity>
-        </View>
+        ) : (
+          <View style={[styles.adminPreviewBanner, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder }]}>
+            <View style={styles.adminPreviewTextGroup}>
+              <Text style={{ fontSize: 14 }}>👤</Text>
+              <View>
+                <Text style={[styles.adminPreviewTitle, { color: theme.textPrimary }]}>
+                  Admin Preview
+                </Text>
+                <Text style={[styles.adminPreviewSub, { color: theme.textSecondary }]}>
+                  Viewing as Customer
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.adminPreviewActionRow}>
+              <TouchableOpacity
+                onPress={() => {
+                  setIsAdminPreview(false);
+                  setActiveView('admin');
+                }}
+                activeOpacity={0.8}
+                style={[styles.adminPreviewBtn, { backgroundColor: theme.primary }]}
+              >
+                <Text style={[styles.adminPreviewBtnText, { color: theme.textInverse }]}>Back to Admin</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={() => setIsAdminPreviewCollapsed(true)}
+                activeOpacity={0.7}
+                style={[styles.adminPreviewRetractBtn, { backgroundColor: theme.chipBg }]}
+              >
+                <Ionicons name="chevron-forward" size={13} color={theme.textPrimary} />
+              </TouchableOpacity>
+            </View>
+          </View>
+        )
       )}
 
       <View style={styles.screenContainer}>
@@ -184,35 +219,83 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  adminPreviewBall: {
+    position: 'absolute',
+    top: 50,
+    right: 14,
+    zIndex: 9999,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.5,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
+    elevation: 10,
+  },
+  adminPreviewBallDot: {
+    position: 'absolute',
+    top: 2,
+    right: 2,
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+  },
   adminPreviewBanner: {
     position: 'absolute',
     top: 48,
-    left: 16,
-    right: 16,
+    left: 14,
+    right: 14,
     zIndex: 9999,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingVertical: 8,
-    paddingHorizontal: 14,
-    borderRadius: 24,
+    paddingHorizontal: 12,
+    borderRadius: 20,
     borderWidth: 1,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.15,
-    shadowRadius: 8,
-    elevation: 8,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.18,
+    shadowRadius: 10,
+    elevation: 9,
   },
-  adminPreviewText: {
+  adminPreviewTextGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  adminPreviewTitle: {
     fontSize: 12,
+    fontWeight: '800',
+  },
+  adminPreviewSub: {
+    fontSize: 10,
+  },
+  adminPreviewActionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   adminPreviewBtn: {
-    paddingVertical: 5,
+    paddingVertical: 6,
     paddingHorizontal: 12,
     borderRadius: 14,
   },
   adminPreviewBtnText: {
     fontSize: 11,
     fontWeight: '700',
+  },
+  adminPreviewRetractBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

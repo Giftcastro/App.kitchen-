@@ -90,6 +90,8 @@ export const AdminUsersTab: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState<string>('All');
   const [companyFilter, setCompanyFilter] = useState<string>('All');
+  const [isRoleFilterModalOpen, setIsRoleFilterModalOpen] = useState(false);
+  const [isCompanyFilterModalOpen, setIsCompanyFilterModalOpen] = useState(false);
 
   // Role Change Modal
   const [editingRoleUser, setEditingRoleUser] = useState<ManagedUser | null>(null);
@@ -229,37 +231,42 @@ export const AdminUsersTab: React.FC = () => {
         </View>
       </View>
 
-      {/* Role & Company Filters */}
-      <View style={styles.filterRow}>
-        <View style={{ flex: 1, gap: 4 }}>
-          <Text style={[styles.filterLabel, { color: theme.brandGold }]}>Filter Role:</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
-            {['All', 'Customer', 'Kitchen Staff', 'Admin'].map((r) => (
-              <TouchableOpacity
-                key={r}
-                onPress={() => setRoleFilter(r)}
-                style={[
-                  styles.filterPill,
-                  roleFilter === r
-                    ? { backgroundColor: theme.primary, borderColor: theme.primary }
-                    : { backgroundColor: theme.surface, borderColor: theme.surfaceBorder },
-                ]}
-              >
-                <Text style={{ fontSize: 11, fontWeight: '700', color: roleFilter === r ? theme.textInverse : theme.textPrimary }}>
-                  {r}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
-        </View>
+      {/* Role & Company Filter Dropdowns */}
+      <View style={styles.filterDropdownsRow}>
+        {/* Role Dropdown */}
+        <TouchableOpacity
+          activeOpacity={0.8}
+          onPress={() => setIsRoleFilterModalOpen(true)}
+          style={[styles.filterDropdownChip, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}
+        >
+          <Ionicons name="people" size={13} color={theme.brandGold} />
+          <Text style={[styles.filterDropdownChipText, { color: theme.textPrimary }]} numberOfLines={1}>
+            Role: {roleFilter === 'All' ? 'All Roles' : roleFilter === 'Kitchen Staff' ? 'Kitchen (Chef)' : roleFilter}
+          </Text>
+          <Ionicons name="chevron-down" size={12} color={theme.textMuted} />
+        </TouchableOpacity>
 
+        {/* Company Dropdown (Always accessible, especially when filtering customers) */}
+        <TouchableOpacity
+          activeOpacity={0.8}
+          onPress={() => setIsCompanyFilterModalOpen(true)}
+          style={[styles.filterDropdownChip, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}
+        >
+          <Ionicons name="business" size={13} color={theme.brandGold} />
+          <Text style={[styles.filterDropdownChipText, { color: theme.textPrimary }]} numberOfLines={1}>
+            {companyFilter === 'All' ? 'All Companies' : companyFilter}
+          </Text>
+          <Ionicons name="chevron-down" size={12} color={theme.textMuted} />
+        </TouchableOpacity>
+
+        {/* Add User Action Button */}
         <TouchableOpacity
           activeOpacity={0.8}
           onPress={() => setIsAddUserOpen(true)}
           style={[styles.addUserBtn, { backgroundColor: theme.brandGold }]}
         >
           <Ionicons name="person-add" size={14} color={theme.onBrandGold} />
-          <Text style={[styles.addUserBtnText, { color: theme.onBrandGold }]}>Add User</Text>
+          <Text style={[styles.addUserBtnText, { color: theme.onBrandGold }]}>Add</Text>
         </TouchableOpacity>
       </View>
 
@@ -472,6 +479,72 @@ export const AdminUsersTab: React.FC = () => {
           </View>
         </View>
       </Modal>
+
+      {/* Role Filter Modal */}
+      <Modal visible={isRoleFilterModalOpen} transparent animationType="fade" onRequestClose={() => setIsRoleFilterModalOpen(false)}>
+        <TouchableOpacity activeOpacity={1} onPress={() => setIsRoleFilterModalOpen(false)} style={styles.modalBackdrop}>
+          <View style={[styles.filterModalCard, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder }]}>
+            <Text style={[styles.filterModalTitle, { color: theme.textPrimary }]}>Filter Users by Role</Text>
+            {['All', 'Customer', 'Kitchen Staff', 'Admin'].map((r) => {
+              const isSelected = roleFilter === r;
+              return (
+                <TouchableOpacity
+                  key={r}
+                  activeOpacity={0.7}
+                  onPress={() => {
+                    setRoleFilter(r);
+                    setIsRoleFilterModalOpen(false);
+                  }}
+                  style={[
+                    styles.filterOptionItem,
+                    { borderBottomColor: theme.surfaceBorder },
+                    isSelected && { backgroundColor: theme.primaryMuted },
+                  ]}
+                >
+                  <Text style={[styles.filterOptionText, { color: isSelected ? theme.primary : theme.textPrimary, fontWeight: isSelected ? '700' : '500' }]}>
+                    {r === 'All' ? 'All Roles' : r === 'Kitchen Staff' ? 'Kitchen Staff (Chef Role)' : r}
+                  </Text>
+                  {isSelected && <Ionicons name="checkmark" size={16} color={theme.primary} />}
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </TouchableOpacity>
+      </Modal>
+
+      {/* Company Filter Modal */}
+      <Modal visible={isCompanyFilterModalOpen} transparent animationType="fade" onRequestClose={() => setIsCompanyFilterModalOpen(false)}>
+        <TouchableOpacity activeOpacity={1} onPress={() => setIsCompanyFilterModalOpen(false)} style={styles.modalBackdrop}>
+          <View style={[styles.filterModalCard, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder }]}>
+            <Text style={[styles.filterModalTitle, { color: theme.textPrimary }]}>Filter Users by Company</Text>
+            <ScrollView style={{ maxHeight: 300 }}>
+              {['All', ...corporateAccounts.map((c) => c.companyName)].map((comp) => {
+                const isSelected = companyFilter === comp;
+                return (
+                  <TouchableOpacity
+                    key={comp}
+                    activeOpacity={0.7}
+                    onPress={() => {
+                      setCompanyFilter(comp);
+                      setIsCompanyFilterModalOpen(false);
+                    }}
+                    style={[
+                      styles.filterOptionItem,
+                      { borderBottomColor: theme.surfaceBorder },
+                      isSelected && { backgroundColor: theme.primaryMuted },
+                    ]}
+                  >
+                    <Text style={[styles.filterOptionText, { color: isSelected ? theme.primary : theme.textPrimary, fontWeight: isSelected ? '700' : '500' }]}>
+                      {comp === 'All' ? 'All Companies' : comp}
+                    </Text>
+                    {isSelected && <Ionicons name="checkmark" size={16} color={theme.primary} />}
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </View>
+        </TouchableOpacity>
+      </Modal>
     </View>
   );
 };
@@ -505,6 +578,54 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     marginBottom: 10,
     gap: 12,
+  },
+  filterDropdownsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 16,
+    marginBottom: 10,
+  },
+  filterDropdownChip: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 10,
+    height: 36,
+    borderRadius: 18,
+    borderWidth: 1,
+    gap: 6,
+  },
+  filterDropdownChipText: {
+    fontSize: 11,
+    fontWeight: '700',
+    flex: 1,
+  },
+  filterModalCard: {
+    width: '100%',
+    maxWidth: 360,
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 18,
+    gap: 10,
+  },
+  filterModalTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    marginBottom: 4,
+  },
+  filterOptionItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 12,
+    paddingHorizontal: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderRadius: 8,
+  },
+  filterOptionText: {
+    fontSize: 13,
   },
   filterLabel: {
     fontSize: 11,

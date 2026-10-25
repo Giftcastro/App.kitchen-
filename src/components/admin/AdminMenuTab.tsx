@@ -10,6 +10,7 @@ import {
   Alert,
   Modal,
   ScrollView,
+  Switch,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../theme/ThemeContext';
@@ -29,14 +30,30 @@ export const AdminMenuTab: React.FC = () => {
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
-  // Editing modal (NAME and PRICE ONLY)
+  // Editing modal (FULL ITEM DETAILS)
   const [editingItem, setEditingItem] = useState<MenuItem | null>(null);
   const [editName, setEditName] = useState<string>('');
   const [editPrice, setEditPrice] = useState<string>('');
+  const [editLargePrice, setEditLargePrice] = useState<string>('');
+  const [editDescription, setEditDescription] = useState<string>('');
+  const [editIngredients, setEditIngredients] = useState<string>('');
+  const [editCategoryId, setEditCategoryId] = useState<string>('');
+  const [editDietaryTags, setEditDietaryTags] = useState<string[]>([]);
+  const [editIsAvailable, setEditIsAvailable] = useState<boolean>(true);
 
-  // 8-Week Cycle scheduling states
+  // 8-Week Cycle scheduling & editing states
+  const [cyclePlans, setCyclePlans] = useState<CycleWeekPlan[]>(EIGHT_WEEK_CYCLE_DATA);
   const [browsingWeekNumber, setBrowsingWeekNumber] = useState<number>(activeCycleWeekNumber || 1);
   const [scheduledAdvanceWeek, setScheduledAdvanceWeek] = useState<number | null>(null);
+  const [editingCycleDay, setEditingCycleDay] = useState<{ week: number; day: CycleDayPlan } | null>(null);
+  const [editMainMeal, setEditMainMeal] = useState<string>('');
+  const [editVegMeal, setEditVegMeal] = useState<string>('');
+  const [editHealthyMeal, setEditHealthyMeal] = useState<string>('');
+  const [editCurry, setEditCurry] = useState<string>('');
+  const [editSandwich, setEditSandwich] = useState<string>('');
+
+  // Dietary tags options
+  const DIETARY_OPTIONS = ['Halaal', 'Vegetarian', 'Vegan', 'Gluten-Free', 'High-Protein', 'Dairy-Free'];
 
   // Filtered static menu items
   const filteredItems = useMemo(() => {
@@ -51,14 +68,26 @@ export const AdminMenuTab: React.FC = () => {
     });
   }, [localItems, selectedCategory, searchQuery]);
 
-  // Open Edit Modal
+  // Open Full Item Edit Modal
   const handleOpenEdit = (item: MenuItem) => {
     setEditingItem(item);
     setEditName(item.name);
     setEditPrice(item.price.toFixed(2));
+    setEditLargePrice(item.prices?.large ? item.prices.large.toFixed(2) : '');
+    setEditDescription(item.description || '');
+    setEditIngredients(item.ingredients || '');
+    setEditCategoryId(item.categoryId || categories[0]?.id || 'cat_salad_bar');
+    setEditDietaryTags(item.dietaryTags || []);
+    setEditIsAvailable(item.isAvailable !== false);
   };
 
-  // Save Edit (ONLY Name & Price)
+  const handleToggleDietaryTag = (tag: string) => {
+    setEditDietaryTags((prev) =>
+      prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
+    );
+  };
+
+  // Save Full Item Edit
   const handleSaveEdit = () => {
     if (!editingItem) return;
     if (!editName.trim()) {
@@ -67,9 +96,11 @@ export const AdminMenuTab: React.FC = () => {
     }
     const parsedPrice = parseFloat(editPrice);
     if (isNaN(parsedPrice) || parsedPrice <= 0) {
-      Alert.alert('Invalid Price', 'Please enter a valid price in Rand.');
+      Alert.alert('Invalid Price', 'Please enter a valid base price in Rand.');
       return;
     }
+    const parsedLargePrice = editLargePrice.trim() ? parseFloat(editLargePrice) : undefined;
+    const matchedCategory = categories.find((c) => c.id === editCategoryId);
 
     setLocalItems((prev) =>
       prev.map((i) =>
@@ -80,15 +111,57 @@ export const AdminMenuTab: React.FC = () => {
               price: parsedPrice,
               prices: {
                 standard: parsedPrice,
-                large: i.prices?.large ? parsedPrice + 20 : undefined,
+                large: parsedLargePrice,
               },
+              description: editDescription.trim(),
+              ingredients: editIngredients.trim(),
+              categoryId: editCategoryId,
+              categoryName: matchedCategory?.name || i.categoryName,
+              dietaryTags: editDietaryTags as any,
+              isAvailable: editIsAvailable,
             }
           : i
       )
     );
 
     setEditingItem(null);
-    Alert.alert('Menu Updated', `Item "${editName.trim()}" price set to R ${parsedPrice.toFixed(2)}.`);
+    Alert.alert('Menu Item Updated ✓', `"${editName.trim()}" has been updated successfully.`);
+  };
+
+  // Open Cycle Day Edit
+  const handleOpenEditCycleDay = (weekNum: number, dayPlan: CycleDayPlan) => {
+    setEditingCycleDay({ week: weekNum, day: dayPlan });
+    setEditMainMeal(dayPlan.main_meal);
+    setEditVegMeal(dayPlan.vegetarian_meal);
+    setEditHealthyMeal(dayPlan.healthy_meal);
+    setEditCurry(dayPlan.curry_of_the_day);
+    setEditSandwich(dayPlan.gourmet_sandwich);
+  };
+
+  // Save Cycle Day Edit
+  const handleSaveCycleDay = () => {
+    if (!editingCycleDay) return;
+    setCyclePlans((prev) =>
+      prev.map((wp) => {
+        if (wp.week !== editingCycleDay.week) return wp;
+        return {
+          ...wp,
+          days: wp.days.map((d) => {
+            if (d.day !== editingCycleDay.day.day) return d;
+            return {
+              ...d,
+              main_meal: editMainMeal.trim(),
+              vegetarian_meal: editVegMeal.trim(),
+              healthy_meal: editHealthyMeal.trim(),
+              curry_of_the_day: editCurry.trim(),
+              gourmet_sandwich: editSandwich.trim(),
+            };
+          }),
+        };
+      })
+    );
+    setEditingCycleDay(null);
+    Alert.alert('Cycle Menu Updated ✓', `${editingCycleDay.day.day} (Week ${editingCycleDay.week}) menu updated.`);
   };
 
   // Toggle availability
@@ -122,8 +195,8 @@ export const AdminMenuTab: React.FC = () => {
 
   // Currently browsed cycle week plan
   const browsedCyclePlan = useMemo(() => {
-    return EIGHT_WEEK_CYCLE_DATA.find((p: CycleWeekPlan) => p.week === browsingWeekNumber) || EIGHT_WEEK_CYCLE_DATA[0];
-  }, [browsingWeekNumber]);
+    return cyclePlans.find((p: CycleWeekPlan) => p.week === browsingWeekNumber) || cyclePlans[0];
+  }, [cyclePlans, browsingWeekNumber]);
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
@@ -283,7 +356,7 @@ export const AdminMenuTab: React.FC = () => {
                         style={[styles.editBtn, { backgroundColor: theme.primaryMuted, borderColor: theme.primary }]}
                       >
                         <Ionicons name="pencil" size={12} color={theme.primary} />
-                        <Text style={[styles.editBtnText, { color: theme.primary }]}>Edit Name & Price</Text>
+                        <Text style={[styles.editBtnText, { color: theme.primary }]}>Edit Item</Text>
                       </TouchableOpacity>
                     </View>
                   </View>
@@ -395,16 +468,20 @@ export const AdminMenuTab: React.FC = () => {
             </TouchableOpacity>
           </View>
 
-          {/* Locked Dishes for Monday - Friday */}
+          {/* Rotating Dishes for Monday - Friday */}
           <View style={styles.daysList}>
             {browsedCyclePlan.days.map((d: CycleDayPlan) => (
               <View key={d.day} style={[styles.dayCard, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
                 <View style={styles.dayHeader}>
                   <Text style={[styles.dayName, { color: theme.brandGold }]}>{d.day}</Text>
-                  <View style={styles.lockedBadge}>
-                    <Ionicons name="lock-closed" size={10} color={theme.textMuted} />
-                    <Text style={{ fontSize: 10, color: theme.textMuted, fontWeight: '700' }}>Locked</Text>
-                  </View>
+                  <TouchableOpacity
+                    activeOpacity={0.8}
+                    onPress={() => handleOpenEditCycleDay(browsedCyclePlan.week, d)}
+                    style={[styles.editDayBtn, { backgroundColor: theme.primaryMuted, borderColor: theme.primary }]}
+                  >
+                    <Ionicons name="pencil" size={11} color={theme.primary} />
+                    <Text style={[styles.editDayBtnText, { color: theme.primary }]}>Edit Day</Text>
+                  </TouchableOpacity>
                 </View>
 
                 <View style={styles.dishSlot}>
@@ -437,41 +514,152 @@ export const AdminMenuTab: React.FC = () => {
         </ScrollView>
       )}
 
-      {/* --- Edit Dish Modal (NAME AND PRICE ONLY) --- */}
-      <Modal visible={!!editingItem} transparent animationType="fade">
+      {/* ═══════════════════════════════════════════════
+          MODAL 1: FULL MENU ITEM EDITOR
+         ═══════════════════════════════════════════════ */}
+      <Modal visible={!!editingItem} transparent animationType="fade" onRequestClose={() => setEditingItem(null)}>
         <View style={styles.modalBackdrop}>
           <View style={[styles.modalCard, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder }]}>
-            <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>Edit Menu Item</Text>
-            <Text style={[styles.modalSub, { color: theme.textSecondary }]}>
-              Per operational guidelines, only the Item Name and Price are editable.
-            </Text>
-
-            <View style={styles.inputGroup}>
-              <Text style={[styles.inputLabel, { color: theme.brandGold }]}>Dish Name:</Text>
-              <TextInput
-                value={editName}
-                onChangeText={setEditName}
-                style={[styles.inputField, { backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.surfaceBorder }]}
-              />
+            <View style={styles.modalHeaderRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>Edit Menu Item</Text>
+                <Text style={[styles.modalSub, { color: theme.textSecondary }]}>
+                  Update dish details, ingredients, category, and pricing
+                </Text>
+              </View>
+              <TouchableOpacity onPress={() => setEditingItem(null)} style={styles.modalCloseIcon}>
+                <Ionicons name="close" size={20} color={theme.textMuted} />
+              </TouchableOpacity>
             </View>
 
-            <View style={styles.inputGroup}>
-              <Text style={[styles.inputLabel, { color: theme.brandGold }]}>Base Price (ZAR):</Text>
-              <TextInput
-                value={editPrice}
-                onChangeText={setEditPrice}
-                keyboardType="decimal-pad"
-                style={[styles.inputField, { backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.surfaceBorder }]}
-              />
-            </View>
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingBottom: 10 }}>
+              {/* Dish Name */}
+              <View style={styles.inputGroup}>
+                <Text style={[styles.inputLabel, { color: theme.brandGold }]}>Dish Name:</Text>
+                <TextInput
+                  value={editName}
+                  onChangeText={setEditName}
+                  style={[styles.inputField, { backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.surfaceBorder }]}
+                />
+              </View>
 
-            {/* Read-Only Notice */}
-            <View style={[styles.lockedInfoBox, { backgroundColor: theme.chipBg }]}>
-              <Ionicons name="lock-closed" size={14} color={theme.textMuted} />
-              <Text style={{ fontSize: 11, color: theme.textMuted, flex: 1 }}>
-                Ingredients, dietary tags, and chef descriptions are locked by the culinary team and cannot be changed here.
-              </Text>
-            </View>
+              {/* Category Picker */}
+              <View style={styles.inputGroup}>
+                <Text style={[styles.inputLabel, { color: theme.brandGold }]}>Category:</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+                  {categories.filter((c) => c.menuType === 'standard').map((cat) => {
+                    const isSel = editCategoryId === cat.id;
+                    return (
+                      <TouchableOpacity
+                        key={cat.id}
+                        onPress={() => setEditCategoryId(cat.id)}
+                        style={[
+                          styles.editCatChip,
+                          isSel
+                            ? { backgroundColor: theme.primary, borderColor: theme.primary }
+                            : { backgroundColor: theme.surface, borderColor: theme.surfaceBorder },
+                        ]}
+                      >
+                        <Text style={{ fontSize: 10, fontWeight: '700', color: isSel ? theme.textInverse : theme.textPrimary }}>
+                          {cat.name}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+
+              {/* Pricing Row: Base Standard & Large */}
+              <View style={styles.priceRow}>
+                <View style={[styles.inputGroup, { flex: 1 }]}>
+                  <Text style={[styles.inputLabel, { color: theme.brandGold }]}>Base Price (ZAR):</Text>
+                  <TextInput
+                    value={editPrice}
+                    onChangeText={setEditPrice}
+                    keyboardType="decimal-pad"
+                    placeholder="85.00"
+                    placeholderTextColor={theme.textMuted}
+                    style={[styles.inputField, { backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.surfaceBorder }]}
+                  />
+                </View>
+                <View style={[styles.inputGroup, { flex: 1 }]}>
+                  <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Large Price (Optional):</Text>
+                  <TextInput
+                    value={editLargePrice}
+                    onChangeText={setEditLargePrice}
+                    keyboardType="decimal-pad"
+                    placeholder="105.00"
+                    placeholderTextColor={theme.textMuted}
+                    style={[styles.inputField, { backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.surfaceBorder }]}
+                  />
+                </View>
+              </View>
+
+              {/* Availability Switch */}
+              <View style={[styles.toggleCardRow, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.toggleCardTitle, { color: theme.textPrimary }]}>In Stock & Available</Text>
+                  <Text style={[styles.toggleCardSub, { color: theme.textSecondary }]}>
+                    Disabling marks this dish as 'Sold Out' in customer view
+                  </Text>
+                </View>
+                <Switch
+                  value={editIsAvailable}
+                  onValueChange={setEditIsAvailable}
+                  trackColor={{ false: 'rgba(150, 150, 150, 0.3)', true: theme.primary }}
+                />
+              </View>
+
+              {/* Description */}
+              <View style={styles.inputGroup}>
+                <Text style={[styles.inputLabel, { color: theme.brandGold }]}>Dish Description:</Text>
+                <TextInput
+                  value={editDescription}
+                  onChangeText={setEditDescription}
+                  multiline
+                  numberOfLines={2}
+                  style={[styles.multilineField, { backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.surfaceBorder }]}
+                />
+              </View>
+
+              {/* Ingredients */}
+              <View style={styles.inputGroup}>
+                <Text style={[styles.inputLabel, { color: theme.brandGold }]}>Ingredients:</Text>
+                <TextInput
+                  value={editIngredients}
+                  onChangeText={setEditIngredients}
+                  multiline
+                  numberOfLines={2}
+                  style={[styles.multilineField, { backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.surfaceBorder }]}
+                />
+              </View>
+
+              {/* Dietary Tags */}
+              <View style={styles.inputGroup}>
+                <Text style={[styles.inputLabel, { color: theme.brandGold }]}>Dietary Tags:</Text>
+                <View style={styles.tagChipsRow}>
+                  {DIETARY_OPTIONS.map((tag) => {
+                    const isChecked = editDietaryTags.includes(tag);
+                    return (
+                      <TouchableOpacity
+                        key={tag}
+                        onPress={() => handleToggleDietaryTag(tag)}
+                        style={[
+                          styles.dietTagChip,
+                          isChecked
+                            ? { backgroundColor: theme.primary, borderColor: theme.primary }
+                            : { backgroundColor: theme.surface, borderColor: theme.surfaceBorder },
+                        ]}
+                      >
+                        <Text style={{ fontSize: 10, fontWeight: '700', color: isChecked ? theme.textInverse : theme.textPrimary }}>
+                          {isChecked ? '✓ ' : ''}{tag}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+            </ScrollView>
 
             <View style={styles.modalBtnRow}>
               <TouchableOpacity onPress={() => setEditingItem(null)} style={[styles.modalCancelBtn, { borderColor: theme.surfaceBorder }]}>
@@ -479,6 +667,90 @@ export const AdminMenuTab: React.FC = () => {
               </TouchableOpacity>
               <TouchableOpacity onPress={handleSaveEdit} style={[styles.modalSaveBtn, { backgroundColor: theme.primary }]}>
                 <Text style={{ color: theme.textInverse, fontWeight: '800' }}>Save Changes</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* ═══════════════════════════════════════════════
+          MODAL 2: CYCLE DAY MENU EDITOR
+         ═══════════════════════════════════════════════ */}
+      <Modal visible={!!editingCycleDay} transparent animationType="fade" onRequestClose={() => setEditingCycleDay(null)}>
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalCard, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder }]}>
+            <View style={styles.modalHeaderRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>
+                  Edit Cycle Day: {editingCycleDay?.day.day} (Week {editingCycleDay?.week})
+                </Text>
+                <Text style={[styles.modalSub, { color: theme.textSecondary }]}>
+                  Update the 5 rotating meal items prepared for this weekday
+                </Text>
+              </View>
+              <TouchableOpacity onPress={() => setEditingCycleDay(null)} style={styles.modalCloseIcon}>
+                <Ionicons name="close" size={20} color={theme.textMuted} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 10, paddingBottom: 10 }}>
+              <View style={styles.inputGroup}>
+                <Text style={[styles.inputLabel, { color: theme.brandGold }]}>1. Main Meal of the Day:</Text>
+                <TextInput
+                  value={editMainMeal}
+                  onChangeText={setEditMainMeal}
+                  multiline
+                  style={[styles.multilineField, { backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.surfaceBorder }]}
+                />
+              </View>
+
+              <View style={styles.inputGroup}>
+                <Text style={[styles.inputLabel, { color: theme.brandGold }]}>2. Vegetarian Meal of the Day:</Text>
+                <TextInput
+                  value={editVegMeal}
+                  onChangeText={setEditVegMeal}
+                  multiline
+                  style={[styles.multilineField, { backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.surfaceBorder }]}
+                />
+              </View>
+
+              <View style={styles.inputGroup}>
+                <Text style={[styles.inputLabel, { color: theme.brandGold }]}>3. Healthy Meal:</Text>
+                <TextInput
+                  value={editHealthyMeal}
+                  onChangeText={setEditHealthyMeal}
+                  multiline
+                  style={[styles.multilineField, { backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.surfaceBorder }]}
+                />
+              </View>
+
+              <View style={styles.inputGroup}>
+                <Text style={[styles.inputLabel, { color: theme.brandGold }]}>4. Curry of the Day:</Text>
+                <TextInput
+                  value={editCurry}
+                  onChangeText={setEditCurry}
+                  multiline
+                  style={[styles.multilineField, { backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.surfaceBorder }]}
+                />
+              </View>
+
+              <View style={styles.inputGroup}>
+                <Text style={[styles.inputLabel, { color: theme.brandGold }]}>5. Gourmet Sandwich:</Text>
+                <TextInput
+                  value={editSandwich}
+                  onChangeText={setEditSandwich}
+                  multiline
+                  style={[styles.multilineField, { backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.surfaceBorder }]}
+                />
+              </View>
+            </ScrollView>
+
+            <View style={styles.modalBtnRow}>
+              <TouchableOpacity onPress={() => setEditingCycleDay(null)} style={[styles.modalCancelBtn, { borderColor: theme.surfaceBorder }]}>
+                <Text style={{ color: theme.textSecondary, fontWeight: '700' }}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={handleSaveCycleDay} style={[styles.modalSaveBtn, { backgroundColor: theme.primary }]}>
+                <Text style={{ color: theme.textInverse, fontWeight: '800' }}>Save Cycle Meals</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -767,22 +1039,89 @@ const styles = StyleSheet.create({
   },
   modalCard: {
     width: '100%',
-    maxWidth: 400,
-    borderRadius: 16,
+    maxWidth: 460,
+    maxHeight: '90%',
+    borderRadius: 18,
     borderWidth: 1,
     padding: 20,
     gap: 12,
   },
+  modalHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingBottom: 4,
+  },
+  modalCloseIcon: {
+    padding: 4,
+  },
   modalTitle: {
     fontSize: 17,
     fontWeight: '800',
-    textAlign: 'center',
   },
   modalSub: {
     fontSize: 11,
-    textAlign: 'center',
-    marginTop: -6,
+    marginTop: 2,
     lineHeight: 15,
+  },
+  editDayBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  editDayBtnText: {
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  editCatChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  priceRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  toggleCardRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  toggleCardTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  toggleCardSub: {
+    fontSize: 10,
+    marginTop: 1,
+  },
+  multilineField: {
+    borderRadius: 8,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    fontSize: 12,
+    minHeight: 52,
+    textAlignVertical: 'top',
+  },
+  tagChipsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  dietTagChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+    borderWidth: 1,
   },
   inputGroup: {
     gap: 4,
@@ -798,30 +1137,23 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     fontSize: 13,
   },
-  lockedInfoBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    padding: 10,
-    borderRadius: 8,
-  },
   modalBtnRow: {
     flexDirection: 'row',
     gap: 10,
-    marginTop: 6,
+    marginTop: 4,
   },
   modalCancelBtn: {
     flex: 1,
-    height: 40,
-    borderRadius: 8,
+    height: 42,
+    borderRadius: 10,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
   modalSaveBtn: {
     flex: 1.5,
-    height: 40,
-    borderRadius: 8,
+    height: 42,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
