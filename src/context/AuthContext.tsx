@@ -297,7 +297,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const profile: UserProfile = {
       ...MOCK_USER_PROFILE,
       id: role === 'admin' ? 'usr_admin_demo' : `usr_demo_${Date.now()}`,
-      email: role === 'admin' ? 'admin@yourkitchenco.co.za' : 'alex@example.com',
+      email: role === 'admin' ? 'admin@yourkitchenco.co.za' : '',
       fullName: role === 'admin' ? 'Chef Marcus (Central Kitchen)' : 'Alex Van Der Berg',
       role,
       companyId: matchedCompany.id,
@@ -335,68 +335,50 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       if (isSupabaseConfigured()) {
-        try {
-          const { data, error: sbError } = await supabase.auth.signInWithPassword({
+        const { data, error: sbError } = await supabase.auth.signInWithPassword({
+          email: cleanEmail,
+          password,
+        });
+
+        if (sbError) {
+          setError(sbError.message || 'Invalid email or password.');
+          setIsLoading(false);
+          return false;
+        }
+
+        if (data?.user) {
+          const { data: profileData } = await supabase
+            .from('profiles')
+            .select('*, companies(name)')
+            .eq('id', data.user.id)
+            .single();
+
+          const companyName = profileData?.companies?.name || matchedCompany.companyName;
+
+          const userProfile: UserProfile = {
+            id: data.user.id,
             email: cleanEmail,
-            password,
-          });
+            fullName: profileData?.full_name || cleanEmail.split('@')[0].replace('.', ' '),
+            phoneNumber: profileData?.phone_number || '+27 82 555 0192',
+            role: (profileData?.role as UserRole) || (cleanEmail.includes('admin') ? 'admin' : 'user'),
+            companyId: profileData?.company_id || matchedCompany.id,
+            companyName: companyName,
+            locationName: profileData?.location_name || matchedCompany.locationName,
+            buildingName: profileData?.building_name || matchedCompany.buildingName,
+            deliveryFloor: profileData?.delivery_floor || matchedCompany.deliveryFloor || 'Floor 3 (Reception Pantry)',
+            createdAt: profileData?.created_at || new Date().toISOString(),
+          };
 
-          if (!sbError && data?.user) {
-            const { data: profileData } = await supabase
-              .from('profiles')
-              .select('*')
-              .eq('id', data.user.id)
-              .single();
-
-            const userProfile: UserProfile = {
-              id: data.user.id,
-              email: cleanEmail,
-              fullName: profileData?.full_name || cleanEmail.split('@')[0].replace('.', ' '),
-              phoneNumber: profileData?.phone_number || '+27 82 555 0192',
-              role: (profileData?.role as UserRole) || (cleanEmail.includes('admin') ? 'admin' : 'user'),
-              companyId: matchedCompany.id,
-              companyName: matchedCompany.companyName,
-              locationName: matchedCompany.locationName,
-              buildingName: matchedCompany.buildingName,
-              deliveryFloor: profileData?.delivery_floor || matchedCompany.deliveryFloor || 'Floor 3 (Reception Pantry)',
-              createdAt: new Date().toISOString(),
-            };
-
-            setCurrentUser(userProfile);
-            await AsyncStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(userProfile));
-            setIsLoading(false);
-            return true;
-          }
-        } catch (e) {
-          console.warn('Supabase signInWithPassword fallback:', e);
+          setCurrentUser(userProfile);
+          await AsyncStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(userProfile));
+          setIsLoading(false);
+          return true;
         }
       }
 
-      // Mock / Offline Auth Mode:
-      const nameParts = cleanEmail.split('@')[0].split('.');
-      const formattedName = nameParts
-        .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
-        .join(' ');
-
-      const isAdmin = cleanEmail.includes('admin') || cleanEmail.includes('kitchen');
-      const profile: UserProfile = {
-        ...MOCK_USER_PROFILE,
-        id: `usr_${Date.now()}`,
-        email: cleanEmail,
-        fullName: formattedName || (isAdmin ? 'Admin Dispatcher' : 'Alex Van Der Berg'),
-        phoneNumber: '+27 82 555 0192',
-        role: isAdmin ? 'admin' : 'user',
-        companyId: matchedCompany.id,
-        companyName: matchedCompany.companyName,
-        locationName: matchedCompany.locationName,
-        buildingName: matchedCompany.buildingName,
-        deliveryFloor: matchedCompany.deliveryFloor || 'Floor 3 (Reception Pantry)',
-      };
-
-      setCurrentUser(profile);
-      await AsyncStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(profile));
+      setError('Database connection is not configured.');
       setIsLoading(false);
-      return true;
+      return false;
     } catch (err: any) {
       setError(err.message || 'Failed to sign in. Please check your credentials.');
       setIsLoading(false);

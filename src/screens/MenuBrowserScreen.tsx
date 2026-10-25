@@ -57,6 +57,7 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
     activeDateCartItems,
     menuItems,
     categories: allCategories,
+    cycleWeeks,
     activeCycleWeekNumber,
   } = useCart();
   const { hasPromptedDeliveryDate, markDeliveryDatePrompted } = useAuth();
@@ -119,8 +120,9 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
   }, [activeCycleWeekNumber, selectedDate]);
 
   const activeCycleWeekInfo = useMemo(() => {
-    return INITIAL_CYCLE_WEEKS.find((w) => w.weekNumber === currentWeekNumber) || INITIAL_CYCLE_WEEKS[0];
-  }, [currentWeekNumber]);
+    const list = cycleWeeks.length > 0 ? cycleWeeks : INITIAL_CYCLE_WEEKS;
+    return list.find((w) => w.weekNumber === currentWeekNumber) || list[0];
+  }, [currentWeekNumber, cycleWeeks]);
 
   // Filtered categories with dishes, accounting for category slider selection and search query
   const filteredCategoriesWithDishes = useMemo(() => {

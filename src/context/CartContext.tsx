@@ -14,11 +14,6 @@ import {
   CycleDayPlan,
 } from '../types';
 import {
-  MOCK_ORDER_HISTORY,
-  MENU_CATEGORIES as INITIAL_CATEGORIES,
-  MENU_ITEMS as INITIAL_ITEMS,
-  INITIAL_CYCLE_WEEKS,
-  INITIAL_CORPORATE_ACCOUNTS,
   getDeliveryFeeForDistance,
   EIGHT_WEEK_CYCLE_DATA,
 } from '../data/mockData';
@@ -29,6 +24,8 @@ import {
   fetchMenuItemsFromDb,
   fetchCycleRotationsFromDb,
   fetchUserOrdersFromDb,
+  fetchAllOrdersFromDb,
+  fetchCorporateAccountsFromDb,
   createOrderInDb,
   updateOrderStatusInDb,
   adminAddMenuItemToDb,
@@ -136,26 +133,20 @@ const CartContext = createContext<CartContextType | undefined>(undefined);
 export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { currentUser } = useAuth();
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
-  const [orderHistory, setOrderHistory] = useState<OrderHistoryItem[]>(MOCK_ORDER_HISTORY);
-  const [menuItems, setMenuItems] = useState<MenuItem[]>(INITIAL_ITEMS);
-  const [categories, setCategories] = useState<MenuCategory[]>(INITIAL_CATEGORIES);
-  const [cycleWeeks, setCycleWeeks] = useState<CycleWeekConfig[]>(INITIAL_CYCLE_WEEKS);
-  const [corporateAccounts, setCorporateAccounts] = useState<CorporateAccount[]>(INITIAL_CORPORATE_ACCOUNTS);
+  const [orderHistory, setOrderHistory] = useState<OrderHistoryItem[]>([]);
+  const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
+  const [categories, setCategories] = useState<MenuCategory[]>([]);
+  const [cycleWeeks, setCycleWeeks] = useState<CycleWeekConfig[]>([]);
+  const [corporateAccounts, setCorporateAccounts] = useState<CorporateAccount[]>([]);
   const [activeCycleWeekNumber, setActiveCycleWeekNumber] = useState<number>(1);
   const [isAdvanceCycleLocked, setIsAdvanceCycleLocked] = useState<boolean>(false);
   const [latestPlacedOrder, setLatestPlacedOrder] = useState<OrderHistoryItem | null>(null);
   const [isCartModalOpen, setIsCartModalOpen] = useState<boolean>(false);
 
-  // Restore stored session & menu states on mount, then hydrate from live Supabase tables
+  // Restore stored session & menu states on mount, then hydrate strictly from live Supabase tables
   useEffect(() => {
     const loadPersistedData = async () => {
       try {
-        const storedOrders = await AsyncStorage.getItem(ORDER_HISTORY_STORAGE_KEY);
-        if (storedOrders) {
-          const parsed = JSON.parse(storedOrders);
-          if (Array.isArray(parsed) && parsed.length > 0) setOrderHistory(parsed);
-        }
-
         const storedMenu = await AsyncStorage.getItem(MENU_ITEMS_STORAGE_KEY);
         if (storedMenu) {
           const parsed = JSON.parse(storedMenu);
@@ -176,10 +167,11 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         // Live Supabase Hydration (Real-Time DB Overrides Local Cache)
         if (isSupabaseConfigured()) {
-          const [dbCats, dbItems, dbCycles] = await Promise.all([
+          const [dbCats, dbItems, dbCycles, dbCorps] = await Promise.all([
             fetchCategoriesFromDb(),
             fetchMenuItemsFromDb(),
             fetchCycleRotationsFromDb(),
+            fetchCorporateAccountsFromDb(),
           ]);
 
           if (dbCats.length > 0) {
@@ -195,13 +187,22 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
             const activeNow = dbCycles.find((c) => c.status === 'active_now');
             if (activeNow) setActiveCycleWeekNumber(activeNow.weekNumber);
           }
+          if (dbCorps.length > 0) {
+            setCorporateAccounts(dbCorps);
+            await AsyncStorage.setItem(CORPORATE_STORAGE_KEY, JSON.stringify(dbCorps));
+          }
 
           if (currentUser?.id) {
-            const dbOrders = await fetchUserOrdersFromDb(currentUser.id);
-            if (dbOrders.length > 0) {
-              setOrderHistory(dbOrders);
-              await AsyncStorage.setItem(ORDER_HISTORY_STORAGE_KEY, JSON.stringify(dbOrders));
+            let dbOrders: OrderHistoryItem[] = [];
+            if (currentUser.role === 'admin' || currentUser.role === 'chef') {
+              dbOrders = await fetchAllOrdersFromDb();
+            } else {
+              dbOrders = await fetchUserOrdersFromDb(currentUser.id);
             }
+            setOrderHistory(dbOrders);
+            await AsyncStorage.setItem(ORDER_HISTORY_STORAGE_KEY, JSON.stringify(dbOrders));
+          } else {
+            setOrderHistory([]);
           }
         }
       } catch (e) {
@@ -209,7 +210,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     };
     loadPersistedData();
-  }, [currentUser?.id]);
+  }, [currentUser?.id, currentUser?.role]);
 
   // Real-Time Supabase WebSocket Subscriptions (10,000 Concurrent User Scaling)
   useEffect(() => {
@@ -241,26 +242,35 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       )
       .subscribe();
 
-    // 3. Live Orders Channel (Instant stage 1-4 progression for Delivery Tracker)
+    // 3. Live Orders Channel (Instant stage 1-4 progression for Delivery Tracker & new orders)
     const ordersChannel = supabase
       .channel('realtime:orders_live')
       .on(
         'postgres_changes',
-        { event: 'UPDATE', schema: 'public', table: 'orders' },
-        (payload: any) => {
-          const updatedRow = payload.new;
-          if (!updatedRow) return;
-          setOrderHistory((prev) =>
-            prev.map((ord) =>
-              ord.id === updatedRow.id
-                ? {
-                    ...ord,
-                    status: updatedRow.status,
-                    stage: updatedRow.stage,
-                  }
-                : ord
-            )
-          );
+        { event: '*', schema: 'public', table: 'orders' },
+        async (payload: any) => {
+          if (currentUser?.id) {
+            let dbOrders: OrderHistoryItem[] = [];
+            if (currentUser.role === 'admin' || currentUser.role === 'chef') {
+              dbOrders = await fetchAllOrdersFromDb();
+            } else {
+              dbOrders = await fetchUserOrdersFromDb(currentUser.id);
+            }
+            setOrderHistory(dbOrders);
+          }
+        }
+      )
+      .subscribe();
+
+    // 4. Live Companies Channel
+    const companiesChannel = supabase
+      .channel('realtime:companies_live')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'companies' },
+        async () => {
+          const freshCorps = await fetchCorporateAccountsFromDb();
+          if (freshCorps.length > 0) setCorporateAccounts(freshCorps);
         }
       )
       .subscribe();
@@ -269,8 +279,9 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       supabase.removeChannel(menuChannel);
       supabase.removeChannel(categoryChannel);
       supabase.removeChannel(ordersChannel);
+      supabase.removeChannel(companiesChannel);
     };
-  }, []);
+  }, [currentUser?.id, currentUser?.role]);
 
   const activeDateCartItems = (deliveryDate: string): CartItem[] => {
     return cartItems.filter((item) => item.targetDeliveryDate === deliveryDate);

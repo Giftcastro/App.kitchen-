@@ -17,6 +17,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeContext';
 import { typography } from '../theme';
 import { useAuth } from '../context/AuthContext';
+import { useCart } from '../context/CartContext';
 import { BrandHeader } from '../components/BrandHeader';
 import { INITIAL_CORPORATE_ACCOUNTS } from '../data/mockData';
 import { CorporateAccount } from '../types';
@@ -41,8 +42,8 @@ export const AuthScreen: React.FC = () => {
   const [mode, setMode] = useState<'sign_in' | 'sign_up' | 'forgot_password'>('sign_in');
 
   // Sign In states
-  const [signInEmail, setSignInEmail] = useState<string>('alex@example.com');
-  const [signInPassword, setSignInPassword] = useState<string>('Password123!');
+  const [signInEmail, setSignInEmail] = useState<string>('');
+  const [signInPassword, setSignInPassword] = useState<string>('');
   const [showSignInPassword, setShowSignInPassword] = useState<boolean>(false);
   const [rememberMe, setRememberMe] = useState<boolean>(true);
 
@@ -58,13 +59,26 @@ export const AuthScreen: React.FC = () => {
   const [isTimerActive, setIsTimerActive] = useState<boolean>(false);
 
   // Stage 3 Profile Setup states
+  const { corporateAccounts } = useCart();
+  const availableCompanies = corporateAccounts.length > 0 ? corporateAccounts : INITIAL_CORPORATE_ACCOUNTS;
   const [fullName, setFullName] = useState<string>('');
   const [regPassword, setRegPassword] = useState<string>('');
   const [confirmPassword, setConfirmPassword] = useState<string>('');
   const [showRegPassword, setShowRegPassword] = useState<boolean>(false);
-  const [selectedCompany, setSelectedCompany] = useState<CorporateAccount>(INITIAL_CORPORATE_ACCOUNTS[0]);
-  const [selectedLocation, setSelectedLocation] = useState<string>(INITIAL_CORPORATE_ACCOUNTS[0].locations[0]);
+  const [selectedCompany, setSelectedCompany] = useState<CorporateAccount>(availableCompanies[0]);
+  const [selectedLocation, setSelectedLocation] = useState<string>(availableCompanies[0]?.locations[0] || 'Rosebank Office Park');
   const [deliveryFloor, setDeliveryFloor] = useState<string>('Floor 3 (Reception Pantry)');
+
+  // Sync selected company when live corporate accounts load from DB
+  useEffect(() => {
+    if (corporateAccounts.length > 0) {
+      const match = corporateAccounts.find((c) => c.id === selectedCompany?.id);
+      if (!match) {
+        setSelectedCompany(corporateAccounts[0]);
+        setSelectedLocation(corporateAccounts[0].locations[0] || '');
+      }
+    }
+  }, [corporateAccounts]);
 
   // Company Confirmation Modal
   const [isConfirmModalVisible, setIsConfirmModalVisible] = useState<boolean>(false);
@@ -420,9 +434,9 @@ export const AuthScreen: React.FC = () => {
 
               {/* Demo Mode / Instant Simulation */}
               <View style={[styles.demoBox, { backgroundColor: theme.subtleFill, borderColor: theme.surfaceBorder }]}>
-                <Text style={[styles.demoBoxTitle, { color: theme.textPrimary }]}>Client Presentation Tooling</Text>
+                <Text style={[styles.demoBoxTitle, { color: theme.textPrimary }]}>Demo</Text>
                 <Text style={[styles.demoBoxSubtitle, { color: theme.textSecondary }]}>
-                  One-tap bypass for instant live demonstrations:
+
                 </Text>
                 <View style={styles.demoButtonsRow}>
                   <TouchableOpacity
@@ -430,7 +444,7 @@ export const AuthScreen: React.FC = () => {
                     activeOpacity={0.8}
                     style={[styles.demoPill, { backgroundColor: theme.primaryMuted, borderColor: theme.primary }]}
                   >
-                    <Text style={[styles.demoPillText, { color: theme.primary }]}>👤 Customer Demo</Text>
+                    <Text style={[styles.demoPillText, { color: theme.primary }]}>Customer Demo</Text>
                   </TouchableOpacity>
 
                   <TouchableOpacity
@@ -438,7 +452,7 @@ export const AuthScreen: React.FC = () => {
                     activeOpacity={0.8}
                     style={[styles.demoPill, { backgroundColor: theme.subtleFillStrong, borderColor: theme.brandGold }]}
                   >
-                    <Text style={[styles.demoPillText, { color: theme.textPrimary }]}>⚙️ Admin Command</Text>
+                    <Text style={[styles.demoPillText, { color: theme.textPrimary }]}>Admin Demo</Text>
                   </TouchableOpacity>
                 </View>
               </View>
@@ -530,7 +544,7 @@ export const AuthScreen: React.FC = () => {
                 <>
                   <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>Create Your Account</Text>
                   <Text style={[styles.cardSubtitle, { color: theme.textSecondary }]}>
-                    Enter your email to receive a 6-digit authentication PIN code.
+                    Enter your email to receive an authentication PIN code.
                   </Text>
 
                   <View style={styles.inputGroup}>
@@ -547,9 +561,6 @@ export const AuthScreen: React.FC = () => {
                         style={[styles.textInput, { color: theme.textPrimary }]}
                       />
                     </View>
-                    <Text style={[styles.helperNotice, { color: theme.textMuted }]}>
-                      ℹ️ All personal (Gmail, Outlook, iCloud) and corporate addresses are accepted.
-                    </Text>
                   </View>
 
                   <TouchableOpacity
@@ -561,7 +572,7 @@ export const AuthScreen: React.FC = () => {
                     {isLoading ? (
                       <ActivityIndicator color={theme.textInverse} />
                     ) : (
-                      <Text style={[styles.primaryButtonText, { color: theme.textInverse }]}>SEND 6-DIGIT PIN</Text>
+                      <Text style={[styles.primaryButtonText, { color: theme.textInverse }]}>Authenticate</Text>
                     )}
                   </TouchableOpacity>
 
@@ -572,7 +583,7 @@ export const AuthScreen: React.FC = () => {
                     style={[styles.secondaryButton, { borderColor: theme.primary, backgroundColor: theme.subtleFill }]}
                   >
                     <Text style={[styles.secondaryButtonText, { color: theme.primary }]}>
-                      ⚡ Simulate Sign Up (Demo Mode)
+                      Demo Sign up
                     </Text>
                   </TouchableOpacity>
 
@@ -731,8 +742,8 @@ export const AuthScreen: React.FC = () => {
                   {/* Company Selection */}
                   <View style={styles.inputGroup}>
                     <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Company Delivery Drop-off *</Text>
-                    {INITIAL_CORPORATE_ACCOUNTS.map((company) => {
-                      const isSelected = selectedCompany.id === company.id;
+                    {availableCompanies.map((company) => {
+                      const isSelected = selectedCompany?.id === company.id;
                       return (
                         <TouchableOpacity
                           key={company.id}

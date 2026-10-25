@@ -178,33 +178,8 @@ export async function setActiveCycleWeekInDb(weekNumber: number): Promise<boolea
 // 3. ORDERS, REALTIME TRACKER & KITCHEN DISPATCH
 // ============================================================================
 
-export async function fetchUserOrdersFromDb(userId: string): Promise<OrderHistoryItem[]> {
-  if (!isSupabaseConfigured() || !userId) return [];
-
-  const { data, error } = await supabase
-    .from('orders')
-    .select(`
-      *,
-      order_items (
-        id,
-        menu_item_id,
-        dish_name,
-        quantity,
-        unit_price,
-        total_price,
-        size,
-        selected_add_ons,
-        allergy_notes
-      )
-    `)
-    .eq('user_id', userId)
-    .order('created_at', { ascending: false });
-
-  if (error || !data) {
-    return [];
-  }
-
-  return data.map((ord: any) => ({
+function mapDbOrderToHistoryItem(ord: any): OrderHistoryItem {
+  return {
     id: ord.id,
     orderNumber: ord.order_number || `ORD-${ord.id.substring(0, 8)}`,
     targetDeliveryDate: ord.target_delivery_date,
@@ -248,7 +223,65 @@ export async function fetchUserOrdersFromDb(userId: string): Promise<OrderHistor
     createdAt: ord.created_at,
     itnVerifiedAt: ord.itn_verified_at,
     taxInvoiceNumber: ord.tax_invoice_number || `INV-${ord.id.substring(0, 8)}`,
-  }));
+  };
+}
+
+export async function fetchUserOrdersFromDb(userId: string): Promise<OrderHistoryItem[]> {
+  if (!isSupabaseConfigured() || !userId) return [];
+
+  const { data, error } = await supabase
+    .from('orders')
+    .select(`
+      *,
+      order_items (
+        id,
+        menu_item_id,
+        dish_name,
+        quantity,
+        unit_price,
+        total_price,
+        size,
+        selected_add_ons,
+        allergy_notes
+      )
+    `)
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false });
+
+  if (error || !data) {
+    return [];
+  }
+
+  return data.map(mapDbOrderToHistoryItem);
+}
+
+export async function fetchAllOrdersFromDb(): Promise<OrderHistoryItem[]> {
+  if (!isSupabaseConfigured()) return [];
+
+  const { data, error } = await supabase
+    .from('orders')
+    .select(`
+      *,
+      order_items (
+        id,
+        menu_item_id,
+        dish_name,
+        quantity,
+        unit_price,
+        total_price,
+        size,
+        selected_add_ons,
+        allergy_notes
+      )
+    `)
+    .order('created_at', { ascending: false });
+
+  if (error || !data) {
+    console.warn('Error fetching all orders from Supabase:', error);
+    return [];
+  }
+
+  return data.map(mapDbOrderToHistoryItem);
 }
 
 export async function fetchAllOrdersForDateFromDb(targetDate: string): Promise<OrderHistoryItem[]> {
@@ -538,4 +571,76 @@ export async function fetchWhitelistedDomainsFromDb(): Promise<CompanyDomain[]> 
     distanceKm: parseFloat(row.companies?.distance_km || '8.0'),
     isActive: row.is_active,
   }));
+}
+
+export async function fetchCorporateAccountsFromDb(): Promise<CorporateAccount[]> {
+  if (!isSupabaseConfigured()) return [];
+
+  const { data, error } = await supabase
+    .from('companies')
+    .select(`
+      id,
+      name,
+      slug,
+      distance_km,
+      discount_type,
+      discount_value,
+      created_at,
+      company_domains (domain),
+      delivery_locations (
+        id,
+        location_name,
+        building_name,
+        dropoff_floors (floor_label)
+      )
+    `)
+    .eq('is_active', true);
+
+  if (error || !data) {
+    console.warn('Error fetching corporate accounts from Supabase:', error);
+    return [];
+  }
+
+  return data.map((comp: any) => {
+    const domains = (comp.company_domains || []).map((d: any) => d.domain).filter(Boolean);
+    const locations: string[] = [];
+    (comp.delivery_locations || []).forEach((loc: any) => {
+      const locLabel = loc.location_name + (loc.building_name ? ` • ${loc.building_name}` : '');
+      locations.push(locLabel);
+    });
+
+    const discountVal = parseFloat(comp.discount_value || '0');
+
+    return {
+      id: comp.id,
+      companyName: comp.name,
+      domains: domains.length > 0 ? domains : [`${comp.slug}.co.za`],
+      activeUsersCount: 15,
+      locations: locations.length > 0 ? locations : [`${comp.name} Sandton Complex`],
+      distanceKm: parseFloat(comp.distance_km || '8.0'),
+      discountType: comp.discount_type || 'percentage',
+      discountValue: discountVal,
+      discountPercentage: comp.discount_type === 'percentage' ? discountVal : undefined,
+      createdAt: comp.created_at || new Date().toISOString(),
+    };
+  });
+}
+
+// ============================================================================
+// 6. PUBLIC HOLIDAYS (Live from Supabase)
+// ============================================================================
+
+export async function fetchPublicHolidaysFromDb(): Promise<string[]> {
+  if (!isSupabaseConfigured()) return [];
+
+  const { data, error } = await supabase
+    .from('public_holidays')
+    .select('holiday_date')
+    .order('holiday_date', { ascending: true });
+
+  if (error || !data) {
+    return [];
+  }
+
+  return data.map((r: any) => r.holiday_date);
 }

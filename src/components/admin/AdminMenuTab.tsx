@@ -20,7 +20,8 @@ import { EIGHT_WEEK_CYCLE_DATA, INITIAL_CYCLE_WEEKS, getCategoryHeroImage } from
 
 export const AdminMenuTab: React.FC = () => {
   const { theme } = useTheme();
-  const { menuItems, categories, activeCycleWeekNumber, setActiveCycleWeek } = useCart();
+  const { menuItems, categories, cycleWeeks, activeCycleWeekNumber, setActiveCycleWeek } = useCart();
+  const availableWeeks = cycleWeeks.length > 0 ? cycleWeeks : INITIAL_CYCLE_WEEKS;
 
   // Sub-tab: 'static' | 'cycle'
   const [activeSubTab, setActiveSubTab] = useState<'static' | 'cycle'>('static');
@@ -419,7 +420,7 @@ export const AdminMenuTab: React.FC = () => {
           <View style={styles.weekPickerRow}>
             <Text style={[styles.weekPickerLabel, { color: theme.brandGold }]}>Browse & Schedule Cycle Week:</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-              {INITIAL_CYCLE_WEEKS.map((w) => {
+              {availableWeeks.map((w) => {
                 const isSelected = browsingWeekNumber === w.weekNumber;
                 const isCurrent = activeCycleWeekNumber === w.weekNumber;
                 return (
@@ -449,10 +450,10 @@ export const AdminMenuTab: React.FC = () => {
           <View style={[styles.weekActionCard, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
             <View style={{ gap: 4 }}>
               <Text style={[styles.weekActionTitle, { color: theme.textPrimary }]}>
-                Week {browsingWeekNumber}: {INITIAL_CYCLE_WEEKS[browsingWeekNumber - 1]?.title}
+                Week {browsingWeekNumber}: {availableWeeks[browsingWeekNumber - 1]?.title || `Rotation Week ${browsingWeekNumber}`}
               </Text>
               <Text style={[styles.weekActionDesc, { color: theme.textSecondary }]}>
-                {INITIAL_CYCLE_WEEKS[browsingWeekNumber - 1]?.description}
+                {availableWeeks[browsingWeekNumber - 1]?.description || 'Chef curated cycle menu'}
               </Text>
             </View>
 
