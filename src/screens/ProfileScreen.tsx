@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   View,
   Text,
@@ -7,9 +7,10 @@ import {
   StyleSheet,
   Alert,
   Linking,
-  Platform,
   Modal,
   TextInput,
+  Switch,
+  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -17,412 +18,708 @@ import { useTheme } from '../theme/ThemeContext';
 import { typography } from '../theme';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
-import { ThemeMode, OrderHistoryItem } from '../types';
+import { BrandTheme, BroadcastNotification } from '../types';
 import { FloorPickerModal } from '../components/FloorPickerModal';
-import { TaxInvoiceModal } from '../components/TaxInvoiceModal';
 import { CancellationPolicyModal } from '../components/CancellationPolicyModal';
 
 interface ProfileScreenProps {
+  onNavigateToOrders?: () => void;
   onNavigateToHistory?: () => void;
+  onNavigateToAdmin?: () => void;
 }
 
-export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onNavigateToHistory }) => {
-  const { theme, isDark, themeMode, setThemeMode } = useTheme();
+const AVATARS = [
+  { id: 'av_1', emoji: '🧑‍🍳' },
+  { id: 'av_2', emoji: '👩‍💼' },
+  { id: 'av_3', emoji: '🧑‍💻' },
+  { id: 'av_4', emoji: '🥗' },
+  { id: 'av_5', emoji: '🍱' },
+  { id: 'av_6', emoji: '🍲' },
+  { id: 'av_7', emoji: '🥑' },
+  { id: 'av_8', emoji: '☕' },
+  { id: 'av_9', emoji: '🍎' },
+  { id: 'av_10', emoji: '🍋' },
+  { id: 'av_11', emoji: '🍜' },
+  { id: 'av_12', emoji: '🥐' },
+];
+
+export const ProfileScreen: React.FC<ProfileScreenProps> = ({
+  onNavigateToOrders,
+  onNavigateToAdmin,
+}) => {
+  const { theme, isDark, themeMode, setThemeMode, brandTheme, setBrandTheme, brandThemes } = useTheme();
   const { currentUser, updateDropoffFloor, updateUserProfile, signOut } = useAuth();
   const { orderHistory, corporateAccounts } = useCart();
 
+  // Modals
+  const [isAvatarModalOpen, setIsAvatarModalOpen] = useState<boolean>(false);
   const [isFloorPickerOpen, setIsFloorPickerOpen] = useState<boolean>(false);
-  const [selectedInvoice, setSelectedInvoice] = useState<OrderHistoryItem | null>(null);
   const [isPolicyOpen, setIsPolicyOpen] = useState<boolean>(false);
+  const [isMessagesModalOpen, setIsMessagesModalOpen] = useState<boolean>(false);
+  const [isComplaintModalOpen, setIsComplaintModalOpen] = useState<boolean>(false);
+  const [isSignOutModalOpen, setIsSignOutModalOpen] = useState<boolean>(false);
 
-  // Phone editing state
-  const [isEditPhoneOpen, setIsEditPhoneOpen] = useState<boolean>(false);
-  const [phoneInput, setPhoneInput] = useState<string>(currentUser?.phoneNumber || '');
+  // Settings
+  const [pushEnabled, setPushEnabled] = useState<boolean>(true);
+
+  // Messages Channel State ('kitchenco' | 'company' | 'me')
+  const [messageChannel, setMessageChannel] = useState<'kitchenco' | 'company' | 'me'>('kitchenco');
+
+  // Complaint Form
+  const [complaintType, setComplaintType] = useState<'order_not_arrived' | 'cancellation' | 'quality_issue'>('order_not_arrived');
+  const [selectedOrderId, setSelectedOrderId] = useState<string>(orderHistory[0]?.id || '');
+  const [complaintBody, setComplaintBody] = useState<string>('');
 
   // Dynamic corporate floor configuration
   const userCompany = corporateAccounts.find(
     (c) => c.id === currentUser?.companyId || c.domains.includes(currentUser?.email?.split('@')[1] || '')
   ) || corporateAccounts[0];
   const availableFloors = userCompany?.locations || [];
-  const canChangeFloor = availableFloors.length > 1;
 
-  const getInitials = (name?: string) => {
-    if (!name) return 'AV';
-    const parts = name.split(' ');
-    return parts.length >= 2
-      ? `${parts[0][0]}${parts[1][0]}`.toUpperCase()
-      : name.substring(0, 2).toUpperCase();
+  // Mock messages across the 3 channels
+  const messages: BroadcastNotification[] = useMemo(() => [
+    {
+      id: 'msg_kc_1',
+      title: 'Spring Culinary Menu Activated',
+      body: 'Our Mediterranean pantry selections and rotating week cycles are now live across Sandton dispatch stations.',
+      targetAudience: 'all',
+      sentAt: '2026-10-24 09:00',
+      recipientCount: 230,
+      channel: 'kitchenco',
+    },
+    {
+      id: 'msg_corp_1',
+      title: `${userCompany?.companyName || 'Corporate'} Catering Benefit`,
+      body: `Your company meal subsidy of R25.00 per dish is automatically applied at checkout for all scheduled weekday deliveries.`,
+      targetAudience: 'company',
+      companyId: userCompany?.id,
+      sentAt: '2026-10-23 11:30',
+      recipientCount: 88,
+      channel: 'company',
+    },
+    {
+      id: 'msg_me_1',
+      title: 'Scheduled Drop-off Confirmation',
+      body: `Good morning ${currentUser?.fullName || 'Alex'}! Your meal will arrive at ${currentUser?.deliveryFloor || 'Floor 3 Reception Pantry'} strictly at 12:00 PM SAST.`,
+      targetAudience: 'user',
+      targetUserId: currentUser?.id,
+      sentAt: '2026-10-25 08:30',
+      recipientCount: 1,
+      channel: 'me',
+    },
+  ], [userCompany, currentUser]);
+
+  const filteredMessages = messages.filter((m) => m.channel === messageChannel);
+
+  // Avatar helper
+  const selectedAvatar = AVATARS.find((a) => a.id === currentUser?.avatarId) || AVATARS[0];
+
+  const handleAvatarSelect = async (avatarId: string) => {
+    await updateUserProfile({ avatarId });
+    setIsAvatarModalOpen(false);
   };
 
   const handleSupportContact = () => {
     Alert.alert(
-      'Contact Kitchen Support',
-      'Choose your preferred contact channel for the Sandton Culinary Desk:',
+      'Kitchen Co. Support Desk',
+      'Sandton Central Culinary Concierge:\n\nEmail: jotshava@icloud.com\nTel: +27 11 883 0000',
       [
         {
-          text: 'Email Support Desk',
-          onPress: () => Linking.openURL('mailto:support@yourkitchenco.co.za?subject=Corporate%20Meal%20Inquiry%20-%20Intellect%20Design'),
-        },
-        {
-          text: 'Call Kitchen Line',
-          onPress: () => Linking.openURL('tel:+27115550199'),
+          text: 'Send Email',
+          onPress: () => Linking.openURL('mailto:jotshava@icloud.com?subject=Kitchen%20Co%20Inquiry'),
         },
         { text: 'Cancel', style: 'cancel' },
       ]
+    );
+  };
+
+  const handleSubmitComplaint = () => {
+    if (complaintType === 'cancellation') {
+      setIsComplaintModalOpen(false);
+      setIsPolicyOpen(true);
+      return;
+    }
+
+    if (!complaintBody.trim()) {
+      Alert.alert('Details Required', 'Please describe the issue so our kitchen operations team can investigate.');
+      return;
+    }
+
+    const ticketRef = `TCK-${Math.floor(10000 + Math.random() * 90000)}`;
+    setIsComplaintModalOpen(false);
+    setComplaintBody('');
+    Alert.alert(
+      'Complaint Ticket Lodged',
+      `Ticket reference ${ticketRef} has been assigned.\nOur culinary dispatch officer will contact you directly at ${currentUser?.email} (CC: jotshava@icloud.com).`,
+      [{ text: 'OK' }]
     );
   };
 
   const handleSignOutPress = () => {
-    Alert.alert(
-      'Sign Out',
-      'Are you sure you want to sign out of Kitchen Co.? You will need to verify your corporate email to log back in.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Sign Out',
-          style: 'destructive',
-          onPress: () => signOut(),
-        },
-      ]
-    );
+    setIsSignOutModalOpen(true);
+  };
+
+  const handleConfirmSignOut = async () => {
+    setIsSignOutModalOpen(false);
+    await signOut();
   };
 
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.background }]} edges={['top', 'left', 'right']}>
-      {/* Header */}
-      <View style={[styles.headerBar, { backgroundColor: theme.background, borderBottomColor: theme.surfaceBorder }]}>
-        <Text style={[styles.headerTitle, { color: theme.textPrimary }]}>Account & Workplace</Text>
+      {/* Top Header */}
+      <View style={[styles.headerBar, { borderBottomColor: theme.surfaceBorder }]}>
+        <Text style={[styles.headerTitle, { color: theme.textPrimary }]}>Profile & Workplace</Text>
+        {(currentUser?.role === 'admin' || currentUser?.role === 'chef') && onNavigateToAdmin && (
+          <TouchableOpacity
+            onPress={onNavigateToAdmin}
+            style={[styles.adminCommandPill, { backgroundColor: theme.brandGold }]}
+          >
+            <Text style={[styles.adminCommandPillText, { color: theme.onBrandGold }]}>⚙️ Command</Text>
+          </TouchableOpacity>
+        )}
       </View>
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-        {/* 1. Header & Profile Summary Card */}
+        {/* 1. Header Profile & Avatar Card */}
         <View style={[styles.profileCard, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
           <View style={styles.profileHeaderRow}>
-            <View style={[styles.avatarCircle, { backgroundColor: theme.primaryMuted, borderColor: theme.primary }]}>
-              <Text style={[styles.avatarText, { color: theme.primary }]}>
-                {getInitials(currentUser?.fullName)}
-              </Text>
-            </View>
+            {/* Avatar with edit badge */}
+            <TouchableOpacity
+              onPress={() => setIsAvatarModalOpen(true)}
+              activeOpacity={0.8}
+              style={[styles.avatarCircle, { backgroundColor: theme.chipBg, borderColor: theme.brandGold }]}
+            >
+              <Text style={{ fontSize: 36 }}>{selectedAvatar.emoji}</Text>
+              <View style={[styles.cameraBadge, { backgroundColor: theme.primary }]}>
+                <Ionicons name="camera" size={10} color={theme.textInverse} />
+              </View>
+            </TouchableOpacity>
 
             <View style={styles.profileInfo}>
               <Text style={[styles.fullName, { color: theme.textPrimary }]}>
                 {currentUser?.fullName || 'Alex Van Der Berg'}
               </Text>
               <Text style={[styles.emailText, { color: theme.textSecondary }]}>
-                {currentUser?.email || 'alex.vanderberg@intellectdesign.com'}
+                {currentUser?.email || 'alex@example.com'}
               </Text>
 
-              {/* Verified Partner Badge */}
-              <View style={[styles.verifiedBadge, { backgroundColor: theme.successSurface, borderColor: theme.successBorder }]}>
-                <Ionicons name="checkmark-circle" size={13} color={theme.success} />
-                <Text style={[styles.verifiedText, { color: theme.success }]}>
-                  ✔ Verified Intellect Partner
+              <View style={[styles.roleBadge, { backgroundColor: theme.subtleFillStrong }]}>
+                <Text style={[styles.roleBadgeText, { color: theme.primary }]}>
+                  {currentUser?.role === 'admin' ? 'Executive Kitchen Admin' : 'Corporate Gourmet Client'}
                 </Text>
               </View>
             </View>
           </View>
-
-          <View style={[styles.divider, { backgroundColor: theme.surfaceBorder }]} />
-
-          <View style={styles.phoneRow}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
-              <Ionicons name="call-outline" size={16} color={theme.textSecondary} />
-              <Text style={[styles.phoneLabel, { color: theme.textSecondary }]}>Corporate Phone:</Text>
-              <Text style={[styles.phoneValue, { color: theme.textPrimary }]}>
-                {currentUser?.phoneNumber || 'Not provided'}
-              </Text>
-            </View>
-            <TouchableOpacity
-              activeOpacity={0.7}
-              onPress={() => {
-                setPhoneInput(currentUser?.phoneNumber || '');
-                setIsEditPhoneOpen(true);
-              }}
-              style={[styles.editPhoneBtn, { backgroundColor: theme.surfaceHighlight, borderColor: theme.surfaceBorder }]}
-            >
-              <Ionicons name="create-outline" size={13} color={theme.textPrimary} />
-              <Text style={[styles.editPhoneText, { color: theme.textPrimary }]}>Edit</Text>
-            </TouchableOpacity>
-          </View>
         </View>
 
-        {/* 2. Workplace Logistics & Designated Drop-Off Point */}
+        {/* 2. Messages (1-Directional Communications) */}
+        <TouchableOpacity
+          activeOpacity={0.8}
+          onPress={() => setIsMessagesModalOpen(true)}
+          style={[styles.card, styles.messagesBannerCard, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}
+        >
+          <View style={styles.messagesBannerLeft}>
+            <View style={[styles.msgIconBadge, { backgroundColor: theme.primaryMuted }]}>
+              <Ionicons name="chatbubbles-outline" size={20} color={theme.primary} />
+            </View>
+            <View style={{ marginLeft: 12 }}>
+              <Text style={[styles.messagesBannerTitle, { color: theme.textPrimary }]}>
+                Kitchen Communications
+              </Text>
+              <Text style={[styles.messagesBannerSubtitle, { color: theme.textSecondary }]}>
+                Broadcasts, company catering updates & personal alerts
+              </Text>
+            </View>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={theme.textMuted} />
+        </TouchableOpacity>
+
+        {/* 3. Designated Drop-off Point & Workplace Info */}
         <Text style={[styles.sectionTitle, { color: theme.textSecondary }]}>DESIGNATED DROP-OFF POINT & WORKPLACE</Text>
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
-          {/* Assigned Company */}
+          {/* Company */}
           <View style={styles.fieldRow}>
             <View style={styles.fieldLeft}>
               <Ionicons name="business-outline" size={18} color={theme.textPrimary} />
-              <View>
+              <View style={{ marginLeft: 10 }}>
                 <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Assigned Company</Text>
                 <Text style={[styles.fieldValue, { color: theme.textPrimary }]}>
                   {userCompany?.companyName || currentUser?.companyName || 'Intellect Design Arena'}
                 </Text>
               </View>
             </View>
-            <View style={[styles.lockedTag, { backgroundColor: theme.surfaceHighlight }]}>
-              <Ionicons name="lock-closed" size={11} color={theme.textMuted} />
-              <Text style={[styles.lockedTagText, { color: theme.textMuted }]}>Domain Locked</Text>
-            </View>
           </View>
 
-          <View style={[styles.divider, { backgroundColor: theme.surfaceBorder }]} />
+          <View style={[styles.cardDivider, { backgroundColor: theme.surfaceBorder }]} />
 
-          {/* Building Address */}
+          {/* Delivery Location Address */}
           <View style={styles.fieldRow}>
             <View style={styles.fieldLeft}>
-              <Ionicons name="navigate-outline" size={18} color={theme.textPrimary} />
-              <View>
-                <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Corporate Building Location</Text>
+              <Ionicons name="location-outline" size={18} color={theme.textPrimary} />
+              <View style={{ marginLeft: 10 }}>
+                <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Drop-off Location</Text>
                 <Text style={[styles.fieldValue, { color: theme.textPrimary }]}>
-                  {currentUser?.buildingName || '11 Alice Lane, Sandhurst, Building 1'} (Static)
+                  {userCompany?.locations[0] || '11 Alice Lane, Sandhurst, Building 1'}
                 </Text>
               </View>
             </View>
           </View>
 
-          <View style={[styles.divider, { backgroundColor: theme.surfaceBorder }]} />
+          <View style={[styles.cardDivider, { backgroundColor: theme.surfaceBorder }]} />
 
-          {/* Building Drop-off Floor Picker */}
-          <TouchableOpacity
-            activeOpacity={canChangeFloor ? 0.7 : 1}
-            onPress={() => {
-              if (canChangeFloor) {
-                setIsFloorPickerOpen(true);
-              } else {
-                Alert.alert(
-                  'Floor Fixed',
-                  'Your company profile currently has a single static delivery drop-off location.'
-                );
-              }
-            }}
-            style={styles.fieldRowClickable}
-          >
+          {/* Meal Subsidy Benefit */}
+          <View style={styles.fieldRow}>
             <View style={styles.fieldLeft}>
-              <Ionicons name="location-outline" size={18} color={theme.textPrimary} />
-              <View>
-                <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Drop-off Floor & Pantry</Text>
-                <Text style={[styles.fieldValue, { color: theme.textPrimary, fontWeight: '700' }]}>
+              <Ionicons name="pricetag-outline" size={18} color={theme.primary} />
+              <View style={{ marginLeft: 10 }}>
+                <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Meal Subsidy Benefit</Text>
+                <Text style={[styles.fieldValue, { color: theme.primary, fontWeight: '700' }]}>
+                  R25.00 covered per meal by company
+                </Text>
+              </View>
+            </View>
+          </View>
+
+          <View style={[styles.cardDivider, { backgroundColor: theme.surfaceBorder }]} />
+
+          {/* Delivery Floor (Editable) */}
+          <View style={styles.fieldRow}>
+            <View style={styles.fieldLeft}>
+              <Ionicons name="layers-outline" size={18} color={theme.textPrimary} />
+              <View style={{ marginLeft: 10, flex: 1 }}>
+                <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Pantry / Floor Drop-off Point</Text>
+                <Text style={[styles.fieldValue, { color: theme.textPrimary }]}>
                   {currentUser?.deliveryFloor || 'Floor 3 (Reception Pantry)'}
                 </Text>
               </View>
             </View>
-            {canChangeFloor ? (
-              <View style={styles.changeAction}>
-                <Text style={[styles.changeActionText, { color: theme.textPrimary }]}>Change</Text>
-                <Ionicons name="chevron-forward" size={16} color={theme.textPrimary} />
-              </View>
-            ) : (
-              <View style={[styles.lockedTag, { backgroundColor: theme.surfaceHighlight }]}>
-                <Ionicons name="lock-closed" size={11} color={theme.textMuted} />
-                <Text style={[styles.lockedTagText, { color: theme.textMuted }]}>Floor Fixed</Text>
-              </View>
-            )}
-          </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => setIsFloorPickerOpen(true)}
+              style={[styles.smallActionBtn, { backgroundColor: theme.chipBg }]}
+            >
+              <Text style={[styles.smallActionBtnText, { color: theme.textPrimary }]}>Change</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
 
-          <View style={[styles.divider, { backgroundColor: theme.surfaceBorder }]} />
+        {/* 4. App Preferences & Themes */}
+        <Text style={[styles.sectionTitle, { color: theme.textSecondary }]}>APP PREFERENCES</Text>
+        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
+          {/* Push Notifications */}
+          <View style={styles.switchRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.switchTitle, { color: theme.textPrimary }]}>Push Notifications</Text>
+              <Text style={[styles.switchSubtitle, { color: theme.textSecondary }]}>
+                Alerts for 10:00 AM dispatch reminders and 12:00 PM drop-offs
+              </Text>
+            </View>
+            <Switch
+              value={pushEnabled}
+              onValueChange={setPushEnabled}
+              trackColor={{ false: theme.inputBorder, true: theme.primary }}
+              thumbColor={Platform.OS === 'android' ? theme.textInverse : undefined}
+            />
+          </View>
 
-          <View style={[styles.pantryNotice, { backgroundColor: theme.surfaceHighlight }]}>
-            <Ionicons name="information-circle-outline" size={16} color={theme.textPrimary} />
-            <Text style={[styles.pantryNoticeText, { color: theme.textSecondary }]}>
-              All corporate lunches are delivered at 12:00 PM SAST into your selected floor pantry cooler.
+          <View style={[styles.cardDivider, { backgroundColor: theme.surfaceBorder }]} />
+
+          {/* Dark Interface Mode */}
+          <View style={styles.switchRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.switchTitle, { color: theme.textPrimary }]}>Dark Interface Mode</Text>
+              <Text style={[styles.switchSubtitle, { color: theme.textSecondary }]}>
+                Switch between high-contrast light and dark OLED themes
+              </Text>
+            </View>
+            <Switch
+              value={isDark}
+              onValueChange={(val) => setThemeMode(val ? 'dark' : 'light')}
+              trackColor={{ false: theme.inputBorder, true: theme.primary }}
+              thumbColor={Platform.OS === 'android' ? theme.textInverse : undefined}
+            />
+          </View>
+
+          <View style={[styles.cardDivider, { backgroundColor: theme.surfaceBorder }]} />
+
+          {/* App Theme Selector (Ink & Cream vs Mediterranean Pantry) */}
+          <View style={styles.themeSelectionSection}>
+            <Text style={[styles.switchTitle, { color: theme.textPrimary }]}>Brand Theme</Text>
+            <Text style={[styles.switchSubtitle, { color: theme.textSecondary, marginBottom: 10 }]}>
+              Mediterranean Pantry or Ink &amp; Cream palette
             </Text>
+
+            <View style={styles.themeButtonsRow}>
+              {brandThemes.map((bt) => {
+                const isSelected = brandTheme === bt.key;
+                return (
+                  <TouchableOpacity
+                    key={bt.key}
+                    onPress={() => setBrandTheme(bt.key as BrandTheme)}
+                    activeOpacity={0.8}
+                    style={[
+                      styles.themeCardBtn,
+                      {
+                        backgroundColor: isSelected ? theme.primaryMuted : theme.chipBg,
+                        borderColor: isSelected ? theme.primary : theme.surfaceBorder,
+                      },
+                    ]}
+                  >
+                    <View style={[styles.colorSwatch, { backgroundColor: bt.swatch }]} />
+                    <Text style={[styles.themeCardBtnText, { color: theme.textPrimary }]}>
+                      {bt.label}
+                    </Text>
+                    {isSelected && (
+                      <Ionicons name="checkmark-circle" size={16} color={theme.primary} style={{ marginLeft: 6 }} />
+                    )}
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
           </View>
         </View>
 
-        {/* 3. App Appearance & Theme Setting */}
-        <Text style={[styles.sectionTitle, { color: theme.textSecondary }]}>APPEARANCE</Text>
-        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
-          <View style={styles.themeOptionsRow}>
-            {/* System Default */}
-            <TouchableOpacity
-              activeOpacity={0.8}
-              onPress={() => setThemeMode('system')}
-              style={[
-                styles.themeBtn,
-                { backgroundColor: theme.surfaceHighlight, borderColor: theme.surfaceBorder },
-                themeMode === 'system' && { borderColor: theme.primary, backgroundColor: theme.primaryMuted },
-              ]}
-            >
-              <Ionicons
-                name="contrast"
-                size={20}
-                color={themeMode === 'system' ? theme.primary : theme.textSecondary}
-              />
-              <Text
-                style={[
-                  styles.themeBtnText,
-                  { color: themeMode === 'system' ? theme.primary : theme.textSecondary },
-                  themeMode === 'system' && styles.themeBtnTextActive,
-                ]}
-              >
-                System
-              </Text>
-            </TouchableOpacity>
-
-            {/* Dark Mode */}
-            <TouchableOpacity
-              activeOpacity={0.8}
-              onPress={() => setThemeMode('dark')}
-              style={[
-                styles.themeBtn,
-                { backgroundColor: theme.surfaceHighlight, borderColor: theme.surfaceBorder },
-                themeMode === 'dark' && { borderColor: theme.primary, backgroundColor: theme.primaryMuted },
-              ]}
-            >
-              <Ionicons
-                name="moon"
-                size={20}
-                color={themeMode === 'dark' ? theme.primary : theme.textSecondary}
-              />
-              <Text
-                style={[
-                  styles.themeBtnText,
-                  { color: themeMode === 'dark' ? theme.primary : theme.textSecondary },
-                  themeMode === 'dark' && styles.themeBtnTextActive,
-                ]}
-              >
-                Dark
-              </Text>
-            </TouchableOpacity>
-
-            {/* Light Mode */}
-            <TouchableOpacity
-              activeOpacity={0.8}
-              onPress={() => setThemeMode('light')}
-              style={[
-                styles.themeBtn,
-                { backgroundColor: theme.surfaceHighlight, borderColor: theme.surfaceBorder },
-                themeMode === 'light' && { borderColor: theme.primary, backgroundColor: theme.primaryMuted },
-              ]}
-            >
-              <Ionicons
-                name="sunny"
-                size={20}
-                color={themeMode === 'light' ? theme.primary : theme.textSecondary}
-              />
-              <Text
-                style={[
-                  styles.themeBtnText,
-                  { color: themeMode === 'light' ? theme.primary : theme.textSecondary },
-                  themeMode === 'light' && styles.themeBtnTextActive,
-                ]}
-              >
-                Light
-              </Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        {/* 5. Support & Legal */}
-        <Text style={[styles.sectionTitle, { color: theme.textSecondary }]}>SUPPORT & POLICIES</Text>
+        {/* 5. Support & Complaints Desk */}
+        <Text style={[styles.sectionTitle, { color: theme.textSecondary }]}>SUPPORT &amp; COMPLAINTS</Text>
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
           <TouchableOpacity
+            onPress={() => setIsComplaintModalOpen(true)}
+            style={styles.menuNavRow}
             activeOpacity={0.7}
-            onPress={handleSupportContact}
-            style={styles.actionRow}
           >
-            <View style={styles.actionLeft}>
-              <Ionicons name="help-buoy-outline" size={18} color={theme.primary} />
-              <Text style={[styles.actionTitle, { color: theme.textPrimary }]}>Contact Kitchen Support Desk</Text>
+            <View style={styles.fieldLeft}>
+              <Ionicons name="document-text-outline" size={18} color="#D53220" />
+              <View style={{ marginLeft: 10 }}>
+                <Text style={[styles.menuNavTitle, { color: theme.textPrimary }]}>File a Complaint / Report Issue</Text>
+                <Text style={[styles.menuNavSubtitle, { color: theme.textSecondary }]}>
+                  Order not arrived, missing meal, or delivery inquiry
+                </Text>
+              </View>
             </View>
-            <Ionicons name="chevron-forward" size={16} color={theme.textSecondary} />
+            <Ionicons name="chevron-forward" size={18} color={theme.textMuted} />
           </TouchableOpacity>
 
-          <View style={[styles.divider, { backgroundColor: theme.surfaceBorder }]} />
+          <View style={[styles.cardDivider, { backgroundColor: theme.surfaceBorder }]} />
 
           <TouchableOpacity
-            activeOpacity={0.7}
             onPress={() => setIsPolicyOpen(true)}
-            style={styles.actionRow}
+            style={styles.menuNavRow}
+            activeOpacity={0.7}
           >
-            <View style={styles.actionLeft}>
-              <Ionicons name="document-text-outline" size={18} color={theme.primary} />
-              <Text style={[styles.actionTitle, { color: theme.textPrimary }]}>Cancellation & Public Holiday Policy</Text>
+            <View style={styles.fieldLeft}>
+              <Ionicons name="shield-checkmark-outline" size={18} color={theme.textPrimary} />
+              <View style={{ marginLeft: 10 }}>
+                <Text style={[styles.menuNavTitle, { color: theme.textPrimary }]}>Cancellation &amp; Cutoff Policy</Text>
+                <Text style={[styles.menuNavSubtitle, { color: theme.textSecondary }]}>
+                  48-hour 9:00 AM SAST fresh-prep rule
+                </Text>
+              </View>
             </View>
-            <Ionicons name="chevron-forward" size={16} color={theme.textSecondary} />
+            <Ionicons name="chevron-forward" size={18} color={theme.textMuted} />
+          </TouchableOpacity>
+
+          <View style={[styles.cardDivider, { backgroundColor: theme.surfaceBorder }]} />
+
+          <TouchableOpacity
+            onPress={handleSupportContact}
+            style={styles.menuNavRow}
+            activeOpacity={0.7}
+          >
+            <View style={styles.fieldLeft}>
+              <Ionicons name="help-buoy-outline" size={18} color={theme.textPrimary} />
+              <View style={{ marginLeft: 10 }}>
+                <Text style={[styles.menuNavTitle, { color: theme.textPrimary }]}>Contact Kitchen Desk</Text>
+                <Text style={[styles.menuNavSubtitle, { color: theme.textSecondary }]}>
+                  jotshava@icloud.com • +27 11 883 0000
+                </Text>
+              </View>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={theme.textMuted} />
           </TouchableOpacity>
         </View>
 
-        {/* 6. Sign Out Button */}
+        {/* Sign Out Button */}
         <TouchableOpacity
-          activeOpacity={0.8}
           onPress={handleSignOutPress}
-          style={[styles.signOutBtn, { backgroundColor: theme.errorSurface, borderColor: theme.errorBorder }]}
+          activeOpacity={0.8}
+          style={[styles.signOutButton, { borderColor: theme.error, backgroundColor: theme.errorSurface }]}
         >
           <Ionicons name="log-out-outline" size={18} color={theme.error} />
-          <Text style={[styles.signOutBtnText, { color: theme.error }]}>Sign Out of Kitchen Co.</Text>
+          <Text style={[styles.signOutButtonText, { color: theme.error }]}>Sign Out of Kitchen Co.</Text>
         </TouchableOpacity>
-
-        <View style={styles.footerSpacing} />
       </ScrollView>
+
+      {/* ═══════════════════════════════════════════════
+          MODAL 1: AVATAR PICKER
+         ═══════════════════════════════════════════════ */}
+      <Modal visible={isAvatarModalOpen} transparent animationType="fade" onRequestClose={() => setIsAvatarModalOpen(false)}>
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalCard, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
+            <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>Choose Profile Avatar</Text>
+            <Text style={[styles.modalSubtitle, { color: theme.textSecondary }]}>
+              Pick a lightweight avatar preset for your culinary profile:
+            </Text>
+
+            <View style={styles.avatarGrid}>
+              {AVATARS.map((av) => {
+                const isSelected = selectedAvatar.id === av.id;
+                return (
+                  <TouchableOpacity
+                    key={av.id}
+                    onPress={() => handleAvatarSelect(av.id)}
+                    style={[
+                      styles.avatarGridTile,
+                      {
+                        backgroundColor: isSelected ? theme.primaryMuted : theme.chipBg,
+                        borderColor: isSelected ? theme.primary : theme.surfaceBorder,
+                      },
+                    ]}
+                  >
+                    <Text style={{ fontSize: 36 }}>{av.emoji}</Text>
+                    {isSelected && (
+                      <View style={[styles.avatarSelectedBadge, { backgroundColor: theme.primary }]}>
+                        <Ionicons name="checkmark" size={10} color={theme.textInverse} />
+                      </View>
+                    )}
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            <TouchableOpacity
+              onPress={() => setIsAvatarModalOpen(false)}
+              style={[styles.modalCloseBtn, { backgroundColor: theme.primary }]}
+            >
+              <Text style={[styles.modalCloseBtnText, { color: theme.textInverse }]}>Done</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      {/* ═══════════════════════════════════════════════
+          MODAL 2: 1-WAY MESSAGES INBOX (3 CHANNELS)
+         ═══════════════════════════════════════════════ */}
+      <Modal visible={isMessagesModalOpen} transparent animationType="slide" onRequestClose={() => setIsMessagesModalOpen(false)}>
+        <View style={styles.modalOverlayBottom}>
+          <View style={[styles.modalSheet, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
+            <View style={styles.sheetHeaderRow}>
+              <View>
+                <Text style={[styles.sheetTitle, { color: theme.textPrimary }]}>Kitchen Messages</Text>
+                <Text style={[styles.sheetSubtitle, { color: theme.textSecondary }]}>
+                  One-way operational updates from head kitchen
+                </Text>
+              </View>
+              <TouchableOpacity onPress={() => setIsMessagesModalOpen(false)} style={styles.sheetCloseBtn}>
+                <Ionicons name="close" size={20} color={theme.textPrimary} />
+              </TouchableOpacity>
+            </View>
+
+            {/* 3 Channels Switcher */}
+            <View style={[styles.channelBar, { backgroundColor: theme.chipBg, borderColor: theme.surfaceBorder }]}>
+              <TouchableOpacity
+                onPress={() => setMessageChannel('kitchenco')}
+                style={[styles.channelBtn, messageChannel === 'kitchenco' && [styles.channelBtnActive, { backgroundColor: theme.primary }]]}
+              >
+                <Text style={[styles.channelBtnText, { color: messageChannel === 'kitchenco' ? theme.textInverse : theme.textSecondary }]}>
+                  KitchenCo
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={() => setMessageChannel('company')}
+                style={[styles.channelBtn, messageChannel === 'company' && [styles.channelBtnActive, { backgroundColor: theme.primary }]]}
+              >
+                <Text style={[styles.channelBtnText, { color: messageChannel === 'company' ? theme.textInverse : theme.textSecondary }]} numberOfLines={1}>
+                  {userCompany?.companyName ? userCompany.companyName.split(' ')[0] : 'Company'}
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={() => setMessageChannel('me')}
+                style={[styles.channelBtn, messageChannel === 'me' && [styles.channelBtnActive, { backgroundColor: theme.primary }]]}
+              >
+                <Text style={[styles.channelBtnText, { color: messageChannel === 'me' ? theme.textInverse : theme.textSecondary }]}>
+                  Me (Personal)
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Messages Feed */}
+            <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 380, marginTop: 12 }}>
+              {filteredMessages.length === 0 ? (
+                <View style={{ alignItems: 'center', paddingVertical: 40 }}>
+                  <Text style={{ color: theme.textMuted }}>No messages in this channel.</Text>
+                </View>
+              ) : (
+                filteredMessages.map((msg) => (
+                  <View key={msg.id} style={[styles.messageCard, { backgroundColor: theme.chipBg, borderColor: theme.surfaceBorder }]}>
+                    <View style={styles.messageHeaderRow}>
+                      <Text style={[styles.messageTitle, { color: theme.textPrimary }]}>{msg.title}</Text>
+                      <Text style={[styles.messageTime, { color: theme.textMuted }]}>{msg.sentAt}</Text>
+                    </View>
+                    <Text style={[styles.messageBody, { color: theme.textSecondary }]}>{msg.body}</Text>
+                  </View>
+                ))
+              )}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      {/* ═══════════════════════════════════════════════
+          MODAL 3: FILE A COMPLAINT
+         ═══════════════════════════════════════════════ */}
+      <Modal visible={isComplaintModalOpen} transparent animationType="slide" onRequestClose={() => setIsComplaintModalOpen(false)}>
+        <View style={styles.modalOverlayBottom}>
+          <View style={[styles.modalSheet, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
+            <View style={styles.sheetHeaderRow}>
+              <Text style={[styles.sheetTitle, { color: theme.textPrimary }]}>File a Complaint / Report</Text>
+              <TouchableOpacity onPress={() => setIsComplaintModalOpen(false)} style={styles.sheetCloseBtn}>
+                <Ionicons name="close" size={20} color={theme.textPrimary} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false}>
+              <Text style={[styles.formLabel, { color: theme.textSecondary }]}>Problem Category</Text>
+              <View style={styles.complaintOptionsRow}>
+                <TouchableOpacity
+                  onPress={() => setComplaintType('order_not_arrived')}
+                  style={[
+                    styles.complaintTypeBtn,
+                    {
+                      backgroundColor: complaintType === 'order_not_arrived' ? theme.primaryMuted : theme.chipBg,
+                      borderColor: complaintType === 'order_not_arrived' ? theme.primary : theme.surfaceBorder,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.complaintTypeBtnText, { color: theme.textPrimary }]}>Order Not Arrived</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  onPress={() => setComplaintType('cancellation')}
+                  style={[
+                    styles.complaintTypeBtn,
+                    {
+                      backgroundColor: complaintType === 'cancellation' ? theme.primaryMuted : theme.chipBg,
+                      borderColor: complaintType === 'cancellation' ? theme.primary : theme.surfaceBorder,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.complaintTypeBtnText, { color: theme.textPrimary }]}>Cancellation Request</Text>
+                </TouchableOpacity>
+              </View>
+
+              {complaintType === 'cancellation' ? (
+                <View style={[styles.cancellationWarningBox, { backgroundColor: theme.goldWarningSurface, borderColor: theme.goldWarningBorder }]}>
+                  <Text style={[styles.cancellationWarningTitle, { color: theme.textPrimary }]}>
+                    ⚠️ Orders Cannot Be Cancelled
+                  </Text>
+                  <Text style={[styles.cancellationWarningText, { color: theme.textSecondary }]}>
+                    Kitchen Co. prepares meals on an exact corporate zero-waste schedule. Tap below to review the full policy.
+                  </Text>
+                  <TouchableOpacity
+                    onPress={() => {
+                      setIsComplaintModalOpen(false);
+                      setIsPolicyOpen(true);
+                    }}
+                    style={[styles.viewPolicyBtn, { backgroundColor: theme.primary }]}
+                  >
+                    <Text style={[styles.viewPolicyBtnText, { color: theme.textInverse }]}>View Cancellation Policy</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : (
+                <>
+                  <Text style={[styles.formLabel, { color: theme.textSecondary, marginTop: 14 }]}>
+                    Related Order ID
+                  </Text>
+                  <View style={[styles.orderPickerContainer, { backgroundColor: theme.chipBg, borderColor: theme.surfaceBorder }]}>
+                    <Text style={{ color: theme.textPrimary, fontWeight: '700' }}>
+                      {orderHistory[0]?.orderNumber || 'ORD-2026-TODAY'}
+                    </Text>
+                    <Text style={{ color: theme.textMuted, fontSize: 11 }}>
+                      {orderHistory[0]?.deliveryDateFormatted || 'Latest Order'}
+                    </Text>
+                  </View>
+
+                  <Text style={[styles.formLabel, { color: theme.textSecondary, marginTop: 14 }]}>
+                    Details of the Issue
+                  </Text>
+                  <TextInput
+                    value={complaintBody}
+                    onChangeText={setComplaintBody}
+                    placeholder="Describe what occurred with your delivery or drop-off floor..."
+                    placeholderTextColor={theme.textMuted}
+                    multiline
+                    numberOfLines={4}
+                    style={[styles.complaintInput, { backgroundColor: theme.inputBackground, borderColor: theme.inputBorder, color: theme.textPrimary }]}
+                  />
+
+                  <TouchableOpacity
+                    onPress={handleSubmitComplaint}
+                    style={[styles.submitComplaintBtn, { backgroundColor: theme.primary }]}
+                  >
+                    <Text style={[styles.submitComplaintBtnText, { color: theme.textInverse }]}>
+                      LODGE TICKET FOR INVESTIGATION
+                    </Text>
+                  </TouchableOpacity>
+                </>
+              )}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
 
       {/* Floor Picker Modal */}
       <FloorPickerModal
         visible={isFloorPickerOpen}
         selectedFloor={currentUser?.deliveryFloor || 'Floor 3 (Reception Pantry)'}
         availableFloors={availableFloors}
-        companyName={userCompany?.companyName}
-        onSelectFloor={updateDropoffFloor}
+        onSelectFloor={async (floor) => {
+          await updateDropoffFloor(floor);
+          setIsFloorPickerOpen(false);
+        }}
         onClose={() => setIsFloorPickerOpen(false)}
       />
 
-      {/* Tax Invoice Modal */}
-      <TaxInvoiceModal
-        visible={Boolean(selectedInvoice)}
-        order={selectedInvoice}
-        onClose={() => setSelectedInvoice(null)}
-      />
-
-      {/* Policy Modal */}
+      {/* Cancellation Policy Modal */}
       <CancellationPolicyModal
         visible={isPolicyOpen}
         onClose={() => setIsPolicyOpen(false)}
       />
 
-      {/* Edit Phone Number Modal */}
-      <Modal visible={isEditPhoneOpen} transparent animationType="fade" onRequestClose={() => setIsEditPhoneOpen(false)}>
-        <View style={styles.phoneModalOverlay}>
-          <View style={[styles.phoneModalCard, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorderLight }]}>
-            <View style={styles.modalHeader}>
-              <Text style={[styles.modalTitle, { color: theme.textPrimary, fontFamily: typography.bodyBold }]}>
-                Update Contact Phone
-              </Text>
-              <TouchableOpacity onPress={() => setIsEditPhoneOpen(false)} style={styles.modalCloseBtn}>
-                <Ionicons name="close" size={20} color={theme.textSecondary} />
-              </TouchableOpacity>
+      {/* ═══════════════════════════════════════════════
+          MODAL 4: SIGN OUT CONFIRMATION (WEB & NATIVE)
+         ═══════════════════════════════════════════════ */}
+      <Modal
+        visible={isSignOutModalOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setIsSignOutModalOpen(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={[styles.confirmModalCard, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder }]}>
+            <View style={[styles.confirmModalIcon, { backgroundColor: theme.errorSurface }]}>
+              <Ionicons name="log-out-outline" size={28} color={theme.error} />
             </View>
-            <Text style={[styles.modalSubtitle, { color: theme.textSecondary }]}>
-              Enter your mobile or corporate extension for delivery notifications and driver drop-off alerts.
+            <Text style={[styles.confirmModalTitle, { color: theme.textPrimary }]}>
+              Sign Out of Kitchen Co.
             </Text>
-            <TextInput
-              value={phoneInput}
-              onChangeText={setPhoneInput}
-              placeholder="+27 82 123 4567"
-              placeholderTextColor={theme.textMuted}
-              keyboardType="phone-pad"
-              style={[styles.phoneTextInput, { backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.surfaceBorder }]}
-            />
-            <View style={styles.modalActionButtons}>
+            <Text style={[styles.confirmModalDesc, { color: theme.textSecondary }]}>
+              Are you sure you want to sign out? You will need to sign in again to place orders and manage your workplace meal deliveries.
+            </Text>
+            <View style={styles.confirmModalBtnRow}>
               <TouchableOpacity
-                onPress={() => setIsEditPhoneOpen(false)}
-                style={[styles.modalCancelBtn, { borderColor: theme.surfaceBorder }]}
+                onPress={() => setIsSignOutModalOpen(false)}
+                activeOpacity={0.8}
+                style={[styles.confirmModalCancelBtn, { borderColor: theme.surfaceBorder, backgroundColor: theme.chipBg }]}
               >
-                <Text style={[styles.modalCancelBtnText, { color: theme.textSecondary }]}>Cancel</Text>
+                <Text style={[styles.confirmModalCancelText, { color: theme.textPrimary }]}>Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity
-                onPress={async () => {
-                  if (!phoneInput || phoneInput.trim().length < 6) {
-                    Alert.alert('Invalid Number', 'Please enter a valid phone number.');
-                    return;
-                  }
-                  await updateUserProfile({ phoneNumber: phoneInput.trim() });
-                  setIsEditPhoneOpen(false);
-                  Alert.alert('Phone Updated', 'Your contact phone number has been updated.');
-                }}
-                style={[styles.modalSaveBtn, { backgroundColor: isDark ? '#FFFFFF' : '#121212' }]}
+                onPress={handleConfirmSignOut}
+                activeOpacity={0.8}
+                style={[styles.confirmModalActionBtn, { backgroundColor: theme.error }]}
               >
-                <Text style={[styles.modalSaveBtnText, { color: isDark ? '#121212' : '#FFFFFF' }]}>Save Number</Text>
+                <Text style={styles.confirmModalActionText}>Sign Out</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -437,350 +734,496 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   headerBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingVertical: 14,
     borderBottomWidth: 1,
   },
   headerTitle: {
-    fontSize: 20,
-    fontWeight: '800',
+    fontSize: 22,
+    fontWeight: '700',
+    fontFamily: typography.heading,
+  },
+  adminCommandPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 12,
+  },
+  adminCommandPillText: {
+    fontSize: 11,
+    fontWeight: '700',
   },
   scrollContent: {
     paddingHorizontal: 16,
-    paddingTop: 14,
-    paddingBottom: 40,
+    paddingBottom: 110,
+    paddingTop: 12,
+    gap: 16,
   },
   profileCard: {
-    borderRadius: 20,
-    padding: 16,
+    borderRadius: 16,
     borderWidth: 1,
-    marginBottom: 16,
+    padding: 16,
   },
   profileHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
   },
   avatarCircle: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
+    width: 68,
+    height: 68,
+    borderRadius: 34,
     borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
+    position: 'relative',
   },
-  avatarText: {
-    fontSize: 22,
-    fontWeight: '800',
+  cameraBadge: {
+    position: 'absolute',
+    bottom: -2,
+    right: -2,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   profileInfo: {
     flex: 1,
+    marginLeft: 14,
   },
   fullName: {
-    fontSize: 18,
-    fontWeight: '800',
+    fontSize: 17,
+    fontWeight: '700',
   },
   emailText: {
-    fontSize: 13,
-    fontWeight: '500',
+    fontSize: 12,
     marginTop: 2,
   },
-  verifiedBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    borderWidth: 0.5,
-    borderRadius: 6,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    marginTop: 6,
+  roleBadge: {
     alignSelf: 'flex-start',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 6,
+    marginTop: 6,
   },
-  verifiedText: {
+  roleBadgeText: {
     fontSize: 10,
     fontWeight: '700',
   },
-  divider: {
-    height: 1,
-    marginVertical: 12,
+  card: {
+    borderRadius: 14,
+    borderWidth: 1,
+    padding: 14,
   },
-  phoneRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  phoneLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  phoneValue: {
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  sectionHeaderRow: {
+  messagesBannerCard: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 8,
-    marginHorizontal: 4,
+  },
+  messagesBannerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+  },
+  msgIconBadge: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  messagesBannerTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  messagesBannerSubtitle: {
+    fontSize: 11,
+    marginTop: 2,
   },
   sectionTitle: {
     fontSize: 11,
     fontWeight: '700',
-    letterSpacing: 0.5,
-  },
-  viewAllLink: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  card: {
-    borderRadius: 16,
-    padding: 14,
-    borderWidth: 1,
-    marginBottom: 16,
+    letterSpacing: 0.6,
+    marginTop: 4,
+    marginBottom: -8,
   },
   fieldRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-  },
-  fieldRowClickable: {
-    flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'center',
+    paddingVertical: 4,
   },
   fieldLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
     flex: 1,
   },
   fieldLabel: {
-    fontSize: 11,
-    fontWeight: '600',
+    fontSize: 10,
+    fontWeight: '500',
   },
   fieldValue: {
-    fontSize: 14,
-    fontWeight: '700',
+    fontSize: 13,
+    fontWeight: '600',
     marginTop: 1,
   },
-  lockedTag: {
+  smallActionBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 12,
+  },
+  smallActionBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  cardDivider: {
+    height: 1,
+    marginVertical: 10,
+  },
+  switchRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
+    justifyContent: 'space-between',
     paddingVertical: 4,
-    borderRadius: 6,
   },
-  lockedTagText: {
-    fontSize: 10,
-    fontWeight: '600',
-  },
-  changeAction: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  changeActionText: {
+  switchTitle: {
     fontSize: 13,
     fontWeight: '700',
   },
-  themeOptionsRow: {
-    flexDirection: 'row',
-    gap: 8,
+  switchSubtitle: {
+    fontSize: 11,
+    marginTop: 2,
+    maxWidth: 240,
   },
-  themeBtn: {
+  themeSelectionSection: {
+    paddingVertical: 4,
+  },
+  themeButtonsRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  themeCardBtn: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 12,
-    borderRadius: 12,
+    padding: 10,
+    borderRadius: 10,
     borderWidth: 1.5,
   },
-  themeBtnText: {
-    fontSize: 13,
-    fontWeight: '600',
+  colorSwatch: {
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    marginRight: 6,
   },
-  themeBtnTextActive: {
-    fontWeight: '800',
-  },
-  pantryNotice: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    padding: 10,
-    borderRadius: 8,
-  },
-  pantryNoticeText: {
+  themeCardBtnText: {
     fontSize: 11,
-    flex: 1,
-    lineHeight: 16,
-  },
-  emptyOrdersText: {
-    fontSize: 13,
-    fontStyle: 'italic',
-    paddingVertical: 8,
-    textAlign: 'center',
-  },
-  orderHistoryRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 8,
-  },
-  orderLeft: {
-    flex: 1,
-    paddingRight: 10,
-  },
-  orderHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  orderNumber: {
-    fontSize: 14,
-    fontWeight: '800',
-  },
-  statusPill: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
-  },
-  statusPillText: {
-    fontSize: 10,
     fontWeight: '700',
   },
-  orderDate: {
-    fontSize: 12,
-    fontWeight: '500',
-    marginTop: 2,
-  },
-  invoiceLink: {
-    fontSize: 11,
-    fontWeight: '600',
-    marginTop: 4,
-    textDecorationLine: 'underline',
-  },
-  orderRight: {
-    alignItems: 'flex-end',
-    gap: 4,
-  },
-  orderTotal: {
-    fontSize: 14,
-    fontWeight: '800',
-  },
-  actionRow: {
+  menuNavRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    justifyContent: 'space-between',
     paddingVertical: 6,
   },
-  actionLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  actionTitle: {
+  menuNavTitle: {
     fontSize: 13,
     fontWeight: '600',
   },
-  signOutBtn: {
+  menuNavSubtitle: {
+    fontSize: 11,
+    marginTop: 1,
+  },
+  signOutButton: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-    borderRadius: 14,
+    height: 48,
+    borderRadius: 24,
     borderWidth: 1,
-    paddingVertical: 14,
+    gap: 8,
     marginTop: 8,
   },
-  signOutBtnText: {
-    fontSize: 14,
-    fontWeight: '800',
-  },
-  footerSpacing: {
-    height: 40,
-  },
-  editPhoneBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 6,
-    borderWidth: 1,
-  },
-  editPhoneText: {
-    fontSize: 11,
+  signOutButtonText: {
+    fontSize: 13,
     fontWeight: '700',
   },
-  phoneModalOverlay: {
+  modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.65)',
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    alignItems: 'center',
     justifyContent: 'center',
-    alignItems: 'center',
-    padding: 20,
+    padding: 24,
   },
-  phoneModalCard: {
+  modalCard: {
     width: '100%',
-    maxWidth: 420,
-    borderRadius: 20,
-    padding: 20,
+    borderRadius: 18,
     borderWidth: 1,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+    padding: 22,
     alignItems: 'center',
-    marginBottom: 8,
   },
   modalTitle: {
     fontSize: 18,
-    fontWeight: '800',
-  },
-  modalCloseBtn: {
-    padding: 4,
+    fontWeight: '700',
+    fontFamily: typography.heading,
   },
   modalSubtitle: {
-    fontSize: 13,
-    lineHeight: 18,
+    fontSize: 12,
+    marginTop: 4,
     marginBottom: 16,
+    textAlign: 'center',
   },
-  phoneTextInput: {
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    fontSize: 15,
-    fontWeight: '600',
-    marginBottom: 18,
-  },
-  modalActionButtons: {
+  avatarGrid: {
     flexDirection: 'row',
-    gap: 12,
+    flexWrap: 'wrap',
+    gap: 10,
+    justifyContent: 'center',
+    marginBottom: 20,
   },
-  modalCancelBtn: {
-    flex: 1,
-    paddingVertical: 12,
+  avatarGridTile: {
+    width: 68,
+    height: 68,
+    borderRadius: 14,
+    borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 10,
-    borderWidth: 1,
   },
-  modalCancelBtnText: {
+  avatarTileLabel: {
+    fontSize: 9,
+    marginTop: 2,
+  },
+  modalCloseBtn: {
+    width: '100%',
+    height: 42,
+    borderRadius: 21,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalCloseBtnText: {
     fontSize: 13,
     fontWeight: '700',
   },
-  modalSaveBtn: {
+  modalOverlayBottom: {
     flex: 1,
-    paddingVertical: 12,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    justifyContent: 'flex-end',
+  },
+  modalSheet: {
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    borderWidth: 1,
+    borderBottomWidth: 0,
+    padding: 20,
+    paddingBottom: 36,
+    maxHeight: '80%',
+  },
+  sheetHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 14,
+  },
+  sheetTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    fontFamily: typography.heading,
+  },
+  sheetSubtitle: {
+    fontSize: 11,
+    marginTop: 2,
+  },
+  sheetCloseBtn: {
+    padding: 4,
+  },
+  channelBar: {
+    flexDirection: 'row',
+    borderRadius: 20,
+    borderWidth: 1,
+    padding: 3,
+  },
+  channelBtn: {
+    flex: 1,
+    paddingVertical: 7,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 10,
   },
-  modalSaveBtnText: {
+  channelBtnActive: {},
+  channelBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  messageCard: {
+    borderRadius: 12,
+    borderWidth: 1,
+    padding: 12,
+    marginBottom: 8,
+  },
+  messageHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: 4,
+  },
+  messageTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  messageTime: {
+    fontSize: 10,
+  },
+  messageBody: {
+    fontSize: 11,
+    lineHeight: 15,
+  },
+  formLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    marginBottom: 6,
+  },
+  complaintOptionsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 10,
+  },
+  complaintTypeBtn: {
+    flex: 1,
+    paddingVertical: 10,
+    paddingHorizontal: 8,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  complaintTypeBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  cancellationWarningBox: {
+    padding: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginTop: 10,
+    alignItems: 'center',
+  },
+  cancellationWarningTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  cancellationWarningText: {
+    fontSize: 11,
+    textAlign: 'center',
+    marginVertical: 8,
+    lineHeight: 15,
+  },
+  viewPolicyBtn: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 16,
+  },
+  viewPolicyBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  orderPickerContainer: {
+    padding: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  complaintInput: {
+    borderRadius: 10,
+    borderWidth: 1,
+    padding: 10,
+    height: 80,
+    textAlignVertical: 'top',
+    fontSize: 12,
+  },
+  submitComplaintBtn: {
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 18,
+  },
+  submitComplaintBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+  },
+  avatarSelectedBadge: {
+    position: 'absolute',
+    top: 4,
+    right: 4,
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  confirmModalCard: {
+    width: '100%',
+    maxWidth: 380,
+    borderRadius: 20,
+    borderWidth: 1,
+    padding: 24,
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.15,
+    shadowRadius: 16,
+    elevation: 8,
+  },
+  confirmModalIcon: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 14,
+  },
+  confirmModalTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    fontFamily: typography.heading,
+    textAlign: 'center',
+    marginBottom: 8,
+  },
+  confirmModalDesc: {
+    fontSize: 13,
+    lineHeight: 18,
+    textAlign: 'center',
+    marginBottom: 20,
+  },
+  confirmModalBtnRow: {
+    flexDirection: 'row',
+    gap: 12,
+    width: '100%',
+  },
+  confirmModalCancelBtn: {
+    flex: 1,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  confirmModalCancelText: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  confirmModalActionBtn: {
+    flex: 1,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  confirmModalActionText: {
+    color: '#FFFFFF',
     fontSize: 13,
     fontWeight: '700',
   },

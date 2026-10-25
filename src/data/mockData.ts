@@ -900,6 +900,31 @@ export const MENU_CATEGORIES: MenuCategory[] = [
   },
 ];
 
+/**
+ * Returns the hero image associated with a given category ID or category name.
+ * Every item in a category displays its category's hero image in popups and post-add previews.
+ */
+export function getCategoryHeroImage(categoryId?: string, categoryName?: string): string {
+  if (!categoryId && !categoryName) {
+    return 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=1200&auto=format&fit=crop&q=80';
+  }
+  const byId = MENU_CATEGORIES.find((c) => c.id === categoryId);
+  if (byId?.heroImage) return byId.heroImage;
+
+  const byName = MENU_CATEGORIES.find(
+    (c) =>
+      c.name.toLowerCase() === (categoryName || '').toLowerCase() ||
+      c.slug.toLowerCase() === (categoryId || '').toLowerCase()
+  );
+  if (byName?.heroImage) return byName.heroImage;
+
+  if (categoryId?.includes('chef') || categoryName?.toLowerCase().includes('chef')) {
+    return 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=1200&auto=format&fit=crop&q=80';
+  }
+
+  return 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=1200&auto=format&fit=crop&q=80';
+}
+
 // Helper to build a standard MenuItem without marketing descriptions
 function makeItem(
   id: string,

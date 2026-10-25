@@ -353,6 +353,16 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
         availableDates={deliveryDates}
         onClose={() => setIsAllergyModalVisible(false)}
         onConfirm={handleConfirmAddToCart}
+        onNavigateToCheckout={() => {
+          setIsAllergyModalVisible(false);
+          if (onNavigateToCheckout) {
+            onNavigateToCheckout();
+          }
+        }}
+        onOpenDateSelector={() => {
+          setIsAllergyModalVisible(false);
+          setIsDateModalVisible(true);
+        }}
       />
 
       {/* Cart Summary Modal */}
