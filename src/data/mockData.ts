@@ -36,6 +36,54 @@ export const WHITELISTED_COMPANY_DOMAINS: CompanyDomain[] = [
 
 export const INITIAL_CORPORATE_ACCOUNTS: CorporateAccount[] = [
   {
+    id: 'corp_ecogra',
+    companyName: 'eCOGRA',
+    domains: ['ecogra.org', 'ecogra.co.za'],
+    activeUsersCount: 48,
+    locations: [
+      '160 Jan Smuts Ave, Rosebank, Floor 2 (IT & Compliance Pantry)',
+      '160 Jan Smuts Ave, Rosebank, Floor 3 (Executive Boardroom Staging)',
+      '160 Jan Smuts Ave, Rosebank, Ground Floor (Main Reception)',
+    ],
+    distanceKm: 6.5,
+    discountType: 'percentage',
+    discountValue: 10,
+    discountPercentage: 10,
+    createdAt: '2026-01-15T08:00:00Z',
+  },
+  {
+    id: 'corp_rcl',
+    companyName: 'RCL Foods',
+    domains: ['rclfoods.com', 'rclfoods.co.za'],
+    activeUsersCount: 165,
+    locations: [
+      'Ten Bompas Road, Dunkeld West, Building 2, Floor 1 (Corporate Canteen Pantry)',
+      'Ten Bompas Road, Dunkeld West, Building 2, Floor 3 (Consumer Division Lounge)',
+      'Ten Bompas Road, Dunkeld West, Building 2, Ground Floor (Security Concierge)',
+    ],
+    distanceKm: 7.2,
+    discountType: 'percentage',
+    discountValue: 12,
+    discountPercentage: 12,
+    createdAt: '2026-02-01T08:00:00Z',
+  },
+  {
+    id: 'corp_tata',
+    companyName: 'TATA Africa Holdings',
+    domains: ['tataafrica.com', 'tata.com'],
+    activeUsersCount: 92,
+    locations: [
+      '140 West Street, Sandton, Tower B, Floor 4 (Holding Operations Staging)',
+      '140 West Street, Sandton, Tower B, Floor 6 (Executive Boardroom Suite)',
+      '140 West Street, Sandton, Tower B, Ground Floor (Visitor Concierge)',
+    ],
+    distanceKm: 9.8,
+    discountType: 'percentage',
+    discountValue: 10,
+    discountPercentage: 10,
+    createdAt: '2026-02-15T08:00:00Z',
+  },
+  {
     id: 'corp_01',
     companyName: 'Intellect Design Arena',
     domains: ['intellectdesign.com', 'intellectdesign.co.za'],
@@ -50,21 +98,6 @@ export const INITIAL_CORPORATE_ACCOUNTS: CorporateAccount[] = [
     discountValue: 10,
     discountPercentage: 10,
     createdAt: '2026-01-15T08:00:00Z',
-  },
-  {
-    id: 'corp_02',
-    companyName: 'Sandton Tech Hub',
-    domains: ['sandtontech.co.za'],
-    activeUsersCount: 88,
-    locations: [
-      '135 West Street, Sandown, Level 2 Pantry',
-      '135 West Street, Sandown, Executive Boardroom Staging',
-    ],
-    distanceKm: 18.5,
-    discountType: 'fixed_zar',
-    discountValue: 0,
-    discountPercentage: 0,
-    createdAt: '2026-03-10T08:00:00Z',
   },
 ];
 
@@ -697,29 +730,28 @@ const SIDES_ADD_ONS = [
 // STANDARD CLASSIC MENU CATEGORIES (FROM CLIENT SPECIFICATIONS)
 // ============================================================================
 export const MENU_CATEGORIES: MenuCategory[] = [
-  // 1. SALAD BAR
+  // 1. CIAO ITALY
+  {
+    id: 'cat_ciao_italy',
+    name: 'CIAO ITALY',
+    slug: 'ciao-italy',
+    menuType: 'standard',
+    heroImage: 'https://images.unsplash.com/photo-1551183053-bf91a1d81141?w=1200&auto=format&fit=crop&q=80',
+    displayOrder: 1,
+    isActive: true,
+    addOns: [
+      { name: 'Extra Parmesan Cheese', price: 25.0 },
+      { name: 'Extra Mozzarella', price: 25.0 },
+      { name: 'Extra Macon', price: 30.0 },
+    ],
+  },
+  // 2. SALAD BAR
   {
     id: 'cat_salad_bar',
     name: 'SALAD BAR',
     slug: 'salad-bar',
     menuType: 'standard',
     heroImage: 'https://images.unsplash.com/photo-1512621776951-a57141f2eefd?w=1200&auto=format&fit=crop&q=80',
-    displayOrder: 1,
-    isActive: true,
-    addOns: [
-      { name: 'Grilled Chicken', price: 30.0 },
-      { name: 'Grilled Halloumi', price: 30.0 },
-      { name: 'Grilled Sirloin Steak 150g', price: 95.0 },
-      { name: 'Danish Feta', price: 20.0 },
-    ],
-  },
-  // 2. POKE BOWL
-  {
-    id: 'cat_poke_bowl',
-    name: 'POKE BOWL',
-    slug: 'poke-bowl',
-    menuType: 'standard',
-    heroImage: 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=1200&auto=format&fit=crop&q=80',
     displayOrder: 2,
     isActive: true,
     addOns: [
@@ -729,34 +761,35 @@ export const MENU_CATEGORIES: MenuCategory[] = [
       { name: 'Danish Feta', price: 20.0 },
     ],
   },
-  // 3. STIR FRY
+  // 3. POKE BOWL
+  {
+    id: 'cat_poke_bowl',
+    name: 'POKE BOWL',
+    slug: 'poke-bowl',
+    menuType: 'standard',
+    heroImage: 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=1200&auto=format&fit=crop&q=80',
+    displayOrder: 3,
+    isActive: true,
+    addOns: [
+      { name: 'Grilled Chicken', price: 30.0 },
+      { name: 'Grilled Halloumi', price: 30.0 },
+      { name: 'Grilled Sirloin Steak 150g', price: 95.0 },
+      { name: 'Danish Feta', price: 20.0 },
+    ],
+  },
+  // 4. STIR FRY
   {
     id: 'cat_stir_fry',
     name: 'STIR FRY',
     slug: 'stir-fry',
     menuType: 'standard',
     heroImage: 'https://images.unsplash.com/photo-1512058564366-18510be2db19?w=1200&auto=format&fit=crop&q=80',
-    displayOrder: 3,
+    displayOrder: 4,
     isActive: true,
     addOns: [
       { name: 'Extra Chicken', price: 30.0 },
       { name: 'Extra Beef', price: 45.0 },
       { name: 'Extra Tofu', price: 25.0 },
-    ],
-  },
-  // 4. CIAO ITALY
-  {
-    id: 'cat_ciao_italy',
-    name: 'CIAO ITALY',
-    slug: 'ciao-italy',
-    menuType: 'standard',
-    heroImage: 'https://images.unsplash.com/photo-1551183053-bf91a1d81141?w=1200&auto=format&fit=crop&q=80',
-    displayOrder: 4,
-    isActive: true,
-    addOns: [
-      { name: 'Extra Parmesan Cheese', price: 25.0 },
-      { name: 'Extra Mozzarella', price: 25.0 },
-      { name: 'Extra Macon', price: 30.0 },
     ],
   },
   // 5. WRAPS (Low-GI wraps, Gluten free bread)
