@@ -3,7 +3,7 @@ import { Image, ImageStyle, StyleProp, View, StyleSheet } from 'react-native';
 import { useTheme } from '../theme/ThemeContext';
 
 interface BrandLogoProps {
-  variant?: 'large' | 'standard' | 'compact';
+  variant?: 'hero' | 'large' | 'standard' | 'compact';
   style?: StyleProp<ImageStyle>;
 }
 
@@ -15,7 +15,9 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
 
   // Aspect ratio is 1118 / 322 ≈ 3.472
   const dimensions =
-    variant === 'large'
+    variant === 'hero'
+      ? { width: 330, height: 95 }
+      : variant === 'large'
       ? { width: 280, height: 81 }
       : variant === 'compact'
       ? { width: 130, height: 38 }

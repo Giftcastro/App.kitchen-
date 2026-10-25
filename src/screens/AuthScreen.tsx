@@ -46,6 +46,7 @@ export const AuthScreen: React.FC = () => {
   const [signInPassword, setSignInPassword] = useState<string>('');
   const [showSignInPassword, setShowSignInPassword] = useState<boolean>(false);
   const [rememberMe, setRememberMe] = useState<boolean>(true);
+  const [showDemoOptions, setShowDemoOptions] = useState<boolean>(false);
 
   // Forgot password state
   const [forgotEmail, setForgotEmail] = useState<string>('');
@@ -251,9 +252,9 @@ export const AuthScreen: React.FC = () => {
         style={styles.keyboardContainer}
       >
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-          {/* Centered Brand Header - Lower & Large */}
+          {/* Centered Brand Header - Lower & Prominent Hero Logo */}
           <View style={styles.logoSection}>
-            <BrandLogo variant="large" />
+            <BrandLogo variant="hero" />
           </View>
 
           {/* Global Error Banner */}
@@ -265,52 +266,46 @@ export const AuthScreen: React.FC = () => {
           ) : null}
 
           {/* ═══════════════════════════════════════════════
-              MODE 1: LOG IN (MINIMAL & SLICK)
+              MODE 1: LOG IN (MINIMAL, SLICK & BORDERLESS)
              ═══════════════════════════════════════════════ */}
           {mode === 'sign_in' && (
-            <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
-              {/* Email */}
-              <View style={styles.inputGroup}>
-                <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Email Address</Text>
-                <View style={[styles.inputWrapper, { backgroundColor: theme.inputBackground, borderColor: theme.inputBorder }]}>
-                  <Ionicons name="mail-outline" size={18} color={theme.textMuted} style={styles.inputIcon} />
-                  <TextInput
-                    value={signInEmail}
-                    onChangeText={setSignInEmail}
-                    placeholder="e.g. alex@example.com"
-                    placeholderTextColor={theme.textMuted}
-                    autoCapitalize="none"
-                    keyboardType="email-address"
-                    style={[styles.textInput, { color: theme.textPrimary }]}
-                  />
-                </View>
+            <View style={styles.formContainer}>
+              {/* Email Input with Inline Placeholder */}
+              <View style={[styles.inputWrapper, { backgroundColor: theme.inputBackground, borderColor: theme.inputBorder }]}>
+                <Ionicons name="mail-outline" size={18} color={theme.textMuted} style={styles.inputIcon} />
+                <TextInput
+                  value={signInEmail}
+                  onChangeText={setSignInEmail}
+                  placeholder="Email Address (e.g. alex@example.com)"
+                  placeholderTextColor={theme.textMuted}
+                  autoCapitalize="none"
+                  keyboardType="email-address"
+                  style={[styles.textInput, { color: theme.textPrimary }]}
+                />
               </View>
 
-              {/* Password */}
-              <View style={styles.inputGroup}>
-                <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Password</Text>
-                <View style={[styles.inputWrapper, { backgroundColor: theme.inputBackground, borderColor: theme.inputBorder }]}>
-                  <Ionicons name="lock-closed-outline" size={18} color={theme.textMuted} style={styles.inputIcon} />
-                  <TextInput
-                    value={signInPassword}
-                    onChangeText={setSignInPassword}
-                    placeholder="••••••••"
-                    placeholderTextColor={theme.textMuted}
-                    secureTextEntry={!showSignInPassword}
-                    autoCapitalize="none"
-                    style={[styles.textInput, { color: theme.textPrimary }]}
+              {/* Password Input with Inline Placeholder */}
+              <View style={[styles.inputWrapper, { backgroundColor: theme.inputBackground, borderColor: theme.inputBorder, marginTop: 12 }]}>
+                <Ionicons name="lock-closed-outline" size={18} color={theme.textMuted} style={styles.inputIcon} />
+                <TextInput
+                  value={signInPassword}
+                  onChangeText={setSignInPassword}
+                  placeholder="Password"
+                  placeholderTextColor={theme.textMuted}
+                  secureTextEntry={!showSignInPassword}
+                  autoCapitalize="none"
+                  style={[styles.textInput, { color: theme.textPrimary }]}
+                />
+                <TouchableOpacity
+                  onPress={() => setShowSignInPassword((v) => !v)}
+                  style={styles.eyeBtn}
+                >
+                  <Ionicons
+                    name={showSignInPassword ? 'eye-off-outline' : 'eye-outline'}
+                    size={18}
+                    color={theme.textMuted}
                   />
-                  <TouchableOpacity
-                    onPress={() => setShowSignInPassword((v) => !v)}
-                    style={styles.eyeBtn}
-                  >
-                    <Ionicons
-                      name={showSignInPassword ? 'eye-off-outline' : 'eye-outline'}
-                      size={18}
-                      color={theme.textMuted}
-                    />
-                  </TouchableOpacity>
-                </View>
+                </TouchableOpacity>
               </View>
 
               {/* Remember me & Forgot Password */}
@@ -322,7 +317,7 @@ export const AuthScreen: React.FC = () => {
                 >
                   <Ionicons
                     name={rememberMe ? 'checkbox' : 'square-outline'}
-                    size={20}
+                    size={19}
                     color={rememberMe ? theme.primary : theme.textMuted}
                   />
                   <Text style={[styles.smallLabel, { color: theme.textSecondary, marginLeft: 6 }]}>
@@ -342,7 +337,7 @@ export const AuthScreen: React.FC = () => {
                 </TouchableOpacity>
               </View>
 
-              {/* Submit Button */}
+              {/* Log In Button */}
               <TouchableOpacity
                 onPress={handleSignInSubmit}
                 disabled={isLoading}
@@ -383,26 +378,39 @@ export const AuthScreen: React.FC = () => {
                 </TouchableOpacity>
               </View>
 
-              {/* Demo Mode / Instant Simulation */}
-              <View style={[styles.demoBox, { backgroundColor: theme.subtleFill, borderColor: theme.surfaceBorder }]}>
-                <Text style={[styles.demoBoxTitle, { color: theme.textPrimary }]}>Demo</Text>
-                <View style={styles.demoButtonsRow}>
-                  <TouchableOpacity
-                    onPress={() => simulateSignIn('user')}
-                    activeOpacity={0.8}
-                    style={[styles.demoPill, { backgroundColor: theme.primaryMuted, borderColor: theme.primary }]}
-                  >
-                    <Text style={[styles.demoPillText, { color: theme.primary }]}>Customer Demo</Text>
-                  </TouchableOpacity>
+              {/* Minimal Collapsible Demo Section */}
+              <View style={styles.demoSection}>
+                <TouchableOpacity
+                  onPress={() => setShowDemoOptions((prev) => !prev)}
+                  activeOpacity={0.7}
+                  style={styles.demoToggleBtn}
+                >
+                  <Ionicons name="sparkles-outline" size={13} color={theme.textMuted} />
+                  <Text style={[styles.demoToggleText, { color: theme.textMuted }]}>
+                    {showDemoOptions ? 'Hide Demo Options' : 'Demo Mode'}
+                  </Text>
+                  <Ionicons name={showDemoOptions ? 'chevron-up' : 'chevron-down'} size={13} color={theme.textMuted} />
+                </TouchableOpacity>
 
-                  <TouchableOpacity
-                    onPress={() => simulateSignIn('admin')}
-                    activeOpacity={0.8}
-                    style={[styles.demoPill, { backgroundColor: theme.subtleFillStrong, borderColor: theme.brandGold }]}
-                  >
-                    <Text style={[styles.demoPillText, { color: theme.textPrimary }]}>Admin Demo</Text>
-                  </TouchableOpacity>
-                </View>
+                {showDemoOptions && (
+                  <View style={styles.demoButtonsRow}>
+                    <TouchableOpacity
+                      onPress={() => simulateSignIn('user')}
+                      activeOpacity={0.8}
+                      style={[styles.demoPill, { backgroundColor: theme.primaryMuted, borderColor: theme.primary }]}
+                    >
+                      <Text style={[styles.demoPillText, { color: theme.primary }]}>Customer Demo</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      onPress={() => simulateSignIn('admin')}
+                      activeOpacity={0.8}
+                      style={[styles.demoPill, { backgroundColor: theme.subtleFillStrong, borderColor: theme.brandGold }]}
+                    >
+                      <Text style={[styles.demoPillText, { color: theme.textPrimary }]}>Admin Demo</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
               </View>
 
               {/* Bottom Switcher link */}
@@ -736,21 +744,6 @@ export const AuthScreen: React.FC = () => {
                     })}
                   </View>
 
-                  {/* Delivery Floor / Location */}
-                  <View style={styles.inputGroup}>
-                    <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Pantry / Floor / Desk Drop-off *</Text>
-                    <View style={[styles.inputWrapper, { backgroundColor: theme.inputBackground, borderColor: theme.inputBorder }]}>
-                      <Ionicons name="business-outline" size={18} color={theme.textMuted} style={styles.inputIcon} />
-                      <TextInput
-                        value={deliveryFloor}
-                        onChangeText={setDeliveryFloor}
-                        placeholder="e.g. Floor 3 (Reception Pantry)"
-                        placeholderTextColor={theme.textMuted}
-                        style={[styles.textInput, { color: theme.textPrimary }]}
-                      />
-                    </View>
-                  </View>
-
                   {/* Prominent Warning Callout */}
                   <View style={[styles.dropoffNoticeCard, { backgroundColor: theme.goldWarningSurface, borderColor: theme.goldWarningBorder }]}>
                     <Ionicons name="information-circle" size={20} color={theme.primary} />
@@ -851,8 +844,28 @@ const styles = StyleSheet.create({
   logoSection: {
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 56,
-    marginBottom: 32,
+    marginTop: 76,
+    marginBottom: 36,
+  },
+  formContainer: {
+    paddingHorizontal: 2,
+    paddingVertical: 4,
+  },
+  demoSection: {
+    alignItems: 'center',
+    marginTop: 20,
+  },
+  demoToggleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 7,
+    paddingHorizontal: 14,
+    borderRadius: 16,
+  },
+  demoToggleText: {
+    fontSize: 12,
+    fontWeight: '600',
   },
   switcherContainer: {
     flexDirection: 'row',
