@@ -22,6 +22,7 @@ export interface UserProfile {
   locationName: string;
   buildingName: string;
   deliveryFloor: string;
+  avatarId?: string;
   createdAt: string;
 }
 
@@ -115,6 +116,7 @@ export interface DeliveryDateOption {
 }
 
 export type ThemeMode = 'system' | 'dark' | 'light';
+export type BrandTheme = 'Current' | 'MediterraneanPantry';
 
 export interface ThemeColors {
   background: string;
@@ -129,6 +131,12 @@ export interface ThemeColors {
   primaryDark: string;
   primaryMuted: string;
   primaryGlow: string;
+  onPrimary: string;
+  brandGold: string;
+  onBrandGold: string;
+  chipBg: string;
+  subtleFill: string;
+  subtleFillStrong: string;
   textPrimary: string;
   textSecondary: string;
   textMuted: string;
@@ -155,6 +163,32 @@ export interface ThemeColors {
   glassPill: string;
   overlay: string;
   isDark: boolean;
+}
+
+export interface BroadcastNotification {
+  id: string;
+  title: string;
+  body: string;
+  targetAudience: 'all' | 'company' | 'user' | string;
+  companyId?: string;
+  targetUserId?: string;
+  deliveryDate?: string;
+  recipientCount: number;
+  sentAt: string;
+  channel: 'kitchenco' | 'company' | 'me';
+}
+
+export interface SupportComplaintTicket {
+  id: string;
+  ticketRef: string;
+  userId: string;
+  userEmail: string;
+  problemType: 'order_not_arrived' | 'cancellation' | 'quality_issue' | 'other';
+  orderId?: string;
+  orderNumber?: string;
+  details: string;
+  status: 'pending' | 'investigating' | 'resolved';
+  createdAt: string;
 }
 
 export interface DropoffFloor {
@@ -215,7 +249,17 @@ export interface OrderHistoryItem {
 }
 
 // --- Screen 7 Admin & Dispatch Types ---
-export type AdminTab = 'dispatch' | 'menu' | 'cycle' | 'analytics' | 'accounts' | 'broadcasts';
+export type AdminRoute =
+  | 'overview'
+  | 'active-orders'
+  | 'companies'
+  | 'notifications'
+  | 'menu'
+  | 'users'
+  | 'reports'
+  | 'settings';
+
+export type AdminTab = 'dispatch' | 'menu' | 'cycle' | 'analytics' | 'accounts' | 'broadcasts' | AdminRoute;
 
 export interface AggregatedPrepItem {
   dishId: string;

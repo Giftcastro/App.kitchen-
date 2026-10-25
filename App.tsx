@@ -17,10 +17,12 @@ import { CheckoutScreen } from './src/screens/CheckoutScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
 import { OrderHistoryScreen } from './src/screens/OrderHistoryScreen';
 import { DeliveryTrackerScreen } from './src/screens/DeliveryTrackerScreen';
+import { OrdersScreen } from './src/screens/OrdersScreen';
 import { AdminPortalScreen } from './src/screens/AdminPortalScreen';
 import { BottomNavBar, TabScreen } from './src/components/BottomNavBar';
+import { Text, TouchableOpacity } from 'react-native';
 
-type ActiveView = 'menu' | 'checkout' | 'tracker' | 'history' | 'profile' | 'admin';
+type ActiveView = 'home' | 'checkout' | 'orders' | 'profile' | 'admin';
 
 /**
  * @author jotshava@icloud.com
@@ -31,14 +33,19 @@ const MainNavigator: React.FC = () => {
   const { theme, isDark } = useTheme();
   const { currentUser, isLoading } = useAuth();
   const { cartItems } = useCart();
-  const [activeView, setActiveView] = useState<ActiveView>('menu');
+  const [activeView, setActiveView] = useState<ActiveView>('home');
+  const [isAdminPreview, setIsAdminPreview] = useState<boolean>(false);
 
-  // Enforce menu view as initial active view upon user authentication
+  // Set initial view according to role
   useEffect(() => {
     if (currentUser) {
-      setActiveView('menu');
+      if (currentUser.role === 'admin' || currentUser.role === 'chef') {
+        setActiveView('admin');
+      } else {
+        setActiveView('home');
+      }
     }
-  }, [currentUser?.email]);
+  }, [currentUser?.email, currentUser?.role]);
 
   const [fontsLoaded] = useFonts({
     GotchaGothic: require('./assets/fonts/Gotcha Gothic Regular.ttf'),
@@ -59,28 +66,45 @@ const MainNavigator: React.FC = () => {
     );
   }
 
-  // Screen 1: Domain-Gated Auth when unauthenticated
+  // Screen 1: Auth when unauthenticated
   if (!currentUser) {
     return <AuthScreen />;
   }
 
-  // Active tab mapping for the 3-tab liquid glass bottom bar
+  // Active tab mapping for customer 3-tab liquid glass bottom bar
   const currentBottomTab: TabScreen =
-    activeView === 'admin'
-      ? 'admin'
-      : activeView === 'tracker'
-      ? 'tracker'
-      : activeView === 'profile' || activeView === 'history'
+    activeView === 'orders'
+      ? 'orders'
+      : activeView === 'profile'
       ? 'profile'
-      : 'menu';
+      : 'home';
 
   return (
     <View style={[styles.appContainer, { backgroundColor: theme.background }]}>
       <StatusBar style={isDark ? 'light' : 'dark'} />
 
+      {/* Floating Admin Preview Banner when an admin previews customer app */}
+      {isAdminPreview && activeView !== 'admin' && (
+        <View style={[styles.adminPreviewBanner, { backgroundColor: theme.chipBg, borderColor: theme.primary }]}>
+          <Text style={[styles.adminPreviewText, { color: theme.textPrimary }]}>
+            👤 <Text style={{ fontWeight: '700' }}>Admin Preview</Text> (Viewing as Customer)
+          </Text>
+          <TouchableOpacity
+            onPress={() => {
+              setIsAdminPreview(false);
+              setActiveView('admin');
+            }}
+            activeOpacity={0.8}
+            style={[styles.adminPreviewBtn, { backgroundColor: theme.primary }]}
+          >
+            <Text style={[styles.adminPreviewBtnText, { color: theme.textInverse }]}>Back to Admin</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
       <View style={styles.screenContainer}>
-        {/* Screen 2: Menu Browser */}
-        {activeView === 'menu' && (
+        {/* Screen 2: Menu Browser (Home) */}
+        {activeView === 'home' && (
           <MenuBrowserScreen
             onNavigateToCheckout={() => setActiveView('checkout')}
             onNavigateToProfile={() => setActiveView('profile')}
@@ -90,49 +114,46 @@ const MainNavigator: React.FC = () => {
         {/* Screen 3: Cart, Order Review & PayFast Checkout */}
         {activeView === 'checkout' && (
           <CheckoutScreen
-            onNavigateToMenu={() => setActiveView('menu')}
+            onNavigateToMenu={() => setActiveView('home')}
             onNavigateToProfile={() => setActiveView('profile')}
-            onNavigateToTracker={() => setActiveView('tracker')}
+            onNavigateToTracker={() => setActiveView('orders')}
           />
         )}
 
-        {/* Screen 6: Batch Order Status & Delivery Tracker */}
-        {activeView === 'tracker' && (
-          <DeliveryTrackerScreen
-            onNavigateToMenu={() => setActiveView('menu')}
-            onNavigateToHistory={() => setActiveView('history')}
+        {/* Screen 4: Unified Orders (Active Orders & Order History) */}
+        {activeView === 'orders' && (
+          <OrdersScreen
+            onNavigateToMenu={() => setActiveView('home')}
           />
         )}
 
-        {/* Screen 5: Past Orders, Invoices & Disputes */}
-        {activeView === 'history' && (
-          <OrderHistoryScreen
-            onNavigateToMenu={() => setActiveView('menu')}
-            onNavigateToTracker={() => setActiveView('tracker')}
-          />
-        )}
-
-        {/* Screen 4: User Profile & Workplace Settings */}
+        {/* Screen 5: User Profile & Workplace Settings */}
         {activeView === 'profile' && (
           <ProfileScreen
-            onNavigateToHistory={() => setActiveView('history')}
+            onNavigateToOrders={() => setActiveView('orders')}
+            onNavigateToAdmin={() => setActiveView('admin')}
           />
         )}
 
-        {/* Screen 7: Admin Portal & Kitchen Dispatch Dashboard (Admin / Chef only) */}
+        {/* Screen 6: Central Command Admin Portal (Top Navigation Strip) */}
         {activeView === 'admin' && (
           <AdminPortalScreen
-            onNavigateToMenu={() => setActiveView('menu')}
+            onEnterCustomerView={() => {
+              setIsAdminPreview(true);
+              setActiveView('home');
+            }}
           />
         )}
       </View>
 
-      {/* Sleek Liquid Glass Bottom Navigation Bar */}
-      <BottomNavBar
-        currentTab={currentBottomTab}
-        onTabChange={(tab) => setActiveView(tab)}
-        cartItemCount={totalCartCount}
-      />
+      {/* Liquid Glass Bottom Navigation Bar (Hidden in Admin Mode) */}
+      {activeView !== 'admin' && (
+        <BottomNavBar
+          currentTab={currentBottomTab}
+          onTabChange={(tab) => setActiveView(tab)}
+          cartItemCount={totalCartCount}
+        />
+      )}
     </View>
   );
 };
@@ -162,5 +183,36 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  adminPreviewBanner: {
+    position: 'absolute',
+    top: 48,
+    left: 16,
+    right: 16,
+    zIndex: 9999,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+    borderRadius: 24,
+    borderWidth: 1,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.15,
+    shadowRadius: 8,
+    elevation: 8,
+  },
+  adminPreviewText: {
+    fontSize: 12,
+  },
+  adminPreviewBtn: {
+    paddingVertical: 5,
+    paddingHorizontal: 12,
+    borderRadius: 14,
+  },
+  adminPreviewBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
   },
 });

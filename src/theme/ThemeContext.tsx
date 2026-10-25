@@ -1,16 +1,20 @@
 import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
 import { useColorScheme } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { ThemeMode, ThemeColors } from '../types';
-import { darkColors, lightColors } from './index';
+import { ThemeMode, BrandTheme, ThemeColors } from '../types';
+import { darkColors, lightColors, pantryLightColors, pantryDarkColors, BRAND_THEMES } from './index';
 
 const THEME_STORAGE_KEY = '@kitchen_co_theme_preference';
+const BRAND_THEME_STORAGE_KEY = '@kitchen_co_brand_theme_preference';
 
 interface ThemeContextType {
   theme: ThemeColors;
   themeMode: ThemeMode;
   setThemeMode: (mode: ThemeMode) => Promise<void>;
+  brandTheme: BrandTheme;
+  setBrandTheme: (brand: BrandTheme) => Promise<void>;
   isDark: boolean;
+  brandThemes: typeof BRAND_THEMES;
 }
 
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
@@ -18,15 +22,20 @@ const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const systemColorScheme = useColorScheme();
   const [themeMode, setThemeModeState] = useState<ThemeMode>('dark');
+  const [brandTheme, setBrandThemeState] = useState<BrandTheme>('Current');
   const [isLoaded, setIsLoaded] = useState<boolean>(false);
 
   // Restore saved theme on mount
   useEffect(() => {
     const loadTheme = async () => {
       try {
-        const stored = await AsyncStorage.getItem(THEME_STORAGE_KEY);
-        if (stored === 'system' || stored === 'dark' || stored === 'light') {
-          setThemeModeState(stored as ThemeMode);
+        const storedMode = await AsyncStorage.getItem(THEME_STORAGE_KEY);
+        if (storedMode === 'system' || storedMode === 'dark' || storedMode === 'light') {
+          setThemeModeState(storedMode as ThemeMode);
+        }
+        const storedBrand = await AsyncStorage.getItem(BRAND_THEME_STORAGE_KEY);
+        if (storedBrand === 'Current' || storedBrand === 'MediterraneanPantry') {
+          setBrandThemeState(storedBrand as BrandTheme);
         }
       } catch (e) {
         console.warn('Error loading theme preference:', e);
@@ -46,6 +55,15 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   };
 
+  const setBrandTheme = async (brand: BrandTheme) => {
+    setBrandThemeState(brand);
+    try {
+      await AsyncStorage.setItem(BRAND_THEME_STORAGE_KEY, brand);
+    } catch (e) {
+      console.warn('Error saving brand theme preference:', e);
+    }
+  };
+
   const isDark = useMemo(() => {
     if (themeMode === 'system') {
       return systemColorScheme !== 'light';
@@ -54,8 +72,11 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [themeMode, systemColorScheme]);
 
   const theme = useMemo(() => {
+    if (brandTheme === 'MediterraneanPantry') {
+      return isDark ? pantryDarkColors : pantryLightColors;
+    }
     return isDark ? darkColors : lightColors;
-  }, [isDark]);
+  }, [brandTheme, isDark]);
 
   return (
     <ThemeContext.Provider
@@ -63,7 +84,10 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         theme,
         themeMode,
         setThemeMode,
+        brandTheme,
+        setBrandTheme,
         isDark,
+        brandThemes: BRAND_THEMES,
       }}
     >
       {children}
