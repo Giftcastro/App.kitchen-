@@ -38,12 +38,10 @@ import { getChefsChoiceDishesForDate, getCycleWeekForDate, INITIAL_CYCLE_WEEKS }
 
 interface MenuBrowserScreenProps {
   onNavigateToCheckout?: () => void;
-  onNavigateToProfile?: () => void;
 }
 
 export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
   onNavigateToCheckout,
-  onNavigateToProfile,
 }) => {
   const { theme, isDark } = useTheme();
   const {
@@ -60,7 +58,6 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
     categories: allCategories,
     cycleWeeks,
     activeCycleWeekNumber,
-    unreadBroadcastCount,
   } = useCart();
   const { hasPromptedDeliveryDate, markDeliveryDatePrompted } = useAuth();
 
@@ -229,22 +226,9 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
     <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.background }]} edges={['top', 'left', 'right']}>
       <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} backgroundColor={theme.background} />
 
-      {/* 1. Top Bar: Notification Icon on Left + Official Logo Centered + Cart Icon on Top Right */}
+      {/* 1. Top Bar: Official Logo Centered + Cart Icon on Top Right */}
       <View style={[styles.topBar, { backgroundColor: theme.background, borderBottomColor: theme.surfaceBorder }]}>
-        <TouchableOpacity
-          onPress={onNavigateToProfile}
-          style={[styles.cartIconBtn, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}
-          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-        >
-          <Ionicons name="chatbubbles-outline" size={19} color={theme.textPrimary} />
-          {unreadBroadcastCount > 0 ? (
-            <View style={[styles.cartBadge, { backgroundColor: theme.error, borderColor: theme.background }]}>
-              <Text style={[styles.cartBadgeText, { color: '#FFFFFF' }]}>
-                {unreadBroadcastCount}
-              </Text>
-            </View>
-          ) : null}
-        </TouchableOpacity>
+        <View style={styles.topBarLeftSpacer} />
 
         {/* Center: Brand Logo */}
         <View style={styles.centerBrandWrapper}>

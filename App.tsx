@@ -142,7 +142,6 @@ const MainNavigator: React.FC = () => {
         {activeView === 'home' && (
           <MenuBrowserScreen
             onNavigateToCheckout={() => setActiveView('checkout')}
-            onNavigateToProfile={() => setActiveView('profile')}
           />
         )}
 
