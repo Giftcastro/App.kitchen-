@@ -24,7 +24,7 @@ export const DateSelector: React.FC<DateSelectorProps> = ({
   isCompact = false,
 }) => {
   const { theme, isDark } = useTheme();
-  const scrollViewRef = useRef<ScrollView>(null);
+  const scrollViewRef = useRef<React.ElementRef<typeof ScrollView>>(null);
 
   // Auto-scroll to selected index on mount or change
   useEffect(() => {

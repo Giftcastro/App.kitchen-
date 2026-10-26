@@ -6,12 +6,12 @@ import {
   TouchableOpacity,
   StyleSheet,
   Alert,
-  StatusBar,
   Image,
   LayoutAnimation,
   Platform,
   UIManager,
 } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
@@ -224,7 +224,7 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
 
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.background }]} edges={['top', 'left', 'right']}>
-      <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} backgroundColor={theme.background} />
+      <StatusBar style={isDark ? 'light' : 'dark'} />
 
       {/* 1. Top Bar: Official Logo Centered + Cart Icon on Top Right */}
       <View style={[styles.topBar, { backgroundColor: theme.background, borderBottomColor: theme.surfaceBorder }]}>
