@@ -11,16 +11,21 @@ import {
   Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { BlurView } from 'expo-blur';
 import { useTheme } from '../../theme/ThemeContext';
 import { useCart } from '../../context/CartContext';
 import { OrderHistoryItem, OrderStatus } from '../../types';
 import { KitchenExports, AdminActiveOrderRow, buildPrepSummary } from '../../services/kitchenExports';
+import {
+  updateOrderStatusInDb,
+  updateBatchOrderStatusesInDb,
+} from '../../services/supabaseDataService';
 
 const ALL_COMPANIES = 'All Companies';
 const ALL_DATES = 'All Dates';
 
 export const AdminActiveOrdersTab: React.FC = () => {
-  const { theme } = useTheme();
+  const { theme, isDark } = useTheme();
   const { orderHistory, corporateAccounts } = useCart();
 
   // Local state for orders (to allow instant status updates and simulation)
@@ -108,7 +113,7 @@ export const AdminActiveOrdersTab: React.FC = () => {
     setIsConfirmDeliveryOpen(true);
   };
 
-  const handleConfirmSingleDelivery = () => {
+  const handleConfirmSingleDelivery = async () => {
     if (!pendingDeliveryOrder) return;
     const targetId = pendingDeliveryOrder.order.id;
 
@@ -117,6 +122,7 @@ export const AdminActiveOrdersTab: React.FC = () => {
     );
 
     setIsConfirmDeliveryOpen(false);
+    await updateOrderStatusInDb(targetId, 'delivered', 4);
     Alert.alert(
       'Delivery Confirmed ✓',
       `Order #${pendingDeliveryOrder.order.orderNumber} for ${pendingDeliveryOrder.customerName} has been marked as Delivered.\n\nNotification sent to client: "Your meal has arrived at ${pendingDeliveryOrder.order.deliveryFloor || 'reception'}! Enjoy your lunch."`,
@@ -126,17 +132,19 @@ export const AdminActiveOrdersTab: React.FC = () => {
   };
 
   // Handle bulk delivery
-  const handleConfirmBulkDelivery = () => {
+  const handleConfirmBulkDelivery = async () => {
     const targetLabel = selectedCompany !== ALL_COMPANIES ? selectedCompany : 'all filtered companies';
     const targetDateLabel = selectedDate !== ALL_DATES ? `on ${selectedDate}` : '';
 
-    const idsToDeliver = new Set(filteredRows.map((r) => r.order.id));
+    const idsArray = filteredRows.map((r) => r.order.id);
+    const idsToDeliver = new Set(idsArray);
 
     setLocalOrders((prev) =>
       prev.map((o) => (idsToDeliver.has(o.id) ? { ...o, status: 'delivered' as OrderStatus, stage: 4 } : o))
     );
 
     setIsBulkConfirmOpen(false);
+    await updateBatchOrderStatusesInDb(idsArray, 'delivered', 4);
     Alert.alert(
       'Batch Deliveries Dispatched ✓',
       `All ${filteredRows.length} order(s) for ${targetLabel} ${targetDateLabel} have been marked as Delivered.\n\nAutomated delivery notices sent to ${filteredRows.length} clients via push notification & email.`,
@@ -407,6 +415,17 @@ export const AdminActiveOrdersTab: React.FC = () => {
       {/* --- Single Order Confirmation Modal --- */}
       <Modal visible={isConfirmDeliveryOpen} transparent animationType="fade">
         <View style={styles.modalBackdrop}>
+          <BlurView
+            intensity={Platform.OS === 'ios' ? 60 : 95}
+            tint={isDark ? 'dark' : 'light'}
+            style={StyleSheet.absoluteFill}
+          />
+          <View
+            style={[
+              StyleSheet.absoluteFill,
+              { backgroundColor: isDark ? 'rgba(0,0,0,0.68)' : 'rgba(15,23,42,0.45)' },
+            ]}
+          />
           <View style={[styles.modalCard, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder }]}>
             <View style={[styles.modalIconWrap, { backgroundColor: 'rgba(5, 150, 105, 0.15)' }]}>
               <Ionicons name="bicycle" size={28} color="#059669" />
@@ -449,6 +468,17 @@ export const AdminActiveOrdersTab: React.FC = () => {
       {/* --- Bulk Orders Confirmation Modal --- */}
       <Modal visible={isBulkConfirmOpen} transparent animationType="fade">
         <View style={styles.modalBackdrop}>
+          <BlurView
+            intensity={Platform.OS === 'ios' ? 60 : 95}
+            tint={isDark ? 'dark' : 'light'}
+            style={StyleSheet.absoluteFill}
+          />
+          <View
+            style={[
+              StyleSheet.absoluteFill,
+              { backgroundColor: isDark ? 'rgba(0,0,0,0.68)' : 'rgba(15,23,42,0.45)' },
+            ]}
+          />
           <View style={[styles.modalCard, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder }]}>
             <View style={[styles.modalIconWrap, { backgroundColor: 'rgba(5, 150, 105, 0.15)' }]}>
               <Ionicons name="checkmark-done-circle" size={32} color="#059669" />
@@ -491,6 +521,17 @@ export const AdminActiveOrdersTab: React.FC = () => {
       {/* --- 3 Export Choices Modal --- */}
       <Modal visible={isExportModalOpen} transparent animationType="fade">
         <View style={styles.modalBackdrop}>
+          <BlurView
+            intensity={Platform.OS === 'ios' ? 60 : 95}
+            tint={isDark ? 'dark' : 'light'}
+            style={StyleSheet.absoluteFill}
+          />
+          <View
+            style={[
+              StyleSheet.absoluteFill,
+              { backgroundColor: isDark ? 'rgba(0,0,0,0.68)' : 'rgba(15,23,42,0.45)' },
+            ]}
+          />
           <View style={[styles.exportModalCard, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder }]}>
             <View style={styles.exportModalHeader}>
               <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>
@@ -581,6 +622,17 @@ export const AdminActiveOrdersTab: React.FC = () => {
       {/* Company Picker Modal */}
       <Modal visible={isCompanyFilterModalOpen} transparent animationType="fade">
         <View style={styles.modalBackdrop}>
+          <BlurView
+            intensity={Platform.OS === 'ios' ? 60 : 95}
+            tint={isDark ? 'dark' : 'light'}
+            style={StyleSheet.absoluteFill}
+          />
+          <View
+            style={[
+              StyleSheet.absoluteFill,
+              { backgroundColor: isDark ? 'rgba(0,0,0,0.68)' : 'rgba(15,23,42,0.45)' },
+            ]}
+          />
           <View style={[styles.pickerModalCard, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder }]}>
             <Text style={[styles.modalTitle, { color: theme.textPrimary, marginBottom: 12 }]}>
               Filter by Corporate Account
@@ -615,6 +667,17 @@ export const AdminActiveOrdersTab: React.FC = () => {
       {/* Date Picker Modal */}
       <Modal visible={isDateFilterModalOpen} transparent animationType="fade">
         <View style={styles.modalBackdrop}>
+          <BlurView
+            intensity={Platform.OS === 'ios' ? 60 : 95}
+            tint={isDark ? 'dark' : 'light'}
+            style={StyleSheet.absoluteFill}
+          />
+          <View
+            style={[
+              StyleSheet.absoluteFill,
+              { backgroundColor: isDark ? 'rgba(0,0,0,0.68)' : 'rgba(15,23,42,0.45)' },
+            ]}
+          />
           <View style={[styles.pickerModalCard, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder }]}>
             <Text style={[styles.modalTitle, { color: theme.textPrimary, marginBottom: 12 }]}>
               Filter by Delivery Date

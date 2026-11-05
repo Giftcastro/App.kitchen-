@@ -11,6 +11,7 @@ import {
   Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { BlurView } from 'expo-blur';
 import { useTheme } from '../../theme/ThemeContext';
 import { useCart } from '../../context/CartContext';
 import { MenuItem, MenuCategory, DietaryTag, MenuType } from '../../types';
@@ -26,7 +27,7 @@ const DIETARY_OPTIONS: DietaryTag[] = [
 ];
 
 export const MenuManagementTab: React.FC = () => {
-  const { theme } = useTheme();
+  const { theme, isDark } = useTheme();
   const {
     menuItems,
     categories,
@@ -377,6 +378,17 @@ export const MenuManagementTab: React.FC = () => {
       {/* Add / Edit Dish Modal */}
       <Modal visible={isAddDishOpen || isEditDishOpen} transparent animationType="slide">
         <View style={styles.modalOverlay}>
+          <BlurView
+            intensity={Platform.OS === 'ios' ? 60 : 95}
+            tint={isDark ? 'dark' : 'light'}
+            style={StyleSheet.absoluteFill}
+          />
+          <View
+            style={[
+              StyleSheet.absoluteFill,
+              { backgroundColor: isDark ? 'rgba(0,0,0,0.68)' : 'rgba(15,23,42,0.45)' },
+            ]}
+          />
           <View style={[styles.modalSheet, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorderLight }]}>
             <View style={[styles.handleBar, { backgroundColor: theme.surfaceBorderLight }]} />
 
@@ -524,6 +536,17 @@ export const MenuManagementTab: React.FC = () => {
       {/* Add Category Modal */}
       <Modal visible={isAddCategoryOpen} transparent animationType="slide">
         <View style={styles.modalOverlay}>
+          <BlurView
+            intensity={Platform.OS === 'ios' ? 60 : 95}
+            tint={isDark ? 'dark' : 'light'}
+            style={StyleSheet.absoluteFill}
+          />
+          <View
+            style={[
+              StyleSheet.absoluteFill,
+              { backgroundColor: isDark ? 'rgba(0,0,0,0.68)' : 'rgba(15,23,42,0.45)' },
+            ]}
+          />
           <View style={[styles.modalSheet, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorderLight, maxHeight: '60%' }]}>
             <View style={[styles.handleBar, { backgroundColor: theme.surfaceBorderLight }]} />
             <Text style={[styles.modalTitle, { color: theme.textPrimary, marginBottom: 14 }]}>

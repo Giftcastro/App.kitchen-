@@ -9,9 +9,11 @@ import {
   TextInput,
   Alert,
   Modal,
+  Platform,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
+import { BlurView } from 'expo-blur';
 import { useTheme } from '../../theme/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { BrandTheme } from '../../types';
@@ -249,6 +251,17 @@ export const AdminSettingsTab: React.FC = () => {
         onRequestClose={() => setIsSignOutModalOpen(false)}
       >
         <View style={styles.modalOverlay}>
+          <BlurView
+            intensity={Platform.OS === 'ios' ? 60 : 95}
+            tint={isDark ? 'dark' : 'light'}
+            style={StyleSheet.absoluteFill}
+          />
+          <View
+            style={[
+              StyleSheet.absoluteFill,
+              { backgroundColor: isDark ? 'rgba(0,0,0,0.68)' : 'rgba(15,23,42,0.45)' },
+            ]}
+          />
           <View style={[styles.confirmModalCard, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder }]}>
             <View style={[styles.confirmModalIcon, { backgroundColor: theme.errorSurface }]}>
               <Ionicons name="log-out-outline" size={28} color={theme.error} />

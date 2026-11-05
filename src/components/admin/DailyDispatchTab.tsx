@@ -8,8 +8,10 @@ import {
   Alert,
   Modal,
   TextInput,
+  Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { BlurView } from 'expo-blur';
 import { useTheme } from '../../theme/ThemeContext';
 import { typography } from '../../theme';
 import { useCart } from '../../context/CartContext';
@@ -659,6 +661,17 @@ export const DailyDispatchTab: React.FC = () => {
 
       <Modal visible={isPrintModalOpen} transparent animationType="slide" onRequestClose={() => setIsPrintModalOpen(false)}>
         <View style={styles.modalOverlay}>
+          <BlurView
+            intensity={Platform.OS === 'ios' ? 60 : 95}
+            tint={isDark ? 'dark' : 'light'}
+            style={StyleSheet.absoluteFill}
+          />
+          <View
+            style={[
+              StyleSheet.absoluteFill,
+              { backgroundColor: isDark ? 'rgba(0,0,0,0.68)' : 'rgba(15,23,42,0.45)' },
+            ]}
+          />
           <View style={[styles.modalCard, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorderLight }]}>
             <View style={styles.modalHeader}>
               <View>

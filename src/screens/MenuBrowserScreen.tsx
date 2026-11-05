@@ -315,7 +315,7 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
               }}
               style={[styles.clearSearchBtn, { backgroundColor: theme.primary }]}
             >
-              <Text style={[styles.clearSearchBtnText, { color: '#FFFFFF' }]}>
+              <Text style={[styles.clearSearchBtnText, { color: theme.onPrimary }]}>
                 Clear Search Filter
               </Text>
             </TouchableOpacity>

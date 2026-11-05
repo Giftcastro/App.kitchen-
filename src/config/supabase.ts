@@ -1,10 +1,6 @@
+import { Platform } from 'react-native';
 import { createClient } from '@supabase/supabase-js';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-
-// Default Production Supabase Config (ensures connection even if Metro packager cache hasn't reloaded .env)
-const DEFAULT_SUPABASE_URL = 'https://hazlxumtnlgdvuyluxfp.supabase.co';
-const DEFAULT_SUPABASE_ANON_KEY =
-  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imhhemx4dW10bmxnZHZ1eWx1eGZwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTI5MzQxMTMsImV4cCI6MjEwODUxMDExM30.V5DMYUiObk0D_BNkx8l-lXc1yCxHezoI5a-hMxa8wGs';
 
 // Helper to strip any accidental surrounding quotes or whitespace from environment variables
 const sanitizeEnvVar = (val?: string): string => {
@@ -12,11 +8,11 @@ const sanitizeEnvVar = (val?: string): string => {
   return val.trim().replace(/^['"]|['"]$/g, '');
 };
 
-const rawUrl = sanitizeEnvVar(process.env.EXPO_PUBLIC_SUPABASE_URL) || DEFAULT_SUPABASE_URL;
-const rawKey = sanitizeEnvVar(process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY) || DEFAULT_SUPABASE_ANON_KEY;
+const rawUrl = sanitizeEnvVar(process.env.EXPO_PUBLIC_SUPABASE_URL);
+const rawKey = sanitizeEnvVar(process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY);
 
 /**
- * Validates if the Supabase URL and Anon Key are properly configured
+ * Validates if the Supabase URL and Anon Key are properly configured via .env
  */
 export const isSupabaseConfigured = (): boolean => {
   const isValidUrl =
@@ -33,15 +29,26 @@ export const isSupabaseConfigured = (): boolean => {
   return isValidUrl && isValidKey;
 };
 
-// Valid client URL & Key
-const validSupabaseUrl = isSupabaseConfigured() ? rawUrl : DEFAULT_SUPABASE_URL;
-const validSupabaseAnonKey = isSupabaseConfigured() ? rawKey : DEFAULT_SUPABASE_ANON_KEY;
+// Fallback placeholder only used when .env is missing in offline test environments (never contains live keys)
+const PLACEHOLDER_URL = 'https://placeholder-offline.supabase.co';
+const PLACEHOLDER_KEY = 'offline-placeholder-anon-key';
+
+const validSupabaseUrl = isSupabaseConfigured() ? rawUrl : PLACEHOLDER_URL;
+const validSupabaseAnonKey = isSupabaseConfigured() ? rawKey : PLACEHOLDER_KEY;
 
 export const supabase = createClient(validSupabaseUrl, validSupabaseAnonKey, {
   auth: {
     storage: AsyncStorage,
+    storageKey: '@kitchen_co_sb_auth_token',
     autoRefreshToken: true,
     persistSession: true,
-    detectSessionInUrl: false,
+    flowType: 'pkce',
+    // Enable session detection in URL on Web so OAuth PKCE (?code=...) and password recovery links automatically hydrate
+    detectSessionInUrl: Platform.OS === 'web',
+  },
+  realtime: {
+    params: {
+      eventsPerSecond: 10,
+    },
   },
 });

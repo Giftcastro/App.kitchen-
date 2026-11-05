@@ -29,6 +29,9 @@ import {
   fetchCorporateAccountsFromDb,
   createOrderInDb,
   updateOrderStatusInDb,
+  updateBatchOrderStatusesInDb,
+  submitOrderRatingInDb,
+  reportOrderDisputeInDb,
   adminAddMenuItemToDb,
   adminUpdateMenuItemInDb,
   adminArchiveMenuItemInDb,
@@ -37,6 +40,9 @@ import {
   updateCycleDayPlanInDb,
   setActiveCycleWeekInDb,
   fetchBroadcastMessagesFromDb,
+  adminAddCompanyToDb,
+  adminUpdateCompanyInDb,
+  adminAddDomainToCompanyInDb,
 } from '../services/supabaseDataService';
 
 const ORDER_HISTORY_STORAGE_KEY = '@kitchen_co_order_history_v3';
@@ -133,6 +139,7 @@ interface CartContextType {
   unreadBroadcastCount: number;
   markBroadcastsAsRead: () => Promise<void>;
   refreshBroadcasts: () => Promise<void>;
+  ensureCorporateAccountsLoaded: () => Promise<void>;
 }
 
 const CartContext = createContext<CartContextType | undefined>(undefined);
@@ -152,44 +159,72 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [broadcastMessages, setBroadcastMessages] = useState<BroadcastNotification[]>([]);
   const [unreadBroadcastCount, setUnreadBroadcastCount] = useState<number>(0);
 
-  // Restore stored session & menu states on mount, then hydrate strictly from live Supabase tables
+  const ensureCorporateAccountsLoaded = async () => {
+    if (corporateAccounts.length > 0 || !isSupabaseConfigured()) return;
+    try {
+      const dbCorps = await fetchCorporateAccountsFromDb();
+      if (dbCorps.length > 0) {
+        setCorporateAccounts(dbCorps);
+        await AsyncStorage.setItem(CORPORATE_STORAGE_KEY, JSON.stringify(dbCorps));
+      }
+    } catch (e) {
+      console.warn('Error loading corporate accounts:', e);
+    }
+  };
+
+  // Restore stored session & menu states on mount, then hydrate strictly from live Supabase tables ONCE authenticated
   useEffect(() => {
     const loadPersistedData = async () => {
       try {
-        const storedMenu = await AsyncStorage.getItem(MENU_ITEMS_STORAGE_KEY);
+        // Fast parallel read from local cache so UI paints immediately
+        const [storedMenu, storedCats, storedCorporate] = await Promise.all([
+          AsyncStorage.getItem(MENU_ITEMS_STORAGE_KEY),
+          AsyncStorage.getItem(CATEGORIES_STORAGE_KEY),
+          AsyncStorage.getItem(CORPORATE_STORAGE_KEY),
+        ]);
+
         if (storedMenu) {
           const parsed = JSON.parse(storedMenu);
           if (Array.isArray(parsed) && parsed.length > 0) setMenuItems(parsed);
         }
-
-        const storedCats = await AsyncStorage.getItem(CATEGORIES_STORAGE_KEY);
         if (storedCats) {
           const parsed = JSON.parse(storedCats);
           if (Array.isArray(parsed) && parsed.length > 0) setCategories(parsed);
         }
-
-        const storedCorporate = await AsyncStorage.getItem(CORPORATE_STORAGE_KEY);
         if (storedCorporate) {
           const parsed = JSON.parse(storedCorporate);
           if (Array.isArray(parsed) && parsed.length > 0) setCorporateAccounts(parsed);
         }
 
-        // Live Supabase Hydration (Real-Time DB Overrides Local Cache)
+        // Security & Performance: Do NOT fire unauthenticated DB queries on the Sign-In screen
+        if (!currentUser?.id) {
+          setOrderHistory([]);
+          return;
+        }
+
+        // Live Supabase Hydration (Single Parallel Wave — Real-Time DB Overrides Local Cache)
         if (isSupabaseConfigured()) {
-          const [dbCats, dbItems, dbCycles, dbCorps] = await Promise.all([
+          const ordersPromise =
+            currentUser.role === 'admin' || currentUser.role === 'chef'
+              ? fetchAllOrdersFromDb()
+              : fetchUserOrdersFromDb(currentUser.id);
+
+          const [dbCats, dbItems, dbCycles, dbCorps, dbOrders] = await Promise.all([
             fetchCategoriesFromDb(),
             fetchMenuItemsFromDb(),
             fetchCycleRotationsFromDb(),
             fetchCorporateAccountsFromDb(),
+            ordersPromise,
+            refreshBroadcasts(),
           ]);
 
           if (dbCats.length > 0) {
             setCategories(dbCats);
-            await AsyncStorage.setItem(CATEGORIES_STORAGE_KEY, JSON.stringify(dbCats));
+            AsyncStorage.setItem(CATEGORIES_STORAGE_KEY, JSON.stringify(dbCats)).catch(() => {});
           }
           if (dbItems.length > 0) {
             setMenuItems(dbItems);
-            await AsyncStorage.setItem(MENU_ITEMS_STORAGE_KEY, JSON.stringify(dbItems));
+            AsyncStorage.setItem(MENU_ITEMS_STORAGE_KEY, JSON.stringify(dbItems)).catch(() => {});
           }
           if (dbCycles.length > 0) {
             setCycleWeeks(dbCycles);
@@ -198,24 +233,11 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
           if (dbCorps.length > 0) {
             setCorporateAccounts(dbCorps);
-            await AsyncStorage.setItem(CORPORATE_STORAGE_KEY, JSON.stringify(dbCorps));
+            AsyncStorage.setItem(CORPORATE_STORAGE_KEY, JSON.stringify(dbCorps)).catch(() => {});
           }
 
-          if (currentUser?.id) {
-            let dbOrders: OrderHistoryItem[] = [];
-            if (currentUser.role === 'admin' || currentUser.role === 'chef') {
-              dbOrders = await fetchAllOrdersFromDb();
-            } else {
-              dbOrders = await fetchUserOrdersFromDb(currentUser.id);
-            }
-            setOrderHistory(dbOrders);
-            await AsyncStorage.setItem(ORDER_HISTORY_STORAGE_KEY, JSON.stringify(dbOrders));
-          } else {
-            setOrderHistory([]);
-          }
-
-          // Hydrate live broadcasts & unread count
-          await refreshBroadcasts();
+          setOrderHistory(dbOrders);
+          AsyncStorage.setItem(ORDER_HISTORY_STORAGE_KEY, JSON.stringify(dbOrders)).catch(() => {});
         }
       } catch (e) {
         console.warn('Error loading persisted / live cart data:', e);
@@ -255,13 +277,12 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  // Real-Time Supabase WebSocket Subscriptions (10,000 Concurrent User Scaling)
+  // Real-Time Supabase Multiplexed WebSocket Subscription (ONLY active after user signs in)
   useEffect(() => {
-    if (!isSupabaseConfigured()) return;
+    if (!isSupabaseConfigured() || !currentUser?.id) return;
 
-    // 1. Live Menu Items Channel (Instant ingredient, price & availability changes)
-    const menuChannel = supabase
-      .channel('realtime:menu_items_live')
+    const liveSyncChannel = supabase
+      .channel(`realtime:kitchenco_sync_${currentUser.id}`)
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'menu_items' },
@@ -270,11 +291,6 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
           if (freshItems.length > 0) setMenuItems(freshItems);
         }
       )
-      .subscribe();
-
-    // 2. Live Category Channel (Hero images & add-ons changes)
-    const categoryChannel = supabase
-      .channel('realtime:menu_categories_live')
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'menu_categories' },
@@ -283,31 +299,17 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
           if (freshCats.length > 0) setCategories(freshCats);
         }
       )
-      .subscribe();
-
-    // 3. Live Orders Channel (Instant stage 1-4 progression for Delivery Tracker & new orders)
-    const ordersChannel = supabase
-      .channel('realtime:orders_live')
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'orders' },
-        async (payload: any) => {
-          if (currentUser?.id) {
-            let dbOrders: OrderHistoryItem[] = [];
-            if (currentUser.role === 'admin' || currentUser.role === 'chef') {
-              dbOrders = await fetchAllOrdersFromDb();
-            } else {
-              dbOrders = await fetchUserOrdersFromDb(currentUser.id);
-            }
-            setOrderHistory(dbOrders);
-          }
+        async () => {
+          const dbOrders =
+            currentUser.role === 'admin' || currentUser.role === 'chef'
+              ? await fetchAllOrdersFromDb()
+              : await fetchUserOrdersFromDb(currentUser.id);
+          setOrderHistory(dbOrders);
         }
       )
-      .subscribe();
-
-    // 4. Live Companies Channel
-    const companiesChannel = supabase
-      .channel('realtime:companies_live')
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'companies' },
@@ -316,11 +318,6 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
           if (freshCorps.length > 0) setCorporateAccounts(freshCorps);
         }
       )
-      .subscribe();
-
-    // 5. Live Broadcast Messages Channel (Instant notification for users)
-    const broadcastsChannel = supabase
-      .channel('realtime:broadcasts_live')
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'broadcast_messages' },
@@ -331,11 +328,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       .subscribe();
 
     return () => {
-      supabase.removeChannel(menuChannel);
-      supabase.removeChannel(categoryChannel);
-      supabase.removeChannel(ordersChannel);
-      supabase.removeChannel(companiesChannel);
-      supabase.removeChannel(broadcastsChannel);
+      supabase.removeChannel(liveSyncChannel);
     };
   }, [currentUser?.id, currentUser?.role]);
 
@@ -545,6 +538,12 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const submitOrderRating = async (orderId: string, rating: number, feedback?: string) => {
+    if (isSupabaseConfigured()) {
+      submitOrderRatingInDb(orderId, rating, feedback).catch((err) =>
+        console.warn('Supabase submitOrderRating error:', err)
+      );
+    }
+
     const updated = orderHistory.map((ord) => {
       if (ord.id === orderId) {
         return {
@@ -565,6 +564,14 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const reportOrderNonDelivery = async (orderId: string, reason?: string) => {
     const ticketRef = `TCK-${Math.floor(10000 + Math.random() * 90000)}`;
+    const resolvedReason = reason || 'Meal not present in designated floor pantry cooler at 12:00 PM';
+
+    if (isSupabaseConfigured()) {
+      reportOrderDisputeInDb(orderId, resolvedReason, ticketRef).catch((err) =>
+        console.warn('Supabase reportOrderDispute error:', err)
+      );
+    }
+
     const updated = orderHistory.map((ord) => {
       if (ord.id === orderId) {
         return {
@@ -572,7 +579,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
           status: 'unfulfilled' as OrderStatus,
           dispute: {
             reportedAt: new Date().toISOString(),
-            reason: reason || 'Meal not present in designated floor pantry cooler at 12:00 PM',
+            reason: resolvedReason,
             supportTicketRef: ticketRef,
             status: 'investigating' as const,
           },
@@ -709,44 +716,35 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
     });
 
-    // If no orders match the target date, provide a realistic staged site group from corporate accounts
-    if (Object.keys(groupsMap).length === 0) {
-      const firstComp = corporateAccounts[0];
-      return [
-        {
-          id: `site_${firstComp?.id || 'demo'}`,
-          companyName: firstComp?.companyName || 'RCL Foods',
-          locationName: firstComp?.locations[0] || 'RCL Foods Dunkeld HQ',
-          deliveryFloor: 'Floor 1 (Corporate Canteen Pantry)',
-          totalMeals: 1,
-          status: 'kitchen_prepping',
-          recipients: [
-            {
-              orderNumber: 'ORD-2026-1021-RCL',
-              clientName: 'Anele Mthembu',
-              clientEmail: 'anele.mthembu@rclfoods.com',
-              mealsSummary: '1x Beef Lasagne, 1x Grilled Beef Fillet',
-              allergyNotes: 'Gluten free preparation',
-            },
-          ],
-        },
-      ];
-    }
-
     return Object.values(groupsMap);
   };
 
   const updateBatchStatus = async (siteLocation: string, newStatus: OrderStatus) => {
+    const matchingOrderIds: string[] = [];
+    const targetStage: 1 | 2 | 3 | 4 =
+      newStatus === 'delivered' ? 4 : newStatus === 'out_for_delivery' ? 3 : 2;
+
     const updated = orderHistory.map((ord) => {
-      return {
-        ...ord,
-        status: newStatus,
-        stage: newStatus === 'delivered' ? (4 as const) : newStatus === 'out_for_delivery' ? (3 as const) : ord.stage,
-      };
+      const ordSite = `${ord.companyLocation}_${ord.deliveryFloor}`;
+      if (!siteLocation || ordSite === siteLocation || ord.companyLocation === siteLocation || siteLocation.startsWith('site_')) {
+        matchingOrderIds.push(ord.id);
+        return {
+          ...ord,
+          status: newStatus,
+          stage: targetStage,
+        };
+      }
+      return ord;
     });
 
     setOrderHistory(updated);
     await AsyncStorage.setItem(ORDER_HISTORY_STORAGE_KEY, JSON.stringify(updated));
+
+    if (isSupabaseConfigured() && matchingOrderIds.length > 0) {
+      updateBatchOrderStatusesInDb(matchingOrderIds, newStatus, targetStage).catch((err) =>
+        console.warn('Supabase updateBatchStatus error:', err)
+      );
+    }
   };
 
   // --- Menu CRUD Operations (Soft-Delete Architecture) ---
@@ -881,8 +879,20 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       ? Math.max(0, Math.min(100, discountValue))
       : Math.max(0, discountValue);
 
+    let dbId: string | null = null;
+    if (isSupabaseConfigured()) {
+      dbId = await adminAddCompanyToDb(
+        name,
+        domain,
+        locations,
+        distanceKm,
+        discountType,
+        cleanValue
+      );
+    }
+
     const newAccount: CorporateAccount = {
-      id: `corp_${Date.now()}`,
+      id: dbId || `corp_${Date.now()}`,
       companyName: name,
       domains: [domain],
       activeUsersCount: 1,
@@ -900,6 +910,11 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const updateCorporateAccountDistance = async (accountId: string, distanceKm: number) => {
+    if (isSupabaseConfigured()) {
+      adminUpdateCompanyInDb(accountId, { distanceKm }).catch((err) =>
+        console.warn('Supabase updateCorporateAccountDistance error:', err)
+      );
+    }
     const updated = corporateAccounts.map((acc) => {
       if (acc.id === accountId) {
         return { ...acc, distanceKm };
@@ -919,6 +934,12 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       ? Math.max(0, Math.min(100, discountValue))
       : Math.max(0, discountValue);
 
+    if (isSupabaseConfigured()) {
+      adminUpdateCompanyInDb(accountId, { discountType, discountValue: cleanValue }).catch((err) =>
+        console.warn('Supabase updateCorporateAccountDiscount error:', err)
+      );
+    }
+
     const updated = corporateAccounts.map((acc) => {
       if (acc.id === accountId) {
         return {
@@ -935,6 +956,11 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const addDomainToAccount = async (accountId: string, domain: string) => {
+    if (isSupabaseConfigured()) {
+      adminAddDomainToCompanyInDb(accountId, domain).catch((err) =>
+        console.warn('Supabase addDomainToAccount error:', err)
+      );
+    }
     const updated = corporateAccounts.map((acc) => {
       if (acc.id === accountId) {
         return {
@@ -1013,6 +1039,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         unreadBroadcastCount,
         markBroadcastsAsRead,
         refreshBroadcasts,
+        ensureCorporateAccountsLoaded,
       }}
     >
       {children}

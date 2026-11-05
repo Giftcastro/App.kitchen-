@@ -9,13 +9,20 @@ import {
   Alert,
   Modal,
   ScrollView,
+  Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { BlurView } from 'expo-blur';
 import { useTheme } from '../../theme/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
 import { UserRole } from '../../types';
-import { fetchAdminUsersFromDb } from '../../services/supabaseDataService';
+import {
+  fetchAdminUsersFromDb,
+  adminUpdateUserRoleInDb,
+  adminToggleUserSuspendInDb,
+  adminDeleteUserFromDb,
+} from '../../services/supabaseDataService';
 
 interface ManagedUser {
   id: string;
@@ -29,7 +36,7 @@ interface ManagedUser {
 }
 
 export const AdminUsersTab: React.FC = () => {
-  const { theme } = useTheme();
+  const { theme, isDark } = useTheme();
   const { currentUser } = useAuth();
   const { corporateAccounts } = useCart();
 
@@ -82,7 +89,7 @@ export const AdminUsersTab: React.FC = () => {
   }, [users, searchQuery, roleFilter, companyFilter]);
 
   // Role Change Handler
-  const handleSelectRole = (newRole: UserRole) => {
+  const handleSelectRole = async (newRole: UserRole) => {
     if (!editingRoleUser) return;
     if (editingRoleUser.email === currentUser?.email && newRole !== 'admin') {
       Alert.alert('Action Blocked', "You cannot remove your own administrator access.");
@@ -90,11 +97,14 @@ export const AdminUsersTab: React.FC = () => {
       return;
     }
 
+    const targetId = editingRoleUser.id;
+    const targetName = editingRoleUser.fullName;
     setUsers((prev) =>
-      prev.map((u) => (u.id === editingRoleUser.id ? { ...u, role: newRole } : u))
+      prev.map((u) => (u.id === targetId ? { ...u, role: newRole } : u))
     );
     setEditingRoleUser(null);
-    Alert.alert('Role Updated', `${editingRoleUser.fullName}'s role set to ${newRole === 'user' ? 'Customer' : newRole === 'chef' ? 'Kitchen Staff' : 'Admin'}.`);
+    await adminUpdateUserRoleInDb(targetId, newRole);
+    Alert.alert('Role Updated', `${targetName}'s role set to ${newRole === 'user' ? 'Customer' : newRole === 'chef' ? 'Kitchen Staff' : 'Admin'}.`);
   };
 
   // Suspend / Activate Handler
@@ -114,10 +124,11 @@ export const AdminUsersTab: React.FC = () => {
         {
           text: isSuspending ? 'Suspend' : 'Reactivate',
           style: isSuspending ? 'destructive' : 'default',
-          onPress: () => {
+          onPress: async () => {
             setUsers((prev) =>
               prev.map((u) => (u.id === user.id ? { ...u, isActive: !isSuspending } : u))
             );
+            await adminToggleUserSuspendInDb(user.id, isSuspending);
           },
         },
       ]
@@ -138,8 +149,9 @@ export const AdminUsersTab: React.FC = () => {
         {
           text: 'Delete Permanently',
           style: 'destructive',
-          onPress: () => {
+          onPress: async () => {
             setUsers((prev) => prev.filter((u) => u.id !== user.id));
+            await adminDeleteUserFromDb(user.id);
             Alert.alert('User Deleted', `${user.fullName}'s account has been removed.`);
           },
         },
@@ -328,6 +340,17 @@ export const AdminUsersTab: React.FC = () => {
       {/* --- Change Role Modal --- */}
       <Modal visible={!!editingRoleUser} transparent animationType="fade">
         <View style={styles.modalBackdrop}>
+          <BlurView
+            intensity={Platform.OS === 'ios' ? 60 : 95}
+            tint={isDark ? 'dark' : 'light'}
+            style={StyleSheet.absoluteFill}
+          />
+          <View
+            style={[
+              StyleSheet.absoluteFill,
+              { backgroundColor: isDark ? 'rgba(0,0,0,0.68)' : 'rgba(15,23,42,0.45)' },
+            ]}
+          />
           <View style={[styles.modalCard, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder }]}>
             <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>Assign Account Role</Text>
             <Text style={[styles.modalSub, { color: theme.textSecondary }]}>
@@ -382,6 +405,17 @@ export const AdminUsersTab: React.FC = () => {
       {/* --- Add User Modal --- */}
       <Modal visible={isAddUserOpen} transparent animationType="fade">
         <View style={styles.modalBackdrop}>
+          <BlurView
+            intensity={Platform.OS === 'ios' ? 60 : 95}
+            tint={isDark ? 'dark' : 'light'}
+            style={StyleSheet.absoluteFill}
+          />
+          <View
+            style={[
+              StyleSheet.absoluteFill,
+              { backgroundColor: isDark ? 'rgba(0,0,0,0.68)' : 'rgba(15,23,42,0.45)' },
+            ]}
+          />
           <View style={[styles.modalCard, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder }]}>
             <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>Enroll New User</Text>
 
@@ -443,6 +477,17 @@ export const AdminUsersTab: React.FC = () => {
       {/* Role Filter Modal */}
       <Modal visible={isRoleFilterModalOpen} transparent animationType="fade" onRequestClose={() => setIsRoleFilterModalOpen(false)}>
         <TouchableOpacity activeOpacity={1} onPress={() => setIsRoleFilterModalOpen(false)} style={styles.modalBackdrop}>
+          <BlurView
+            intensity={Platform.OS === 'ios' ? 60 : 95}
+            tint={isDark ? 'dark' : 'light'}
+            style={StyleSheet.absoluteFill}
+          />
+          <View
+            style={[
+              StyleSheet.absoluteFill,
+              { backgroundColor: isDark ? 'rgba(0,0,0,0.68)' : 'rgba(15,23,42,0.45)' },
+            ]}
+          />
           <View style={[styles.filterModalCard, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder }]}>
             <Text style={[styles.filterModalTitle, { color: theme.textPrimary }]}>Filter Users by Role</Text>
             {['All', 'Customer', 'Kitchen Staff', 'Admin'].map((r) => {
@@ -475,6 +520,17 @@ export const AdminUsersTab: React.FC = () => {
       {/* Company Filter Modal */}
       <Modal visible={isCompanyFilterModalOpen} transparent animationType="fade" onRequestClose={() => setIsCompanyFilterModalOpen(false)}>
         <TouchableOpacity activeOpacity={1} onPress={() => setIsCompanyFilterModalOpen(false)} style={styles.modalBackdrop}>
+          <BlurView
+            intensity={Platform.OS === 'ios' ? 60 : 95}
+            tint={isDark ? 'dark' : 'light'}
+            style={StyleSheet.absoluteFill}
+          />
+          <View
+            style={[
+              StyleSheet.absoluteFill,
+              { backgroundColor: isDark ? 'rgba(0,0,0,0.68)' : 'rgba(15,23,42,0.45)' },
+            ]}
+          />
           <View style={[styles.filterModalCard, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder }]}>
             <Text style={[styles.filterModalTitle, { color: theme.textPrimary }]}>Filter Users by Company</Text>
             <ScrollView style={{ maxHeight: 300 }}>

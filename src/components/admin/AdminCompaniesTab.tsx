@@ -9,11 +9,17 @@ import {
   Modal,
   TextInput,
   ScrollView,
+  Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { BlurView } from 'expo-blur';
 import { useTheme } from '../../theme/ThemeContext';
 import { useCart } from '../../context/CartContext';
 import { CorporateAccount } from '../../types';
+import {
+  adminUpdateCompanyInDb,
+  sendBroadcastMessageToDb,
+} from '../../services/supabaseDataService';
 
 interface ExtendedCompany extends CorporateAccount {
   isActive?: boolean;
@@ -24,8 +30,8 @@ interface ExtendedCompany extends CorporateAccount {
 }
 
 export const AdminCompaniesTab: React.FC = () => {
-  const { theme } = useTheme();
-  const { corporateAccounts } = useCart();
+  const { theme, isDark } = useTheme();
+  const { corporateAccounts, addCorporateAccount, updateCorporateAccountDiscount, refreshBroadcasts } = useCart();
 
   // Local state initialized from corporateAccounts with fallback extensions
   const [companies, setCompanies] = useState<ExtendedCompany[]>(() =>
@@ -80,7 +86,7 @@ export const AdminCompaniesTab: React.FC = () => {
   };
 
   // Save Financials & Broadcast Alert to Company members
-  const handleSaveFinancials = () => {
+  const handleSaveFinancials = async () => {
     if (!editingCompany) return;
     const subsidy = parseFloat(subsidyInput) || 0;
     const discountVal = parseFloat(discountValInput) || 0;
@@ -100,12 +106,25 @@ export const AdminCompaniesTab: React.FC = () => {
     setCompanies(updatedCompanies);
     setIsFinancialsModalOpen(false);
 
+    // Persist discount & financials to Supabase DB
+    const effectiveType = discountTypeInput === 'fixed_zar' ? 'fixed_zar' : 'percentage';
+    const effectiveVal = discountTypeInput === 'none' ? 0 : discountVal;
+    await updateCorporateAccountDiscount(editingCompany.id, effectiveType, effectiveVal);
+
     const discountSummary =
       discountTypeInput === 'percentage'
         ? `${discountVal}% order discount`
         : discountTypeInput === 'fixed_zar'
         ? `R${discountVal.toFixed(2)} order discount`
         : 'no discount';
+
+    // Dispatch live broadcast alert to company members in Supabase
+    await sendBroadcastMessageToDb(
+      `Updated Corporate Meal Benefits — ${editingCompany.companyName}`,
+      `Per-Meal Subsidy: R${subsidy.toFixed(2)} • Corporate Discount: ${discountSummary}. Automatically applied at checkout.`,
+      editingCompany.companyName
+    );
+    await refreshBroadcasts();
 
     Alert.alert(
       'Financials Updated & Broadcast Dispatched 📢',
@@ -121,7 +140,7 @@ export const AdminCompaniesTab: React.FC = () => {
     setIsDeliveryFeeModalOpen(true);
   };
 
-  const handleSelectDeliveryFeeMode = (mode: 'free' | 'flat' | 'distance') => {
+  const handleSelectDeliveryFeeMode = async (mode: 'free' | 'flat' | 'distance') => {
     if (!editingCompany) return;
     const flat = mode === 'flat' ? parseFloat(flatFeeInput) || 20.0 : 0;
 
@@ -131,6 +150,10 @@ export const AdminCompaniesTab: React.FC = () => {
       )
     );
     setIsDeliveryFeeModalOpen(false);
+
+    await adminUpdateCompanyInDb(editingCompany.id, {
+      distanceKm: mode === 'free' ? 0 : editingCompany.distanceKm,
+    });
 
     const summary =
       mode === 'free'
@@ -155,10 +178,11 @@ export const AdminCompaniesTab: React.FC = () => {
         {
           text: isCurrentlyActive ? 'Suspend Company' : 'Reactivate',
           style: isCurrentlyActive ? 'destructive' : 'default',
-          onPress: () => {
+          onPress: async () => {
             setCompanies((prev) =>
               prev.map((c) => (c.id === company.id ? { ...c, isActive: !isCurrentlyActive } : c))
             );
+            await adminUpdateCompanyInDb(company.id, { isActive: !isCurrentlyActive });
           },
         },
       ]
@@ -166,23 +190,28 @@ export const AdminCompaniesTab: React.FC = () => {
   };
 
   // Add Company
-  const handleAddCompany = () => {
+  const handleAddCompany = async () => {
     if (!newCompanyName.trim()) {
       Alert.alert('Error', 'Please enter a valid company name.');
       return;
     }
+    const cleanDomain = `${newCompanyName.toLowerCase().replace(/[^a-z0-9]/g, '')}.co.za`;
+    const cleanLoc = newLocationAddress.trim() || 'Head Office Reception';
+    const dist = parseFloat(newDistanceKm) || 12.0;
+
+    const created = await addCorporateAccount(
+      newCompanyName.trim(),
+      cleanDomain,
+      [cleanLoc],
+      dist,
+      'percentage',
+      0
+    );
+
     const newComp: ExtendedCompany = {
-      id: `corp_${Date.now()}`,
-      companyName: newCompanyName.trim(),
-      domains: [`${newCompanyName.toLowerCase().replace(/[^a-z0-9]/g, '')}.co.za`],
-      activeUsersCount: 1,
-      locations: [newLocationAddress.trim() || 'Head Office Reception'],
-      distanceKm: parseFloat(newDistanceKm) || 12.0,
-      discountType: 'percentage',
-      discountValue: 0,
-      createdAt: new Date().toISOString(),
+      ...created,
       isActive: true,
-      billingEmail: newBillingEmail.trim() || `accounts@${newCompanyName.toLowerCase().replace(/[^a-z0-9]/g, '')}.co.za`,
+      billingEmail: newBillingEmail.trim() || `accounts@${cleanDomain}`,
       mealSubsidyAmount: 0,
       deliveryFeeMode: 'distance',
       flatFeeAmount: 0,
@@ -334,6 +363,17 @@ export const AdminCompaniesTab: React.FC = () => {
       {/* --- Edit Financials Modal --- */}
       <Modal visible={isFinancialsModalOpen} transparent animationType="fade">
         <View style={styles.modalBackdrop}>
+          <BlurView
+            intensity={Platform.OS === 'ios' ? 60 : 95}
+            tint={isDark ? 'dark' : 'light'}
+            style={StyleSheet.absoluteFill}
+          />
+          <View
+            style={[
+              StyleSheet.absoluteFill,
+              { backgroundColor: isDark ? 'rgba(0,0,0,0.68)' : 'rgba(15,23,42,0.45)' },
+            ]}
+          />
           <View style={[styles.modalCard, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder }]}>
             <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>
               Corporate Financials & Benefits
@@ -418,6 +458,17 @@ export const AdminCompaniesTab: React.FC = () => {
       {/* --- Delivery Fee Tier Modal --- */}
       <Modal visible={isDeliveryFeeModalOpen} transparent animationType="fade">
         <View style={styles.modalBackdrop}>
+          <BlurView
+            intensity={Platform.OS === 'ios' ? 60 : 95}
+            tint={isDark ? 'dark' : 'light'}
+            style={StyleSheet.absoluteFill}
+          />
+          <View
+            style={[
+              StyleSheet.absoluteFill,
+              { backgroundColor: isDark ? 'rgba(0,0,0,0.68)' : 'rgba(15,23,42,0.45)' },
+            ]}
+          />
           <View style={[styles.modalCard, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder }]}>
             <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>
               Delivery Fee Model
@@ -486,6 +537,17 @@ export const AdminCompaniesTab: React.FC = () => {
       {/* --- Add Company Modal --- */}
       <Modal visible={isAddCompanyModalOpen} transparent animationType="fade">
         <View style={styles.modalBackdrop}>
+          <BlurView
+            intensity={Platform.OS === 'ios' ? 60 : 95}
+            tint={isDark ? 'dark' : 'light'}
+            style={StyleSheet.absoluteFill}
+          />
+          <View
+            style={[
+              StyleSheet.absoluteFill,
+              { backgroundColor: isDark ? 'rgba(0,0,0,0.68)' : 'rgba(15,23,42,0.45)' },
+            ]}
+          />
           <View style={[styles.modalCard, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder }]}>
             <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>
               Enroll New Corporate Partner

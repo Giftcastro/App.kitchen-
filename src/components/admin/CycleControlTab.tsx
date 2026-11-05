@@ -9,8 +9,10 @@ import {
   Alert,
   Modal,
   TextInput,
+  Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { BlurView } from 'expo-blur';
 
 import { useTheme } from '../../theme/ThemeContext';
 import { useCart } from '../../context/CartContext';
@@ -224,6 +226,17 @@ export const CycleControlTab: React.FC = () => {
           onRequestClose={() => setSelectedWeekDetail(null)}
         >
           <View style={styles.modalOverlay}>
+            <BlurView
+              intensity={Platform.OS === 'ios' ? 60 : 95}
+              tint={isDark ? 'dark' : 'light'}
+              style={StyleSheet.absoluteFill}
+            />
+            <View
+              style={[
+                StyleSheet.absoluteFill,
+                { backgroundColor: isDark ? 'rgba(0,0,0,0.68)' : 'rgba(15,23,42,0.45)' },
+              ]}
+            />
             <View style={[styles.modalCard, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorderLight }]}>
               <View style={styles.modalHeader}>
                 <View style={styles.modalHeaderLeft}>
@@ -318,6 +331,17 @@ export const CycleControlTab: React.FC = () => {
           onRequestClose={() => setSelectedDayToEdit(null)}
         >
           <View style={styles.modalOverlay}>
+            <BlurView
+              intensity={Platform.OS === 'ios' ? 60 : 95}
+              tint={isDark ? 'dark' : 'light'}
+              style={StyleSheet.absoluteFill}
+            />
+            <View
+              style={[
+                StyleSheet.absoluteFill,
+                { backgroundColor: isDark ? 'rgba(0,0,0,0.68)' : 'rgba(15,23,42,0.45)' },
+              ]}
+            />
             <View style={[styles.modalCard, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorderLight, maxHeight: '80%' }]}>
               <View style={styles.modalHeader}>
                 <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>

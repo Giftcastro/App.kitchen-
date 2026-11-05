@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   View,
   Text,
@@ -11,16 +11,26 @@ import {
   Modal,
   ScrollView,
   Switch,
+  Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { BlurView } from 'expo-blur';
 import { useTheme } from '../../theme/ThemeContext';
 import { useCart } from '../../context/CartContext';
 import { MenuItem, MenuCategory, CycleWeekPlan, CycleDayPlan } from '../../types';
 import { EIGHT_WEEK_CYCLE_DATA, INITIAL_CYCLE_WEEKS, getCategoryHeroImage } from '../../data/mockData';
 
 export const AdminMenuTab: React.FC = () => {
-  const { theme } = useTheme();
-  const { menuItems, categories, cycleWeeks, activeCycleWeekNumber, setActiveCycleWeek } = useCart();
+  const { theme, isDark } = useTheme();
+  const {
+    menuItems,
+    categories,
+    cycleWeeks,
+    activeCycleWeekNumber,
+    setActiveCycleWeek,
+    updateMenuItem,
+    updateCycleDayPlan,
+  } = useCart();
   const availableWeeks = cycleWeeks.length > 0 ? cycleWeeks : INITIAL_CYCLE_WEEKS;
 
   // Sub-tab: 'static' | 'cycle'
@@ -28,6 +38,10 @@ export const AdminMenuTab: React.FC = () => {
 
   // Static Menu states
   const [localItems, setLocalItems] = useState<MenuItem[]>(menuItems);
+
+  useEffect(() => {
+    setLocalItems(menuItems);
+  }, [menuItems]);
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
@@ -89,7 +103,7 @@ export const AdminMenuTab: React.FC = () => {
   };
 
   // Save Full Item Edit
-  const handleSaveEdit = () => {
+  const handleSaveEdit = async () => {
     if (!editingItem) return;
     if (!editName.trim()) {
       Alert.alert('Invalid Name', 'Item name cannot be empty.');
@@ -103,29 +117,28 @@ export const AdminMenuTab: React.FC = () => {
     const parsedLargePrice = editLargePrice.trim() ? parseFloat(editLargePrice) : undefined;
     const matchedCategory = categories.find((c) => c.id === editCategoryId);
 
+    const updates: Partial<MenuItem> = {
+      name: editName.trim(),
+      price: parsedPrice,
+      prices: {
+        standard: parsedPrice,
+        large: parsedLargePrice,
+      },
+      description: editDescription.trim(),
+      ingredients: editIngredients.trim(),
+      categoryId: editCategoryId,
+      categoryName: matchedCategory?.name || editingItem.categoryName,
+      dietaryTags: editDietaryTags as any,
+      isAvailable: editIsAvailable,
+    };
+
     setLocalItems((prev) =>
-      prev.map((i) =>
-        i.id === editingItem.id
-          ? {
-              ...i,
-              name: editName.trim(),
-              price: parsedPrice,
-              prices: {
-                standard: parsedPrice,
-                large: parsedLargePrice,
-              },
-              description: editDescription.trim(),
-              ingredients: editIngredients.trim(),
-              categoryId: editCategoryId,
-              categoryName: matchedCategory?.name || i.categoryName,
-              dietaryTags: editDietaryTags as any,
-              isAvailable: editIsAvailable,
-            }
-          : i
-      )
+      prev.map((i) => (i.id === editingItem.id ? { ...i, ...updates } : i))
     );
 
+    const targetId = editingItem.id;
     setEditingItem(null);
+    await updateMenuItem(targetId, updates);
     Alert.alert('Menu Item Updated ✓', `"${editName.trim()}" has been updated successfully.`);
   };
 
@@ -140,8 +153,15 @@ export const AdminMenuTab: React.FC = () => {
   };
 
   // Save Cycle Day Edit
-  const handleSaveCycleDay = () => {
+  const handleSaveCycleDay = async () => {
     if (!editingCycleDay) return;
+    const dayUpdates: Partial<CycleDayPlan> = {
+      main_meal: editMainMeal.trim(),
+      vegetarian_meal: editVegMeal.trim(),
+      healthy_meal: editHealthyMeal.trim(),
+      curry_of_the_day: editCurry.trim(),
+      gourmet_sandwich: editSandwich.trim(),
+    };
     setCyclePlans((prev) =>
       prev.map((wp) => {
         if (wp.week !== editingCycleDay.week) return wp;
@@ -151,25 +171,25 @@ export const AdminMenuTab: React.FC = () => {
             if (d.day !== editingCycleDay.day.day) return d;
             return {
               ...d,
-              main_meal: editMainMeal.trim(),
-              vegetarian_meal: editVegMeal.trim(),
-              healthy_meal: editHealthyMeal.trim(),
-              curry_of_the_day: editCurry.trim(),
-              gourmet_sandwich: editSandwich.trim(),
+              ...dayUpdates,
             };
           }),
         };
       })
     );
+    const { week, day } = editingCycleDay;
     setEditingCycleDay(null);
-    Alert.alert('Cycle Menu Updated ✓', `${editingCycleDay.day.day} (Week ${editingCycleDay.week}) menu updated.`);
+    await updateCycleDayPlan(week, day.day, dayUpdates);
+    Alert.alert('Cycle Menu Updated ✓', `${day.day} (Week ${week}) menu updated.`);
   };
 
   // Toggle availability
-  const handleToggleAvailability = (item: MenuItem) => {
+  const handleToggleAvailability = async (item: MenuItem) => {
+    const nextAvailable = !item.isAvailable;
     setLocalItems((prev) =>
-      prev.map((i) => (i.id === item.id ? { ...i, isAvailable: !i.isAvailable } : i))
+      prev.map((i) => (i.id === item.id ? { ...i, isAvailable: nextAvailable } : i))
     );
+    await updateMenuItem(item.id, { isAvailable: nextAvailable });
   };
 
   // Schedule Cycle Week (+2 Weeks in Advance)
@@ -520,6 +540,17 @@ export const AdminMenuTab: React.FC = () => {
          ═══════════════════════════════════════════════ */}
       <Modal visible={!!editingItem} transparent animationType="fade" onRequestClose={() => setEditingItem(null)}>
         <View style={styles.modalBackdrop}>
+          <BlurView
+            intensity={Platform.OS === 'ios' ? 60 : 95}
+            tint={isDark ? 'dark' : 'light'}
+            style={StyleSheet.absoluteFill}
+          />
+          <View
+            style={[
+              StyleSheet.absoluteFill,
+              { backgroundColor: isDark ? 'rgba(0,0,0,0.68)' : 'rgba(15,23,42,0.45)' },
+            ]}
+          />
           <View style={[styles.modalCard, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder }]}>
             <View style={styles.modalHeaderRow}>
               <View style={{ flex: 1 }}>
@@ -679,6 +710,17 @@ export const AdminMenuTab: React.FC = () => {
          ═══════════════════════════════════════════════ */}
       <Modal visible={!!editingCycleDay} transparent animationType="fade" onRequestClose={() => setEditingCycleDay(null)}>
         <View style={styles.modalBackdrop}>
+          <BlurView
+            intensity={Platform.OS === 'ios' ? 60 : 95}
+            tint={isDark ? 'dark' : 'light'}
+            style={StyleSheet.absoluteFill}
+          />
+          <View
+            style={[
+              StyleSheet.absoluteFill,
+              { backgroundColor: isDark ? 'rgba(0,0,0,0.68)' : 'rgba(15,23,42,0.45)' },
+            ]}
+          />
           <View style={[styles.modalCard, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder }]}>
             <View style={styles.modalHeaderRow}>
               <View style={{ flex: 1 }}>

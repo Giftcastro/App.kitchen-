@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { BlurView } from 'expo-blur';
 import { useTheme } from '../theme/ThemeContext';
 import { typography } from '../theme';
 import { useAuth } from '../context/AuthContext';
@@ -21,54 +22,137 @@ import { useCart } from '../context/CartContext';
 import { BrandLogo } from '../components/BrandLogo';
 import { INITIAL_CORPORATE_ACCOUNTS } from '../data/mockData';
 import { CorporateAccount } from '../types';
+import {
+  generateStrongPassword,
+  copyToClipboard,
+  getAuthEndpointPath,
+  parseAuthRouteFromPath,
+  syncBrowserHistoryPath,
+} from '../utils/authSecurity';
 
 export const AuthScreen: React.FC = () => {
   const { theme, isDark } = useTheme();
   const {
     isLoading,
     error,
+    isPasswordRecoveryMode,
+    recoveryEmail,
+    pendingOAuthUser,
     signInWithPassword,
     sendPin,
     verifyPin,
-    simulateSignUp,
     completeRegistration,
     signInWithSocial,
-    simulateSignIn,
     forgotPassword,
+    verifyRecoveryOtp,
+    resetUserPassword,
+    clearPasswordRecoveryMode,
+    clearPendingOAuthUser,
     clearErrors,
   } = useAuth();
 
-  // Mode: 'sign_in' | 'sign_up' | 'forgot_password'
-  const [mode, setMode] = useState<'sign_in' | 'sign_up' | 'forgot_password'>('sign_in');
+  const initialRouteState = useMemo(() => {
+    if (isPasswordRecoveryMode) {
+      return { mode: 'reset_password' as const, signUpStage: 'email' as const };
+    }
+    if (pendingOAuthUser) {
+      return { mode: 'sign_up' as const, signUpStage: 'profile' as const };
+    }
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      const parsed = parseAuthRouteFromPath(window.location.pathname);
+      if (parsed) return parsed;
+    }
+    return { mode: 'sign_in' as const, signUpStage: 'email' as const };
+  }, []);
+
+  // Mode: 'sign_in' | 'sign_up' | 'forgot_password' | 'reset_password'
+  const [mode, setMode] = useState<'sign_in' | 'sign_up' | 'forgot_password' | 'reset_password'>(
+    initialRouteState.mode
+  );
 
   // Sign In states
   const [signInEmail, setSignInEmail] = useState<string>('');
   const [signInPassword, setSignInPassword] = useState<string>('');
   const [showSignInPassword, setShowSignInPassword] = useState<boolean>(false);
   const [rememberMe, setRememberMe] = useState<boolean>(true);
-  const [showDemoOptions, setShowDemoOptions] = useState<boolean>(false);
 
-  // Forgot password state
+  // Forgot password & Reset password states
   const [forgotEmail, setForgotEmail] = useState<string>('');
   const [isForgotBusy, setIsForgotBusy] = useState<boolean>(false);
+  const [resetEmailDispatched, setResetEmailDispatched] = useState<boolean>(false);
+  const [recoveryCode, setRecoveryCode] = useState<string>('');
+  const [newResetPassword, setNewResetPassword] = useState<string>('');
+  const [confirmResetPassword, setConfirmResetPassword] = useState<string>('');
+  const [showResetPassword, setShowResetPassword] = useState<boolean>(false);
+  const [copiedPasswordNotice, setCopiedPasswordNotice] = useState<boolean>(false);
 
   // Sign Up Multi-Stage State ('email' | 'pin' | 'profile')
-  const [signUpStage, setSignUpStage] = useState<'email' | 'pin' | 'profile'>('email');
-  const [registerEmail, setRegisterEmail] = useState<string>('');
+  const [signUpStage, setSignUpStage] = useState<'email' | 'pin' | 'profile'>(
+    initialRouteState.signUpStage
+  );
+  const [registerEmail, setRegisterEmail] = useState<string>(pendingOAuthUser?.email || '');
   const [pin, setPin] = useState<string>('');
   const [countdown, setCountdown] = useState<number>(60);
   const [isTimerActive, setIsTimerActive] = useState<boolean>(false);
 
   // Stage 3 Profile Setup states
-  const { corporateAccounts } = useCart();
+  const { corporateAccounts, ensureCorporateAccountsLoaded } = useCart();
   const availableCompanies = corporateAccounts.length > 0 ? corporateAccounts : INITIAL_CORPORATE_ACCOUNTS;
-  const [fullName, setFullName] = useState<string>('');
+  const [fullName, setFullName] = useState<string>(pendingOAuthUser?.fullName || '');
   const [regPassword, setRegPassword] = useState<string>('');
   const [confirmPassword, setConfirmPassword] = useState<string>('');
   const [showRegPassword, setShowRegPassword] = useState<boolean>(false);
   const [selectedCompany, setSelectedCompany] = useState<CorporateAccount>(availableCompanies[0]);
   const [selectedLocation, setSelectedLocation] = useState<string>(availableCompanies[0]?.locations[0] || 'Rosebank Office Park');
   const [deliveryFloor, setDeliveryFloor] = useState<string>('Floor 3 (Reception Pantry)');
+
+  // Automatically switch to 'reset_password' mode when redirected from email recovery link
+  useEffect(() => {
+    if (isPasswordRecoveryMode) {
+      setMode('reset_password');
+    }
+  }, [isPasswordRecoveryMode]);
+
+  // Pre-populate Stage 3 ("Complete Your Profile") when a new user signs in with Google or Apple OAuth
+  useEffect(() => {
+    if (pendingOAuthUser) {
+      setMode('sign_up');
+      setSignUpStage('profile');
+      if (pendingOAuthUser.email) {
+        setRegisterEmail(pendingOAuthUser.email);
+      }
+      if (pendingOAuthUser.fullName) {
+        setFullName((prev) => prev || pendingOAuthUser.fullName);
+      }
+    }
+  }, [pendingOAuthUser]);
+
+  // Synchronize current auth mode & stage with distinct URL endpoints (/auth/login, /auth/register, /auth/verify, /auth/complete-profile, etc.)
+  useEffect(() => {
+    const targetPath = getAuthEndpointPath(mode, signUpStage);
+    syncBrowserHistoryPath(targetPath);
+  }, [mode, signUpStage]);
+
+  // Listen to browser Back / Forward navigation on Web
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const handlePopState = () => {
+      const parsed = parseAuthRouteFromPath(window.location.pathname);
+      if (parsed) {
+        setMode(parsed.mode);
+        setSignUpStage(parsed.signUpStage);
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  // Load corporate accounts from DB only when entering Sign Up flow (avoids network requests on Sign In page)
+  useEffect(() => {
+    if (mode === 'sign_up') {
+      ensureCorporateAccountsLoaded();
+    }
+  }, [mode, ensureCorporateAccountsLoaded]);
 
   // Sync selected company when live corporate accounts load from DB
   useEffect(() => {
@@ -124,6 +208,28 @@ export const AuthScreen: React.FC = () => {
 
   const passwordsMatch = regPassword.length > 0 && regPassword === confirmPassword;
 
+  // Reset Password Strength Criteria
+  const resetPasswordCriteria = useMemo(() => {
+    const hasMinLength = newResetPassword.length >= 8;
+    const hasUpper = /[A-Z]/.test(newResetPassword);
+    const hasLower = /[a-z]/.test(newResetPassword);
+    const hasNumber = /[0-9]/.test(newResetPassword);
+    const hasSpecial = /[^A-Za-z0-9]/.test(newResetPassword);
+    const score = [hasMinLength, hasUpper, hasLower, hasNumber, hasSpecial].filter(Boolean).length;
+    return {
+      hasMinLength,
+      hasUpper,
+      hasLower,
+      hasNumber,
+      hasSpecial,
+      score,
+      isStrong: score >= 4 && hasMinLength,
+    };
+  }, [newResetPassword]);
+
+  const resetPasswordsMatch =
+    newResetPassword.length > 0 && newResetPassword === confirmResetPassword;
+
   // ---------------- Handlers ----------------
 
   const handleSignInSubmit = async () => {
@@ -144,21 +250,61 @@ export const AuthScreen: React.FC = () => {
       return;
     }
     setIsForgotBusy(true);
-    await forgotPassword(forgotEmail.trim());
+    const sent = await forgotPassword(forgotEmail.trim());
     setIsForgotBusy(false);
-    Alert.alert(
-      'Password Reset Dispatched',
-      `A password reset link has been dispatched to ${forgotEmail.trim()}. Please check your email inbox to reset your password.`,
-      [
-        {
-          text: 'Return to Sign In',
-          onPress: () => {
-            setSignInEmail(forgotEmail);
-            setMode('sign_in');
+    if (sent) {
+      setResetEmailDispatched(true);
+      Alert.alert(
+        'Reset Request Dispatched',
+        `A password reset email has been sent to ${forgotEmail.trim()}.\n\nClick the reset link inside your email to open the New Password screen in the app, or enter the 6-digit recovery code below.`
+      );
+    }
+  };
+
+  const handleVerifyRecoveryCode = async () => {
+    const targetEmail = forgotEmail.trim() || recoveryEmail;
+    if (!targetEmail) {
+      Alert.alert('Email Required', 'Please enter your email address above.');
+      return;
+    }
+    if (recoveryCode.trim().length < 6) {
+      Alert.alert('Invalid Code', 'Please enter the 6-digit recovery code from your email.');
+      return;
+    }
+    const verified = await verifyRecoveryOtp(targetEmail, recoveryCode.trim());
+    if (verified) {
+      setMode('reset_password');
+    }
+  };
+
+  const handleResetPasswordSubmit = async () => {
+    if (newResetPassword.length < 8) {
+      Alert.alert('Password Too Short', 'Please enter a new password with at least 8 characters.');
+      return;
+    }
+    if (newResetPassword !== confirmResetPassword) {
+      Alert.alert('Password Mismatch', 'Your new password and confirmation password do not match.');
+      return;
+    }
+    const success = await resetUserPassword(newResetPassword);
+    if (success) {
+      setNewResetPassword('');
+      setConfirmResetPassword('');
+      setResetEmailDispatched(false);
+      Alert.alert(
+        'Password Updated',
+        'Your password has been securely updated.',
+        [
+          {
+            text: 'Continue',
+            onPress: () => {
+              clearPasswordRecoveryMode();
+              setMode('sign_in');
+            },
           },
-        },
-      ]
-    );
+        ]
+      );
+    }
   };
 
   const handleSendPin = async () => {
@@ -173,16 +319,38 @@ export const AuthScreen: React.FC = () => {
       setSignUpStage('pin');
       Alert.alert(
         'PIN Sent',
-        `A 6-digit authentication code has been sent to ${cleanEmail}.\n(Demo test code: 123456)`
+        `A 6-digit authentication code has been sent to ${cleanEmail}. Please check your inbox.`
       );
     }
   };
 
-  const handleSimulateSignUp = async () => {
-    const cleanEmail = registerEmail.trim().toLowerCase() || 'demo.customer@example.com';
-    setRegisterEmail(cleanEmail);
-    await simulateSignUp(cleanEmail);
-    setSignUpStage('profile');
+  const handleGenerateStrongPassword = async (target: 'register' | 'reset') => {
+    const generated = generateStrongPassword(16);
+    if (target === 'register') {
+      setRegPassword(generated);
+      setConfirmPassword(generated);
+      setShowRegPassword(true);
+    } else {
+      setNewResetPassword(generated);
+      setConfirmResetPassword(generated);
+      setShowResetPassword(true);
+    }
+    const copied = await copyToClipboard(generated);
+    if (copied) {
+      setCopiedPasswordNotice(true);
+      setTimeout(() => setCopiedPasswordNotice(false), 3500);
+    }
+  };
+
+  const handleCopyPassword = async (pwd: string) => {
+    if (!pwd) return;
+    const copied = await copyToClipboard(pwd);
+    if (copied) {
+      setCopiedPasswordNotice(true);
+      setTimeout(() => setCopiedPasswordNotice(false), 3500);
+    } else {
+      Alert.alert('Generated Password', pwd);
+    }
   };
 
   const handleVerifyPin = async () => {
@@ -378,45 +546,16 @@ export const AuthScreen: React.FC = () => {
                 </TouchableOpacity>
               </View>
 
-              {/* Minimal Collapsible Demo Section */}
-              <View style={styles.demoSection}>
-                <TouchableOpacity
-                  onPress={() => setShowDemoOptions((prev) => !prev)}
-                  activeOpacity={0.7}
-                  style={styles.demoToggleBtn}
-                >
-                  <Ionicons name="sparkles-outline" size={13} color={theme.textMuted} />
-                  <Text style={[styles.demoToggleText, { color: theme.textMuted }]}>
-                    {showDemoOptions ? 'Hide' : 'Demo Mode'}
-                  </Text>
-                  <Ionicons name={showDemoOptions ? 'chevron-up' : 'chevron-down'} size={13} color={theme.textMuted} />
-                </TouchableOpacity>
-
-                {showDemoOptions && (
-                  <View style={styles.demoButtonsRow}>
-                    <TouchableOpacity
-                      onPress={() => simulateSignIn('user')}
-                      activeOpacity={0.8}
-                      style={[styles.demoPill, { backgroundColor: theme.primaryMuted, borderColor: theme.primary }]}
-                    >
-                      <Text style={[styles.demoPillText, { color: theme.primary }]}>Customer Demo</Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      onPress={() => simulateSignIn('admin')}
-                      activeOpacity={0.8}
-                      style={[styles.demoPill, { backgroundColor: theme.subtleFillStrong, borderColor: theme.brandGold }]}
-                    >
-                      <Text style={[styles.demoPillText, { color: theme.textPrimary }]}>Admin Demo</Text>
-                    </TouchableOpacity>
-                  </View>
-                )}
-              </View>
-
               {/* Bottom Switcher link */}
               <View style={styles.footerLinkRow}>
                 <Text style={{ color: theme.textSecondary, fontSize: 13 }}>Don't have an account? </Text>
-                <TouchableOpacity onPress={() => setMode('sign_up')}>
+                <TouchableOpacity
+                  onPress={() => {
+                    clearErrors();
+                    setSignUpStage('email');
+                    setMode('sign_up');
+                  }}
+                >
                   <Text style={[styles.boldLink, { color: theme.primary }]}>Sign Up</Text>
                 </TouchableOpacity>
               </View>
@@ -424,13 +563,14 @@ export const AuthScreen: React.FC = () => {
           )}
 
           {/* ═══════════════════════════════════════════════
-              MODE 2: FORGOT PASSWORD
+              MODE 2: FORGOT PASSWORD (SEND RESET LINK / CODE)
              ═══════════════════════════════════════════════ */}
           {mode === 'forgot_password' && (
-            <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
+            <View style={styles.formContainer}>
               <TouchableOpacity
                 onPress={() => {
                   clearErrors();
+                  setResetEmailDispatched(false);
                   setMode('sign_in');
                 }}
                 style={styles.backRow}
@@ -439,37 +579,236 @@ export const AuthScreen: React.FC = () => {
                 <Text style={[styles.backText, { color: theme.primary }]}>Back to Log In</Text>
               </TouchableOpacity>
 
-              <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>Reset Password</Text>
+              <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>Forgot Password</Text>
               <Text style={[styles.cardSubtitle, { color: theme.textSecondary }]}>
-                Enter your email address. We'll send a secure link to create a strong new password.
+                Enter your email address below. We will send a password reset link and code to your inbox.
               </Text>
 
-              <View style={styles.inputGroup}>
-                <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Your Email</Text>
-                <View style={[styles.inputWrapper, { backgroundColor: theme.inputBackground, borderColor: theme.inputBorder }]}>
-                  <Ionicons name="mail-outline" size={18} color={theme.textMuted} style={styles.inputIcon} />
-                  <TextInput
-                    value={forgotEmail}
-                    onChangeText={setForgotEmail}
-                    placeholder="name@example.com"
-                    placeholderTextColor={theme.textMuted}
-                    autoCapitalize="none"
-                    keyboardType="email-address"
-                    style={[styles.textInput, { color: theme.textPrimary }]}
-                  />
-                </View>
+              <View style={[styles.inputWrapper, { backgroundColor: theme.inputBackground, borderColor: theme.inputBorder }]}>
+                <Ionicons name="mail-outline" size={18} color={theme.textMuted} style={styles.inputIcon} />
+                <TextInput
+                  value={forgotEmail}
+                  onChangeText={setForgotEmail}
+                  placeholder="Email Address (e.g. alex@example.com)"
+                  placeholderTextColor={theme.textMuted}
+                  autoCapitalize="none"
+                  keyboardType="email-address"
+                  style={[styles.textInput, { color: theme.textPrimary }]}
+                />
               </View>
 
               <TouchableOpacity
                 onPress={handleForgotPasswordSubmit}
                 disabled={isForgotBusy}
                 activeOpacity={0.8}
-                style={[styles.primaryButton, { backgroundColor: theme.primary }]}
+                style={[styles.primaryButton, { backgroundColor: theme.primary, marginTop: 14 }]}
               >
                 {isForgotBusy ? (
                   <ActivityIndicator color={theme.textInverse} />
                 ) : (
-                  <Text style={[styles.primaryButtonText, { color: theme.textInverse }]}>SEND RESET LINK</Text>
+                  <Text style={[styles.primaryButtonText, { color: theme.textInverse }]}>
+                    {resetEmailDispatched ? 'RESEND RESET REQUEST' : 'SEND RESET LINK'}
+                  </Text>
+                )}
+              </TouchableOpacity>
+
+              {resetEmailDispatched && (
+                <View style={[styles.dropoffNoticeCard, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder, marginTop: 18, flexDirection: 'column' }]}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
+                    <Ionicons name="mail-unread-outline" size={18} color={theme.primary} />
+                    <Text style={[styles.dropoffNoticeTitle, { color: theme.textPrimary, marginLeft: 8 }]}>
+                      Check your email inbox
+                    </Text>
+                  </View>
+                  <Text style={[styles.dropoffNoticeBody, { color: theme.textSecondary, marginBottom: 12 }]}>
+                    Click the reset link in your email to open the New Password screen directly, or enter the 6-digit recovery code from the email below:
+                  </Text>
+
+                  <View style={[styles.inputWrapper, { backgroundColor: theme.inputBackground, borderColor: theme.inputBorder }]}>
+                    <Ionicons name="key-outline" size={18} color={theme.textMuted} style={styles.inputIcon} />
+                    <TextInput
+                      value={recoveryCode}
+                      onChangeText={setRecoveryCode}
+                      placeholder="6-Digit Recovery Code"
+                      placeholderTextColor={theme.textMuted}
+                      keyboardType="number-pad"
+                      maxLength={6}
+                      style={[styles.textInput, { color: theme.textPrimary }]}
+                    />
+                  </View>
+
+                  <TouchableOpacity
+                    onPress={handleVerifyRecoveryCode}
+                    disabled={isLoading || recoveryCode.trim().length < 6}
+                    activeOpacity={0.8}
+                    style={[
+                      styles.secondaryButton,
+                      {
+                        borderColor: theme.primary,
+                        backgroundColor: theme.primaryMuted,
+                        opacity: recoveryCode.trim().length >= 6 ? 1 : 0.6,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.secondaryButtonText, { color: theme.primary }]}>
+                      VERIFY CODE &amp; SET NEW PASSWORD
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+            </View>
+          )}
+
+          {/* ═══════════════════════════════════════════════
+              MODE 2B: RESET PASSWORD (INSERT & CONFIRM NEW PASSWORD)
+             ═══════════════════════════════════════════════ */}
+          {mode === 'reset_password' && (
+            <View style={styles.formContainer}>
+              <TouchableOpacity
+                onPress={() => {
+                  clearErrors();
+                  clearPasswordRecoveryMode();
+                  setMode('sign_in');
+                }}
+                style={styles.backRow}
+              >
+                <Ionicons name="arrow-back" size={16} color={theme.primary} />
+                <Text style={[styles.backText, { color: theme.primary }]}>Back to Log In</Text>
+              </TouchableOpacity>
+
+              <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>Create New Password</Text>
+              <Text style={[styles.cardSubtitle, { color: theme.textSecondary }]}>
+                {recoveryEmail
+                  ? `Setting a new password for ${recoveryEmail}.`
+                  : 'Insert your new password below and confirm it to regain access to your account.'}
+              </Text>
+
+              {/* Generate Strong Password Action Row */}
+              <View style={styles.generatePwdRow}>
+                <TouchableOpacity
+                  onPress={() => handleGenerateStrongPassword('reset')}
+                  activeOpacity={0.8}
+                  style={[
+                    styles.generatePwdBtn,
+                    { backgroundColor: theme.primaryMuted, borderColor: theme.primary },
+                  ]}
+                >
+                  <Ionicons name="key-outline" size={15} color={theme.primary} />
+                  <Text style={[styles.generatePwdBtnText, { color: theme.primary }]}>
+                    Generate Strong Password
+                  </Text>
+                </TouchableOpacity>
+
+                {newResetPassword.length > 0 && (
+                  <TouchableOpacity
+                    onPress={() => handleCopyPassword(newResetPassword)}
+                    activeOpacity={0.8}
+                    style={[
+                      styles.copyPwdBtn,
+                      { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder },
+                    ]}
+                  >
+                    <Ionicons
+                      name={copiedPasswordNotice ? 'checkmark-circle' : 'copy-outline'}
+                      size={14}
+                      color={copiedPasswordNotice ? theme.success : theme.textSecondary}
+                    />
+                    <Text
+                      style={[
+                        styles.copyPwdBtnText,
+                        { color: copiedPasswordNotice ? theme.success : theme.textSecondary },
+                      ]}
+                    >
+                      {copiedPasswordNotice ? 'Copied' : 'Copy'}
+                    </Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+
+              {/* Insert New Password Box (matching Sign In input box style) */}
+              <View style={[styles.inputWrapper, { backgroundColor: theme.inputBackground, borderColor: theme.inputBorder }]}>
+                <Ionicons name="lock-closed-outline" size={18} color={theme.textMuted} style={styles.inputIcon} />
+                <TextInput
+                  value={newResetPassword}
+                  onChangeText={setNewResetPassword}
+                  placeholder="Insert New Password (min. 8 characters)"
+                  placeholderTextColor={theme.textMuted}
+                  secureTextEntry={!showResetPassword}
+                  autoCapitalize="none"
+                  style={[styles.textInput, { color: theme.textPrimary }]}
+                />
+                <TouchableOpacity
+                  onPress={() => setShowResetPassword((v) => !v)}
+                  style={styles.eyeBtn}
+                >
+                  <Ionicons
+                    name={showResetPassword ? 'eye-off-outline' : 'eye-outline'}
+                    size={18}
+                    color={theme.textMuted}
+                  />
+                </TouchableOpacity>
+              </View>
+
+              {/* Password Strength Criteria */}
+              {newResetPassword.length > 0 && (
+                <View style={[styles.criteriaGrid, { marginBottom: 4 }]}>
+                  <Text style={[styles.criteriaItem, { color: resetPasswordCriteria.hasMinLength ? theme.success : theme.textMuted }]}>
+                    {resetPasswordCriteria.hasMinLength ? '✓' : '○'} 8+ Characters
+                  </Text>
+                  <Text style={[styles.criteriaItem, { color: resetPasswordCriteria.hasUpper ? theme.success : theme.textMuted }]}>
+                    {resetPasswordCriteria.hasUpper ? '✓' : '○'} Uppercase
+                  </Text>
+                  <Text style={[styles.criteriaItem, { color: resetPasswordCriteria.hasLower ? theme.success : theme.textMuted }]}>
+                    {resetPasswordCriteria.hasLower ? '✓' : '○'} Lowercase
+                  </Text>
+                  <Text style={[styles.criteriaItem, { color: resetPasswordCriteria.hasNumber ? theme.success : theme.textMuted }]}>
+                    {resetPasswordCriteria.hasNumber ? '✓' : '○'} Number
+                  </Text>
+                  <Text style={[styles.criteriaItem, { color: resetPasswordCriteria.hasSpecial ? theme.success : theme.textMuted }]}>
+                    {resetPasswordCriteria.hasSpecial ? '✓' : '○'} Special Symbol
+                  </Text>
+                </View>
+              )}
+
+              {/* Confirm New Password Box (matching Sign In input box style) */}
+              <View style={[styles.inputWrapper, { backgroundColor: theme.inputBackground, borderColor: theme.inputBorder, marginTop: 12 }]}>
+                <Ionicons name="lock-closed-outline" size={18} color={theme.textMuted} style={styles.inputIcon} />
+                <TextInput
+                  value={confirmResetPassword}
+                  onChangeText={setConfirmResetPassword}
+                  placeholder="Confirm New Password"
+                  placeholderTextColor={theme.textMuted}
+                  secureTextEntry={!showResetPassword}
+                  autoCapitalize="none"
+                  style={[styles.textInput, { color: theme.textPrimary }]}
+                />
+              </View>
+
+              {confirmResetPassword.length > 0 && (
+                <Text style={{ fontSize: 12, color: resetPasswordsMatch ? theme.success : theme.error, marginTop: 6, marginLeft: 4 }}>
+                  {resetPasswordsMatch ? '✓ Passwords match' : '✕ Passwords do not match'}
+                </Text>
+              )}
+
+              <TouchableOpacity
+                onPress={handleResetPasswordSubmit}
+                disabled={isLoading || !resetPasswordsMatch || newResetPassword.length < 8}
+                activeOpacity={0.8}
+                style={[
+                  styles.primaryButton,
+                  {
+                    backgroundColor: theme.primary,
+                    marginTop: 18,
+                    opacity: resetPasswordsMatch && newResetPassword.length >= 8 ? 1 : 0.6,
+                  },
+                ]}
+              >
+                {isLoading ? (
+                  <ActivityIndicator color={theme.textInverse} />
+                ) : (
+                  <Text style={[styles.primaryButtonText, { color: theme.textInverse }]}>
+                    CONFIRM &amp; UPDATE PASSWORD
+                  </Text>
                 )}
               </TouchableOpacity>
             </View>
@@ -484,6 +823,8 @@ export const AuthScreen: React.FC = () => {
               <TouchableOpacity
                 onPress={() => {
                   clearErrors();
+                  clearPendingOAuthUser();
+                  setSignUpStage('email');
                   setMode('sign_in');
                 }}
                 style={styles.backRow}
@@ -512,7 +853,7 @@ export const AuthScreen: React.FC = () => {
                 <>
                   <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>Create Your Account</Text>
                   <Text style={[styles.cardSubtitle, { color: theme.textSecondary }]}>
-                    Enter your email to receive an authentication PIN code.
+                    Enter your email to receive a 6-digit authentication PIN code.
                   </Text>
 
                   <View style={styles.inputGroup}>
@@ -542,17 +883,6 @@ export const AuthScreen: React.FC = () => {
                     ) : (
                       <Text style={[styles.primaryButtonText, { color: theme.textInverse }]}>Authenticate</Text>
                     )}
-                  </TouchableOpacity>
-
-                  {/* Simulate Sign Up Demo Button */}
-                  <TouchableOpacity
-                    onPress={handleSimulateSignUp}
-                    activeOpacity={0.8}
-                    style={[styles.secondaryButton, { borderColor: theme.primary, backgroundColor: theme.subtleFill }]}
-                  >
-                    <Text style={[styles.secondaryButtonText, { color: theme.primary }]}>
-                      Demo Sign up
-                    </Text>
                   </TouchableOpacity>
 
                   <View style={styles.footerLinkRow}>
@@ -585,7 +915,7 @@ export const AuthScreen: React.FC = () => {
                       />
                     </View>
                     <Text style={[styles.helperNotice, { color: theme.textMuted, textAlign: 'center' }]}>
-                      Universal demo code: <Text style={{ fontWeight: '700', color: theme.primary }}>123456</Text>
+                      Check your email inbox (and spam folder) for your 6-digit verification code.
                     </Text>
                   </View>
 
@@ -628,8 +958,37 @@ export const AuthScreen: React.FC = () => {
                 <>
                   <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>Complete Your Profile</Text>
                   <Text style={[styles.cardSubtitle, { color: theme.textSecondary }]}>
-                    All fields are required. Please review your company drop-off carefully.
+                    All fields are required. Please set a unique password and review your company drop-off carefully.
                   </Text>
+
+                  {pendingOAuthUser ? (
+                    <View
+                      style={[
+                        styles.dropoffNoticeCard,
+                        {
+                          backgroundColor: theme.primaryMuted,
+                          borderColor: theme.primary,
+                          marginBottom: 14,
+                          marginTop: 0,
+                          alignItems: 'center',
+                        },
+                      ]}
+                    >
+                      <Ionicons
+                        name={pendingOAuthUser.provider === 'apple' ? 'logo-apple' : 'logo-google'}
+                        size={18}
+                        color={theme.primary}
+                      />
+                      <View style={{ flex: 1, marginLeft: 8 }}>
+                        <Text style={[styles.dropoffNoticeTitle, { color: theme.textPrimary }]}>
+                          Verified via {pendingOAuthUser.provider === 'apple' ? 'Apple' : 'Google'} ({pendingOAuthUser.email})
+                        </Text>
+                        <Text style={[styles.dropoffNoticeBody, { color: theme.textSecondary }]}>
+                          Your name has been pre-populated below. Please create a strong password and choose your corporate drop-off station to finish.
+                        </Text>
+                      </View>
+                    </View>
+                  ) : null}
 
                   {/* Full Name */}
                   <View style={styles.inputGroup}>
@@ -648,8 +1007,53 @@ export const AuthScreen: React.FC = () => {
 
                   {/* Password */}
                   <View style={styles.inputGroup}>
-                    <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Strong Password *</Text>
-                    <View style={[styles.inputWrapper, { backgroundColor: theme.inputBackground, borderColor: theme.inputBorder }]}>
+                    <View style={styles.labelRowBetween}>
+                      <Text style={[styles.inputLabel, { color: theme.textSecondary, marginBottom: 0 }]}>
+                        Strong Password *
+                      </Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <TouchableOpacity
+                          onPress={() => handleGenerateStrongPassword('register')}
+                          activeOpacity={0.8}
+                          style={[
+                            styles.generatePwdBtnSmall,
+                            { backgroundColor: theme.primaryMuted, borderColor: theme.primary },
+                          ]}
+                        >
+                          <Ionicons name="key-outline" size={13} color={theme.primary} />
+                          <Text style={[styles.generatePwdBtnSmallText, { color: theme.primary }]}>
+                            Generate Strong Password
+                          </Text>
+                        </TouchableOpacity>
+
+                        {regPassword.length > 0 && (
+                          <TouchableOpacity
+                            onPress={() => handleCopyPassword(regPassword)}
+                            activeOpacity={0.8}
+                            style={[
+                              styles.copyPwdBtnSmall,
+                              { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder },
+                            ]}
+                          >
+                            <Ionicons
+                              name={copiedPasswordNotice ? 'checkmark-circle' : 'copy-outline'}
+                              size={12}
+                              color={copiedPasswordNotice ? theme.success : theme.textSecondary}
+                            />
+                            <Text
+                              style={[
+                                styles.copyPwdBtnSmallText,
+                                { color: copiedPasswordNotice ? theme.success : theme.textSecondary },
+                              ]}
+                            >
+                              {copiedPasswordNotice ? 'Copied' : 'Copy'}
+                            </Text>
+                          </TouchableOpacity>
+                        )}
+                      </View>
+                    </View>
+
+                    <View style={[styles.inputWrapper, { backgroundColor: theme.inputBackground, borderColor: theme.inputBorder, marginTop: 6 }]}>
                       <Ionicons name="lock-closed-outline" size={18} color={theme.textMuted} style={styles.inputIcon} />
                       <TextInput
                         value={regPassword}
@@ -788,7 +1192,18 @@ export const AuthScreen: React.FC = () => {
         animationType="fade"
         onRequestClose={() => setIsConfirmModalVisible(false)}
       >
-        <View style={[styles.modalOverlay, { backgroundColor: 'rgba(0,0,0,0.65)' }]}>
+        <View style={styles.modalOverlay}>
+          <BlurView
+            intensity={Platform.OS === 'ios' ? 60 : 95}
+            tint={isDark ? 'dark' : 'light'}
+            style={StyleSheet.absoluteFill}
+          />
+          <View
+            style={[
+              StyleSheet.absoluteFill,
+              { backgroundColor: isDark ? 'rgba(0,0,0,0.68)' : 'rgba(15,23,42,0.45)' },
+            ]}
+          />
           <View style={[styles.modalCard, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
             <View style={styles.modalIconCircle}>
               <Ionicons name="alert" size={28} color="#D53220" />
@@ -1260,5 +1675,71 @@ const styles = StyleSheet.create({
   modalConfirmText: {
     fontSize: 13,
     fontWeight: '700',
+  },
+  generatePwdRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginBottom: 10,
+  },
+  generatePwdBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 7,
+    paddingHorizontal: 12,
+    borderRadius: 16,
+    borderWidth: 1,
+  },
+  generatePwdBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  copyPwdBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 7,
+    paddingHorizontal: 10,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  copyPwdBtnText: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  labelRowBetween: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  generatePwdBtnSmall: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 4,
+    paddingHorizontal: 9,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  generatePwdBtnSmallText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  copyPwdBtnSmall: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  copyPwdBtnSmallText: {
+    fontSize: 11,
+    fontWeight: '600',
   },
 });

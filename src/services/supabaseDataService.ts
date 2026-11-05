@@ -438,6 +438,66 @@ export async function updateOrderStatusInDb(
   return !error;
 }
 
+export async function updateBatchOrderStatusesInDb(
+  orderIds: string[],
+  newStatus: OrderStatus,
+  newStage: 1 | 2 | 3 | 4
+): Promise<boolean> {
+  if (!isSupabaseConfigured() || orderIds.length === 0) return false;
+
+  const { error } = await supabase
+    .from('orders')
+    .update({
+      status: newStatus,
+      stage: newStage,
+      updated_at: new Date().toISOString(),
+    })
+    .in('id', orderIds);
+
+  return !error;
+}
+
+export async function submitOrderRatingInDb(
+  orderId: string,
+  rating: number,
+  feedback?: string
+): Promise<boolean> {
+  if (!isSupabaseConfigured() || !orderId) return false;
+
+  const { error } = await supabase
+    .from('orders')
+    .update({
+      rating_score: rating,
+      rating_feedback: feedback?.trim() || null,
+      rating_submitted_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', orderId);
+
+  return !error;
+}
+
+export async function reportOrderDisputeInDb(
+  orderId: string,
+  reason: string,
+  supportTicketRef: string
+): Promise<boolean> {
+  if (!isSupabaseConfigured() || !orderId) return false;
+
+  const { error } = await supabase
+    .from('orders')
+    .update({
+      status: 'unfulfilled',
+      dispute_reason: reason,
+      dispute_ticket_ref: supportTicketRef,
+      dispute_reported_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', orderId);
+
+  return !error;
+}
+
 // ============================================================================
 // 4. ADMIN MENU CRUD (Adding/Editing dishes & categories in real time)
 // ============================================================================
@@ -745,4 +805,136 @@ export async function fetchAdminUsersFromDb(): Promise<DbManagedUser[]> {
     isActive: !p.is_suspended,
     joinedDate: p.created_at || new Date().toISOString(),
   }));
+}
+
+export async function adminUpdateUserRoleInDb(
+  userId: string,
+  newRole: UserRole
+): Promise<boolean> {
+  if (!isSupabaseConfigured() || !userId) return false;
+
+  const { error } = await supabase
+    .from('profiles')
+    .update({ role: newRole, updated_at: new Date().toISOString() })
+    .eq('id', userId);
+
+  return !error;
+}
+
+export async function adminToggleUserSuspendInDb(
+  userId: string,
+  isSuspended: boolean
+): Promise<boolean> {
+  if (!isSupabaseConfigured() || !userId) return false;
+
+  const { error } = await supabase
+    .from('profiles')
+    .update({ is_suspended: isSuspended, updated_at: new Date().toISOString() })
+    .eq('id', userId);
+
+  return !error;
+}
+
+export async function adminDeleteUserFromDb(userId: string): Promise<boolean> {
+  if (!isSupabaseConfigured() || !userId) return false;
+
+  const { error } = await supabase.from('profiles').delete().eq('id', userId);
+  return !error;
+}
+
+// ============================================================================
+// 9. CORPORATE ACCOUNT DB PERSISTENCE (Enrolling & Updating Companies)
+// ============================================================================
+
+export async function adminAddCompanyToDb(
+  name: string,
+  domain: string,
+  locations: string[],
+  distanceKm: number = 8.0,
+  discountType: 'percentage' | 'fixed_zar' = 'percentage',
+  discountValue: number = 0
+): Promise<string | null> {
+  if (!isSupabaseConfigured()) return null;
+
+  const slug = name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+
+  const { data: compData, error: compErr } = await supabase
+    .from('companies')
+    .insert({
+      name: name.trim(),
+      slug: `${slug}-${Date.now().toString().slice(-4)}`,
+      distance_km: distanceKm,
+      discount_type: discountType,
+      discount_value: discountValue,
+      is_active: true,
+    })
+    .select('id')
+    .single();
+
+  if (compErr || !compData) {
+    console.warn('Error inserting company into Supabase:', compErr);
+    return null;
+  }
+
+  const companyId = compData.id;
+
+  if (domain) {
+    await supabase.from('company_domains').insert({
+      company_id: companyId,
+      domain: domain.trim().toLowerCase(),
+      is_active: true,
+    });
+  }
+
+  if (locations.length > 0) {
+    const locRows = locations.map((loc) => ({
+      company_id: companyId,
+      location_name: loc,
+      building_name: 'Main Campus',
+      is_active: true,
+    }));
+    await supabase.from('delivery_locations').insert(locRows);
+  }
+
+  return companyId;
+}
+
+export async function adminUpdateCompanyInDb(
+  companyId: string,
+  updates: {
+    distanceKm?: number;
+    discountType?: 'percentage' | 'fixed_zar';
+    discountValue?: number;
+    isActive?: boolean;
+  }
+): Promise<boolean> {
+  if (!isSupabaseConfigured() || !companyId) return false;
+
+  const dbUpdates: Record<string, any> = { updated_at: new Date().toISOString() };
+  if (updates.distanceKm !== undefined) dbUpdates.distance_km = updates.distanceKm;
+  if (updates.discountType !== undefined) dbUpdates.discount_type = updates.discountType;
+  if (updates.discountValue !== undefined) dbUpdates.discount_value = updates.discountValue;
+  if (updates.isActive !== undefined) dbUpdates.is_active = updates.isActive;
+
+  const { error } = await supabase.from('companies').update(dbUpdates).eq('id', companyId);
+  return !error;
+}
+
+export async function adminAddDomainToCompanyInDb(
+  companyId: string,
+  domain: string
+): Promise<boolean> {
+  if (!isSupabaseConfigured() || !companyId || !domain) return false;
+
+  const { error } = await supabase.from('company_domains').insert({
+    company_id: companyId,
+    domain: domain.trim().toLowerCase(),
+    is_active: true,
+  });
+
+  return !error;
 }

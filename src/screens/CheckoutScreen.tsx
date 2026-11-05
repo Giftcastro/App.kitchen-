@@ -144,7 +144,7 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
           onPress={onNavigateToMenu}
           style={[styles.menuBtn, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}
         >
-          <Ionicons name="restaurant-outline" size={18} color={theme.textSecondary} />
+          <Ionicons name="home-outline" size={18} color={theme.textPrimary} />
         </TouchableOpacity>
       </View>
 
@@ -214,7 +214,7 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
                 onPress={onNavigateToMenu}
                 style={[styles.exploreBtn, { backgroundColor: theme.primary }]}
               >
-                <Text style={styles.exploreBtnText}>Browse Menu</Text>
+                <Text style={[styles.exploreBtnText, { color: theme.onPrimary }]}>Browse Menu</Text>
               </TouchableOpacity>
             </View>
           ) : (

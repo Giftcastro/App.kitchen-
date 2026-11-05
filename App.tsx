@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, ActivityIndicator, StyleSheet } from 'react-native';
+import { View, ActivityIndicator, StyleSheet, Platform, Text, TouchableOpacity } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
@@ -20,8 +20,12 @@ import { DeliveryTrackerScreen } from './src/screens/DeliveryTrackerScreen';
 import { OrdersScreen } from './src/screens/OrdersScreen';
 import { AdminPortalScreen } from './src/screens/AdminPortalScreen';
 import { BottomNavBar, TabScreen } from './src/components/BottomNavBar';
-import { Text, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import {
+  getAppEndpointPath,
+  parseAppViewFromPath,
+  syncBrowserHistoryPath,
+} from './src/utils/authSecurity';
 
 type ActiveView = 'home' | 'checkout' | 'orders' | 'profile' | 'admin';
 
@@ -32,22 +36,53 @@ type ActiveView = 'home' | 'checkout' | 'orders' | 'profile' | 'admin';
 
 const MainNavigator: React.FC = () => {
   const { theme, isDark } = useTheme();
-  const { currentUser, isLoading } = useAuth();
+  const { currentUser, isLoading, isPasswordRecoveryMode, pendingOAuthUser } = useAuth();
   const { cartItems, unreadBroadcastCount } = useCart();
-  const [activeView, setActiveView] = useState<ActiveView>('home');
+  const [activeView, setActiveView] = useState<ActiveView>(() => {
+    const isStaff = currentUser?.role === 'admin' || currentUser?.role === 'chef';
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      return parseAppViewFromPath(window.location.pathname, isStaff);
+    }
+    return isStaff ? 'admin' : 'home';
+  });
   const [isAdminPreview, setIsAdminPreview] = useState<boolean>(false);
   const [isAdminPreviewCollapsed, setIsAdminPreviewCollapsed] = useState<boolean>(false);
 
-  // Set initial view according to role
+  // Set initial view according to role and URL route guard
   useEffect(() => {
-    if (currentUser) {
-      if (currentUser.role === 'admin' || currentUser.role === 'chef') {
-        setActiveView('admin');
-      } else {
-        setActiveView('home');
+    if (currentUser && !isPasswordRecoveryMode && !pendingOAuthUser) {
+      const isStaff = currentUser.role === 'admin' || currentUser.role === 'chef';
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        setActiveView(parseAppViewFromPath(window.location.pathname, isStaff));
+        return;
       }
+      setActiveView(isStaff ? 'admin' : 'home');
     }
-  }, [currentUser?.email, currentUser?.role]);
+  }, [currentUser?.id, currentUser?.role, isPasswordRecoveryMode, pendingOAuthUser]);
+
+  // Synchronize authenticated activeView with distinct browser URL endpoints (/home, /checkout, /orders, /profile, /admin)
+  useEffect(() => {
+    if (!currentUser || isPasswordRecoveryMode || pendingOAuthUser) return;
+    const isStaff = currentUser.role === 'admin' || currentUser.role === 'chef';
+    const guardedView: ActiveView = activeView === 'admin' && !isStaff ? 'home' : activeView;
+    syncBrowserHistoryPath(getAppEndpointPath(guardedView));
+  }, [activeView, currentUser, isPasswordRecoveryMode, pendingOAuthUser]);
+
+  // Listen to browser Back / Forward buttons when authenticated on Web
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    if (!currentUser || isPasswordRecoveryMode || pendingOAuthUser) return;
+
+    const handlePopState = () => {
+      const isStaff = currentUser.role === 'admin' || currentUser.role === 'chef';
+      const parsedView = parseAppViewFromPath(window.location.pathname, isStaff);
+      setActiveView(parsedView);
+      syncBrowserHistoryPath(getAppEndpointPath(parsedView), true);
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [currentUser, isPasswordRecoveryMode, pendingOAuthUser]);
 
   const [fontsLoaded] = useFonts({
     GotchaGothic: require('./assets/fonts/Gotcha Gothic Regular.ttf'),
@@ -68,8 +103,8 @@ const MainNavigator: React.FC = () => {
     );
   }
 
-  // Screen 1: Auth when unauthenticated
-  if (!currentUser) {
+  // Screen 1: Route Guard -> AuthScreen when unauthenticated, in password recovery, or completing OAuth profile
+  if (!currentUser || isPasswordRecoveryMode || Boolean(pendingOAuthUser)) {
     return <AuthScreen />;
   }
 

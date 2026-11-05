@@ -238,10 +238,10 @@ export const CartModal: React.FC<CartModalProps> = ({
                 }}
                 style={[styles.checkoutBtn, { backgroundColor: theme.primary }]}
               >
-                <Text style={[styles.checkoutBtnText, { color: '#FFFFFF' }]}>
+                <Text style={[styles.checkoutBtnText, { color: theme.onPrimary }]}>
                   Proceed to Checkout (12:00 PM Drop)
                 </Text>
-                <Ionicons name="arrow-forward" size={18} color="#FFFFFF" />
+                <Ionicons name="arrow-forward" size={18} color={theme.onPrimary} />
               </TouchableOpacity>
             </View>
           )}
