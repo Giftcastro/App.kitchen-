@@ -16,6 +16,11 @@ import { useTheme } from '../../theme/ThemeContext';
 import { typography } from '../../theme';
 import { useCart } from '../../context/CartContext';
 import { OrderStatus, AggregatedPrepItem } from '../../types';
+import {
+  KitchenExports,
+  AdminActiveOrderRow,
+  buildFlatMealRecords,
+} from '../../services/kitchenExports';
 
 interface BusinessDay {
   dateStr: string; // YYYY-MM-DD
@@ -33,7 +38,7 @@ function getBusinessDeliveryDates(): BusinessDay[] {
   const sastOffsetMs = 2 * 60 * 60 * 1000;
   const sastDate = new Date(now.getTime() + sastOffsetMs);
 
-  let current = new Date(sastDate.getUTCFullYear(), sastDate.getUTCMonth(), sastDate.getUTCDate());
+  const current = new Date(sastDate.getUTCFullYear(), sastDate.getUTCMonth(), sastDate.getUTCDate());
 
   // If today is a weekend, advance to Monday
   if (current.getDay() === 6) {
@@ -99,8 +104,8 @@ export const DailyDispatchTab: React.FC = () => {
   });
   const [isPrintModalOpen, setIsPrintModalOpen] = useState<boolean>(false);
 
-  const filteredPrepItems = useMemo(() => {
-    const ordersForDate = orderHistory.filter((ord) => {
+  const matchingOrdersForDate = useMemo(() => {
+    return orderHistory.filter((ord) => {
       const dateMatch =
         ord.targetDeliveryDate === targetDateString ||
         ord.status === 'kitchen_prepping' ||
@@ -109,16 +114,49 @@ export const DailyDispatchTab: React.FC = () => {
 
       if (selectedCompanyFilter !== 'all') {
         const compMatch =
+          (ord.companyName && ord.companyName.toLowerCase().includes(selectedCompanyFilter.toLowerCase())) ||
           ord.companyLocation.toLowerCase().includes(selectedCompanyFilter.toLowerCase()) ||
           ord.deliveryFloor.toLowerCase().includes(selectedCompanyFilter.toLowerCase());
         if (!compMatch) return false;
       }
       return true;
     });
+  }, [orderHistory, targetDateString, selectedCompanyFilter]);
 
+  const dispatchExportRows: AdminActiveOrderRow[] = useMemo(() => {
+    return matchingOrdersForDate.map((o) => {
+      const company =
+        o.companyName ||
+        corporateAccounts.find((c) => o.companyLocation?.includes(c.companyName))?.companyName ||
+        corporateAccounts[0]?.companyName ||
+        'Corporate Partner';
+
+      const customerName = o.customerName
+        ? `${o.customerName}${o.customerEmail ? ` (${o.customerEmail})` : ''}`
+        : 'Corporate Customer';
+
+      return {
+        order: o,
+        companyName: company,
+        locationName: o.companyLocation || 'Corporate Campus',
+        customerName,
+        deliveryDateLabel: o.deliveryDateFormatted || o.targetDeliveryDate,
+      };
+    });
+  }, [matchingOrdersForDate, corporateAccounts]);
+
+  const flatDispatchMeals = useMemo(() => {
+    return buildFlatMealRecords(dispatchExportRows);
+  }, [dispatchExportRows]);
+
+  const allergyDispatchMeals = useMemo(() => {
+    return flatDispatchMeals.filter((m) => m.isAllergy);
+  }, [flatDispatchMeals]);
+
+  const filteredPrepItems = useMemo(() => {
     const map: Record<string, AggregatedPrepItem> = {};
 
-    ordersForDate.forEach((ord) => {
+    matchingOrdersForDate.forEach((ord) => {
       ord.items.forEach((item) => {
         const dishId = item.menuItem.id;
         const cat = categories.find((c) => c.id === item.menuItem.categoryId);
@@ -162,7 +200,7 @@ export const DailyDispatchTab: React.FC = () => {
     });
 
     return Object.values(map).sort((a, b) => b.totalQuantity - a.totalQuantity);
-  }, [orderHistory, categories, targetDateString, selectedCompanyFilter, selectedCategoryFilter, goodsSearchQuery]);
+  }, [matchingOrdersForDate, categories, selectedCategoryFilter, goodsSearchQuery]);
 
   const totalFilteredMealsCount = filteredPrepItems.reduce((sum, it) => sum + it.totalQuantity, 0);
   const siteGroups = getBatchSiteGroups(targetDateString);
@@ -185,12 +223,46 @@ export const DailyDispatchTab: React.FC = () => {
     }));
   };
 
-  const handlePrintConfirm = () => {
+  const handlePrintConfirm = async () => {
     setIsPrintModalOpen(false);
+    if (dispatchExportRows.length > 0) {
+      const exporter = new KitchenExports(
+        dispatchExportRows,
+        selectedCompanyFilter === 'all' ? 'All Companies' : selectedCompanyFilter,
+        activeDay.formattedDate
+      );
+      try {
+        await exporter.productionSheetPdf();
+      } catch {
+        // Fallback alert below
+      }
+    }
     Alert.alert(
-      'Print Job Queued',
-      `Thermal kitchen prep sheet for ${activeDay.formattedDate} (${totalFilteredMealsCount} portions) sent to the central kitchen printer.`
+      'Production Sheet Ready',
+      `1. COOK & 2. PACK Production Sheet for ${activeDay.formattedDate} (${totalFilteredMealsCount} portions) generated for the kitchen station.`
     );
+  };
+
+  const handleQuickDispatchExport = async (mode: 'stickers' | 'workbook') => {
+    setIsPrintModalOpen(false);
+    if (dispatchExportRows.length === 0) {
+      Alert.alert('No Orders', 'No dispatch orders found for the current selection.');
+      return;
+    }
+    const exporter = new KitchenExports(
+      dispatchExportRows,
+      selectedCompanyFilter === 'all' ? 'All Companies' : selectedCompanyFilter,
+      activeDay.formattedDate
+    );
+    try {
+      if (mode === 'stickers') {
+        await exporter.mealStickersPdf();
+      } else {
+        await exporter.dailyKitchenWorkbookExcel();
+      }
+    } catch (err: any) {
+      Alert.alert('Export Error', err?.message || 'Could not generate document.');
+    }
   };
 
   const handleToggleBatchStatus = async (siteId: string, currentStatus: OrderStatus) => {
@@ -460,7 +532,7 @@ export const DailyDispatchTab: React.FC = () => {
 
       <View style={styles.manifestHeaderRow}>
         <Text style={[styles.sectionHeading, { color: theme.textSecondary, fontFamily: typography.bodyBold }]}>
-          CHEF'S PRODUCTION SHEET • {filteredPrepItems.length} UNIQUE DISHES
+          CHEF&apos;S PRODUCTION SHEET • {filteredPrepItems.length} UNIQUE DISHES
         </Text>
       </View>
 
@@ -526,10 +598,10 @@ export const DailyDispatchTab: React.FC = () => {
                   {item.allergyNotesSummary && item.allergyNotesSummary.length > 0 && (
                     <View style={styles.allergiesBox}>
                       {item.allergyNotesSummary.map((note, nIdx) => (
-                        <View key={nIdx} style={[styles.allergyTag, { backgroundColor: theme.goldWarningSurface }]}>
-                          <Ionicons name="warning" size={12} color={theme.goldWarning} />
-                          <Text style={[styles.allergyText, { color: theme.goldWarning, fontFamily: typography.bodyBold }]}>
-                            ALLERGY ALERT: {note}
+                        <View key={nIdx} style={[styles.allergyTag, { backgroundColor: '#FDECEC' }]}>
+                          <Ionicons name="warning" size={12} color="#C62828" />
+                          <Text style={[styles.allergyText, { color: '#C62828', fontFamily: typography.bodyBold }]}>
+                            ALLERGY / NOTE: {note}
                           </Text>
                         </View>
                       ))}
@@ -642,7 +714,7 @@ export const DailyDispatchTab: React.FC = () => {
                           • {rec.mealsSummary}
                         </Text>
                         {rec.allergyNotes && (
-                          <Text style={[styles.recAllergy, { color: theme.goldWarning, fontFamily: typography.bodyBold }]}>
+                          <Text style={[styles.recAllergy, { color: '#C62828', fontFamily: typography.bodyBold }]}>
                             Note: {rec.allergyNotes}
                           </Text>
                         )}
@@ -676,10 +748,10 @@ export const DailyDispatchTab: React.FC = () => {
             <View style={styles.modalHeader}>
               <View>
                 <Text style={[styles.modalTitle, { color: theme.textPrimary, fontFamily: typography.bodyBold }]}>
-                  Chef Kitchen Production Manifest
+                  1. COOK — What to Cook Manifest
                 </Text>
                 <Text style={[styles.modalSub, { color: theme.textSecondary }]}>
-                  {activeDay.formattedDate} • 12:00 PM Drop • {totalFilteredMealsCount} Portions
+                  {activeDay.formattedDate} • Meals: {totalFilteredMealsCount} • Allergies: {allergyDispatchMeals.length}
                 </Text>
               </View>
               <TouchableOpacity onPress={() => setIsPrintModalOpen(false)}>
@@ -689,18 +761,35 @@ export const DailyDispatchTab: React.FC = () => {
 
             <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.modalScroll}>
               <View style={[styles.printSheetPaper, { backgroundColor: '#FFFFFF', borderColor: '#E0E0E0' }]}>
-                <Text style={styles.printHeader}>YOUR KITCHEN CO. - CHEF PREP SHEET</Text>
-                <Text style={styles.printMeta}>Date: {activeDay.formattedDate} | Drop: 12:00 PM SAST</Text>
+                <Text style={styles.printHeader}>your kitchen co. — 1. COOK — WHAT TO COOK</Text>
+                <Text style={styles.printMeta}>
+                  Date: {activeDay.formattedDate} | Meals: {totalFilteredMealsCount} | Allergies: {allergyDispatchMeals.length}
+                </Text>
                 {selectedCompanyFilter !== 'all' && (
                   <Text style={styles.printMeta}>Company Filter: {selectedCompanyFilter}</Text>
                 )}
-                {selectedCategoryFilter !== 'all' && (
-                  <Text style={styles.printMeta}>Category Filter Active</Text>
+
+                {allergyDispatchMeals.length > 0 && (
+                  <View style={styles.printAllergyBox}>
+                    <View style={styles.printAllergyHeader}>
+                      <Text style={styles.printAllergyHeaderText}>
+                        !! ALLERGIES - COOK FIRST, SEAL &amp; LABEL SEPARATELY
+                      </Text>
+                    </View>
+                    {allergyDispatchMeals.map((a, i) => (
+                      <View key={i} style={styles.printAllergyRow}>
+                        <Text style={styles.printAllergyDish}>1x {a.meal}</Text>
+                        <Text style={styles.printAllergyMeta}>
+                          {a.notes} — {a.recipientName} ({a.company})
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
                 )}
 
                 <View style={styles.printDivider} />
 
-                <Text style={styles.printSectionTitle}>COOKING QUANTITIES:</Text>
+                <Text style={styles.printSectionTitle}>COOKING QUANTITIES BY DISH:</Text>
                 {filteredPrepItems.map((item, idx) => (
                   <View key={idx} style={styles.printItemRow}>
                     <Text style={styles.printItemName}>• {item.dishName} ({item.categoryName})</Text>
@@ -709,19 +798,45 @@ export const DailyDispatchTab: React.FC = () => {
                 ))}
 
                 <View style={styles.printDivider} />
-                <Text style={styles.printMeta}>Generated automatically for Central Kitchen operations.</Text>
+                <Text style={styles.printMeta}>your kitchen co. · iwantykc@csggroup.co.za</Text>
               </View>
 
-              <TouchableOpacity
-                activeOpacity={0.85}
-                onPress={handlePrintConfirm}
-                style={[styles.confirmPrintBtn, { backgroundColor: isDark ? '#FFFFFF' : '#121212' }]}
-              >
-                <Ionicons name="print" size={16} color={isDark ? '#121212' : '#FFFFFF'} />
-                <Text style={[styles.confirmPrintBtnText, { color: isDark ? '#121212' : '#FFFFFF', fontFamily: typography.bodyBold }]}>
-                  Send Print to Thermal Kitchen Station
-                </Text>
-              </TouchableOpacity>
+              <View style={{ gap: 8 }}>
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  onPress={handlePrintConfirm}
+                  style={[styles.confirmPrintBtn, { backgroundColor: isDark ? '#FFFFFF' : '#121212' }]}
+                >
+                  <Ionicons name="print" size={16} color={isDark ? '#121212' : '#FFFFFF'} />
+                  <Text style={[styles.confirmPrintBtnText, { color: isDark ? '#121212' : '#FFFFFF', fontFamily: typography.bodyBold }]}>
+                    Download 1 &amp; 2. Production &amp; Packing PDF
+                  </Text>
+                </TouchableOpacity>
+
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <TouchableOpacity
+                    activeOpacity={0.85}
+                    onPress={() => handleQuickDispatchExport('stickers')}
+                    style={[styles.secondaryPrintBtn, { borderColor: theme.surfaceBorder, backgroundColor: theme.surface }]}
+                  >
+                    <Ionicons name="pricetag-outline" size={15} color={theme.textPrimary} />
+                    <Text style={[styles.secondaryPrintBtnText, { color: theme.textPrimary }]}>
+                      5. Meal Stickers PDF
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    activeOpacity={0.85}
+                    onPress={() => handleQuickDispatchExport('workbook')}
+                    style={[styles.secondaryPrintBtn, { borderColor: theme.surfaceBorder, backgroundColor: theme.surface }]}
+                  >
+                    <Ionicons name="grid-outline" size={15} color={theme.textPrimary} />
+                    <Text style={[styles.secondaryPrintBtnText, { color: theme.textPrimary }]}>
+                      Daily Excel (.xlsx)
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
             </ScrollView>
           </View>
         </View>
@@ -1122,6 +1237,40 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: 2,
   },
+  printAllergyBox: {
+    marginTop: 8,
+    borderRadius: 6,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: '#C62828',
+    backgroundColor: '#FDECEC',
+  },
+  printAllergyHeader: {
+    backgroundColor: '#C62828',
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+  },
+  printAllergyHeaderText: {
+    color: '#FFFFFF',
+    fontSize: 9,
+    fontWeight: '800',
+  },
+  printAllergyRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  printAllergyDish: {
+    color: '#111111',
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  printAllergyMeta: {
+    color: '#C62828',
+    fontSize: 9,
+    fontWeight: '700',
+  },
   printDivider: {
     height: 1,
     backgroundColor: '#CCCCCC',
@@ -1158,5 +1307,19 @@ const styles = StyleSheet.create({
   },
   confirmPrintBtnText: {
     fontSize: 13,
+  },
+  secondaryPrintBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderRadius: 10,
+    borderWidth: 1,
+    paddingVertical: 10,
+  },
+  secondaryPrintBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
   },
 });

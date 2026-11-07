@@ -99,7 +99,7 @@ export const AdminReportsTab: React.FC = () => {
       'TOP SELLING DISHES:',
       ...topDishes.slice(0, 5).map((d) => `  • ${d.name.padEnd(30)} ${d.qty} orders (R ${d.revenue.toFixed(2)})`),
       '----------------------------------------',
-      'Support & Operations: orders@yourkitchenco.co.za',
+      'Support & Operations: iwantykc@csggroup.co.za',
     ];
 
     try {

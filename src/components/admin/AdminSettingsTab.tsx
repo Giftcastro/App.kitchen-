@@ -25,7 +25,7 @@ export const AdminSettingsTab: React.FC = () => {
   const { currentUser, signOut } = useAuth();
 
   const [pushNotifications, setPushNotifications] = useState(true);
-  const [dispatchEmail, setDispatchEmail] = useState(currentUser?.email || 'admin@yourkitchenco.co.za');
+  const [dispatchEmail, setDispatchEmail] = useState(currentUser?.email || 'iwantykc@csggroup.co.za');
   const [isSaved, setIsSaved] = useState(false);
   const [isSignOutModalOpen, setIsSignOutModalOpen] = useState(false);
 
@@ -85,7 +85,7 @@ export const AdminSettingsTab: React.FC = () => {
               Admin · System Administrator
             </Text>
             <Text style={[styles.accountEmail, { color: theme.textSecondary }]}>
-              {currentUser?.email || 'admin@yourkitchenco.co.za'}
+              {currentUser?.email || 'iwantykc@csggroup.co.za'}
             </Text>
           </View>
         </View>
@@ -96,7 +96,7 @@ export const AdminSettingsTab: React.FC = () => {
         <View style={styles.cardHeader}>
           <Ionicons name="mail" size={18} color={theme.brandGold} />
           <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>
-            Central Dispatch & Notification Routing
+            Central Dispatch &amp; Notification Routing
           </Text>
         </View>
         <Text style={[styles.cardDesc, { color: theme.textSecondary }]}>
@@ -111,7 +111,7 @@ export const AdminSettingsTab: React.FC = () => {
             value={dispatchEmail}
             onChangeText={setDispatchEmail}
             keyboardType="email-address"
-            placeholder="admin@yourkitchenco.co.za"
+            placeholder="iwantykc@csggroup.co.za"
             placeholderTextColor={theme.textMuted}
             style={[styles.input, { backgroundColor: theme.background, borderColor: theme.surfaceBorder, color: theme.textPrimary }]}
           />
@@ -137,6 +137,20 @@ export const AdminSettingsTab: React.FC = () => {
             <Ionicons name="paper-plane-outline" size={14} color={theme.onBrandGold} />
             <Text style={[styles.testPingText, { color: theme.onBrandGold }]}>Test Ping</Text>
           </TouchableOpacity>
+        </View>
+
+        <View style={[styles.manifestScheduleBox, { backgroundColor: theme.chipBg }]}>
+          <Text style={[styles.manifestBoxTitle, { color: theme.textPrimary }]}>
+            📬 Official YKC Email Routing Directory
+          </Text>
+          <Text style={[styles.manifestBoxDesc, { color: theme.textSecondary }]}>
+            • Help &amp; support: iwantykc@csggroup.co.za{'\n'}
+            • Billing &amp; invoices: iwantykc@csggroup.co.za{'\n'}
+            • Kitchen: iwantykc@csggroup.co.za{'\n'}
+            • App sender: iwantykc@csggroup.co.za{'\n'}
+            • Admin backup: iwantykc@csggroup.co.za{'\n'}
+            • Platform master: techykc@csggroup.co.za
+          </Text>
         </View>
 
         <View style={[styles.manifestScheduleBox, { backgroundColor: theme.chipBg }]}>
@@ -202,10 +216,10 @@ export const AdminSettingsTab: React.FC = () => {
               <View style={[styles.swatchPreview, { backgroundColor: '#1E293B' }]} />
               <View style={{ flex: 1 }}>
                 <Text style={[styles.swatchTitle, { color: theme.textPrimary }]}>
-                  {brandTheme === 'Current' ? '✓ ' : ''}Ink & Cream
+                  {brandTheme === 'Current' ? '✓ ' : ''}Ink &amp; Cream
                 </Text>
                 <Text style={[styles.swatchSubtitle, { color: theme.textSecondary }]}>
-                  Classic executive slate & warm linen
+                  Classic executive slate &amp; warm linen
                 </Text>
               </View>
             </TouchableOpacity>
@@ -225,7 +239,7 @@ export const AdminSettingsTab: React.FC = () => {
                   {brandTheme === 'MediterraneanPantry' ? '✓ ' : ''}Mediterranean Pantry
                 </Text>
                 <Text style={[styles.swatchSubtitle, { color: theme.textSecondary }]}>
-                  Rich crimson & golden olive notes
+                  Rich crimson &amp; golden olive notes
                 </Text>
               </View>
             </TouchableOpacity>

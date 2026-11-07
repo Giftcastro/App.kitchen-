@@ -15,7 +15,13 @@ import { BlurView } from 'expo-blur';
 import { useTheme } from '../../theme/ThemeContext';
 import { useCart } from '../../context/CartContext';
 import { OrderHistoryItem, OrderStatus } from '../../types';
-import { KitchenExports, AdminActiveOrderRow, buildPrepSummary } from '../../services/kitchenExports';
+import {
+  KitchenExports,
+  KitchenExportType,
+  AdminActiveOrderRow,
+  buildPrepSummary,
+  buildFlatMealRecords,
+} from '../../services/kitchenExports';
 import {
   updateOrderStatusInDb,
   updateBatchOrderStatusesInDb,
@@ -102,10 +108,29 @@ export const AdminActiveOrdersTab: React.FC = () => {
     return filteredRows.filter((r) => r.order.status !== 'delivered' && r.order.status !== 'cancelled').length;
   }, [filteredRows]);
 
-  // Prep summary
+  // Prep summary & flat meal records (with sticker numbers and allergy flags)
   const prepSummary = useMemo(() => {
     return buildPrepSummary(filteredRows);
   }, [filteredRows]);
+
+  const flatMealRecords = useMemo(() => {
+    return buildFlatMealRecords(filteredRows);
+  }, [filteredRows]);
+
+  const allergyRecords = useMemo(() => {
+    return flatMealRecords.filter((m) => m.isAllergy);
+  }, [flatMealRecords]);
+
+  // Map orderId -> assigned sticker label(s) for quick order card display
+  const stickerMapByOrderId = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const m of flatMealRecords) {
+      if (!map.has(m.order.id)) {
+        map.set(m.order.id, m.sticker);
+      }
+    }
+    return map;
+  }, [flatMealRecords]);
 
   // Handle single order delivery
   const handleMarkDeliveredPress = (row: AdminActiveOrderRow) => {
@@ -152,29 +177,36 @@ export const AdminActiveOrdersTab: React.FC = () => {
     );
   };
 
-  // Document exports
-  const handleExport = async (type: 'production_pdf' | 'production_excel' | 'delivery_pdf' | 'invoices_pdf') => {
+  // Document exports (batch or single order)
+  const handleExport = async (type: KitchenExportType, targetRows?: AdminActiveOrderRow[]) => {
     setIsExportModalOpen(false);
-    if (filteredRows.length === 0) {
+    const exportRows = targetRows || filteredRows;
+    if (exportRows.length === 0) {
       Alert.alert('No Orders', 'There are no active orders matching the current filters to export.');
       return;
     }
 
-    const exporter = new KitchenExports(filteredRows, selectedCompany, selectedDate);
+    const exporter = new KitchenExports(exportRows, selectedCompany, selectedDate);
     try {
       if (type === 'production_pdf') {
         await exporter.productionSheetPdf();
-      } else if (type === 'production_excel') {
-        await exporter.productionSheetExcel();
+      } else if (type === 'production_excel' || type === 'workbook_excel') {
+        await exporter.dailyKitchenWorkbookExcel();
       } else if (type === 'delivery_pdf') {
         await exporter.deliveryNotesPdf();
+      } else if (type === 'delivery_report_pdf') {
+        await exporter.deliveryReportPdf();
+      } else if (type === 'stickers_pdf') {
+        await exporter.mealStickersPdf();
+      } else if (type === 'individual_delivery_pdf') {
+        await exporter.individualDeliveryNotesPdf();
       } else if (type === 'invoices_pdf') {
         await exporter.invoicesPdf();
       }
 
       Alert.alert(
         'Export Ready 📄',
-        `Document generated successfully for ${filteredRows.length} order(s) (${selectedCompany} · ${selectedDate}). File downloaded or shared.`,
+        `Document generated successfully for ${exportRows.length} order(s) (${selectedCompany} · ${selectedDate}). File downloaded or shared.`,
         [{ text: 'OK' }]
       );
     } catch (err: any) {
@@ -296,9 +328,32 @@ export const AdminActiveOrdersTab: React.FC = () => {
           keyExtractor={(item) => item.dishName}
           contentContainerStyle={styles.listContainer}
           ListHeaderComponent={
-            <Text style={[styles.prepHeaderNote, { color: theme.textSecondary }]}>
-              Bulk prep batching required for kitchen stations across all matching orders:
-            </Text>
+            <View style={{ gap: 10, marginBottom: 4 }}>
+              <View style={styles.prepStatsBar}>
+                <Text style={[styles.prepHeaderNote, { color: theme.textSecondary, marginBottom: 0 }]}>
+                  1. COOK — What to Cook (Meals: {flatMealRecords.length} · Allergies: {allergyRecords.length})
+                </Text>
+              </View>
+              {allergyRecords.length > 0 && (
+                <View style={styles.allergyCookFirstBanner}>
+                  <View style={styles.allergyBannerHeader}>
+                    <Text style={styles.allergyBannerTitle}>
+                      !! ALLERGIES - COOK FIRST, SEAL &amp; LABEL SEPARATELY
+                    </Text>
+                  </View>
+                  <View style={styles.allergyBannerBody}>
+                    {allergyRecords.map((a, idx) => (
+                      <View key={`${a.order.id}-${idx}`} style={styles.allergyBannerRow}>
+                        <Text style={styles.allergyBannerDish}>1x {a.meal}</Text>
+                        <Text style={styles.allergyBannerMeta}>
+                          {a.notes} — {a.recipientName} ({a.company})
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                </View>
+              )}
+            </View>
           }
           ListEmptyComponent={
             <View style={styles.emptyContainer}>
@@ -313,7 +368,21 @@ export const AdminActiveOrdersTab: React.FC = () => {
               <View style={[styles.qtyBadge, { backgroundColor: theme.primary }]}>
                 <Text style={[styles.qtyBadgeText, { color: theme.textInverse }]}>{item.totalQuantity}</Text>
               </View>
-              <Text style={[styles.prepDishName, { color: theme.textPrimary }]}>{item.dishName}</Text>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={[styles.prepCategoryText, { color: theme.brandGold }]}>
+                  {item.categoryName.toUpperCase()}
+                </Text>
+                <Text style={[styles.prepDishName, { color: theme.textPrimary }]}>{item.dishName}</Text>
+                {item.specialNotes.length > 0 && (
+                  <View style={{ marginTop: 4, gap: 2 }}>
+                    {item.specialNotes.map((n, i) => (
+                      <Text key={i} style={styles.prepSpecialNoteText}>
+                        • {n.isAllergy ? 'ALLERGY: ' : ''}{n.note} — {n.recipientName} ({n.companyName})
+                      </Text>
+                    ))}
+                  </View>
+                )}
+              </View>
             </View>
           )}
         />
@@ -347,9 +416,18 @@ export const AdminActiveOrdersTab: React.FC = () => {
                       {row.order.deliveryFloor || row.locationName}
                     </Text>
                   </View>
-                  <View style={[styles.statusChip, { backgroundColor: badge.bg }]}>
-                    <Ionicons name={badge.icon as any} size={11} color={badge.text} />
-                    <Text style={[styles.statusChipText, { color: badge.text }]}>{badge.label}</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    {stickerMapByOrderId.get(row.order.id) && (
+                      <View style={[styles.stickerBadge, { backgroundColor: theme.chipBg, borderColor: theme.surfaceBorder }]}>
+                        <Text style={[styles.stickerBadgeText, { color: theme.textPrimary }]}>
+                          Sticker {stickerMapByOrderId.get(row.order.id)}
+                        </Text>
+                      </View>
+                    )}
+                    <View style={[styles.statusChip, { backgroundColor: badge.bg }]}>
+                      <Ionicons name={badge.icon as any} size={11} color={badge.text} />
+                      <Text style={[styles.statusChipText, { color: badge.text }]}>{badge.label}</Text>
+                    </View>
                   </View>
                 </View>
 
@@ -381,15 +459,34 @@ export const AdminActiveOrdersTab: React.FC = () => {
                       </Text>
                       {item.allergyNotes ? (
                         <View style={styles.allergyTag}>
-                          <Text style={styles.allergyTagText}>⚠️ Allergy: {item.allergyNotes}</Text>
+                          <Text style={styles.allergyTagText}>⚠️ Allergy / Note: {item.allergyNotes}</Text>
                         </View>
                       ) : null}
                     </View>
                   ))}
                 </View>
 
-                {/* Manual Status Action Row: Admin can ONLY click "Delivered" */}
+                {/* Quick Document Actions + Manual Status Action Row */}
                 <View style={styles.actionRow}>
+                  <View style={styles.orderDocRow}>
+                    <TouchableOpacity
+                      activeOpacity={0.8}
+                      onPress={() => handleExport('individual_delivery_pdf', [row])}
+                      style={[styles.singleDocBtn, { backgroundColor: theme.chipBg, borderColor: theme.surfaceBorder }]}
+                    >
+                      <Ionicons name="document-text-outline" size={13} color={theme.textPrimary} />
+                      <Text style={[styles.singleDocBtnText, { color: theme.textPrimary }]}>Delivery Slip PDF</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      activeOpacity={0.8}
+                      onPress={() => handleExport('invoices_pdf', [row])}
+                      style={[styles.singleDocBtn, { backgroundColor: theme.chipBg, borderColor: theme.surfaceBorder }]}
+                    >
+                      <Ionicons name="receipt-outline" size={13} color={theme.textPrimary} />
+                      <Text style={[styles.singleDocBtnText, { color: theme.textPrimary }]}>Invoice PDF</Text>
+                    </TouchableOpacity>
+                  </View>
+
                   {isDelivered ? (
                     <View style={[styles.deliveredPill, { backgroundColor: 'rgba(67, 160, 71, 0.12)' }]}>
                       <Ionicons name="checkmark-circle" size={15} color="#43A047" />
@@ -518,7 +615,7 @@ export const AdminActiveOrdersTab: React.FC = () => {
         </View>
       </Modal>
 
-      {/* --- 3 Export Choices Modal --- */}
+      {/* --- YKC Kitchen & Dispatch Export Modal --- */}
       <Modal visible={isExportModalOpen} transparent animationType="fade">
         <View style={styles.modalBackdrop}>
           <BlurView
@@ -535,42 +632,42 @@ export const AdminActiveOrdersTab: React.FC = () => {
           <View style={[styles.exportModalCard, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder }]}>
             <View style={styles.exportModalHeader}>
               <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>
-                Kitchen & Dispatch Export
+                YKC Kitchen &amp; Dispatch Exports
               </Text>
               <Text style={[styles.exportSubtitle, { color: theme.textSecondary }]}>
-                {filteredRows.length} orders · {selectedCompany} · {selectedDate}
+                {flatMealRecords.length} meals ({filteredRows.length} orders) · {selectedCompany} · {selectedDate}
               </Text>
             </View>
 
-            <View style={styles.exportOptionsList}>
+            <ScrollView style={{ maxHeight: 420 }} contentContainerStyle={styles.exportOptionsList}>
               <TouchableOpacity
                 activeOpacity={0.8}
-                onPress={() => handleExport('production_pdf')}
+                onPress={() => handleExport('workbook_excel')}
                 style={[styles.exportOptionRow, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}
               >
-                <Text style={styles.exportOptionIcon}>📄</Text>
+                <Text style={styles.exportOptionIcon}>📊</Text>
                 <View style={styles.exportOptionInfo}>
                   <Text style={[styles.exportOptionTitle, { color: theme.textPrimary }]}>
-                    Production Sheet (PDF)
+                    YKC Daily Kitchen Workbook (.xlsx)
                   </Text>
                   <Text style={[styles.exportOptionDesc, { color: theme.textSecondary }]}>
-                    Bulk prep quantities & kitchen station checklist
+                    5 sheets: FILTER - ALL MEALS, 1. COOK, 2. PACK, 3. DELIVERY NOTE, 4. DELIVERY REPORT
                   </Text>
                 </View>
               </TouchableOpacity>
 
               <TouchableOpacity
                 activeOpacity={0.8}
-                onPress={() => handleExport('production_excel')}
+                onPress={() => handleExport('production_pdf')}
                 style={[styles.exportOptionRow, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}
               >
-                <Text style={styles.exportOptionIcon}>📊</Text>
+                <Text style={styles.exportOptionIcon}>👨‍🍳</Text>
                 <View style={styles.exportOptionInfo}>
                   <Text style={[styles.exportOptionTitle, { color: theme.textPrimary }]}>
-                    Production Sheet (Excel)
+                    1 &amp; 2. Production &amp; Packing Sheet (PDF)
                   </Text>
                   <Text style={[styles.exportOptionDesc, { color: theme.textSecondary }]}>
-                    Spreadsheet with Prep Totals & Label mail-merge sheets
+                    1. COOK (allergies first + totals) &amp; 2. PACK per-company crate checklists
                   </Text>
                 </View>
               </TouchableOpacity>
@@ -580,13 +677,61 @@ export const AdminActiveOrdersTab: React.FC = () => {
                 onPress={() => handleExport('delivery_pdf')}
                 style={[styles.exportOptionRow, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}
               >
+                <Text style={styles.exportOptionIcon}>🚚</Text>
+                <View style={styles.exportOptionInfo}>
+                  <Text style={[styles.exportOptionTitle, { color: theme.textPrimary }]}>
+                    3. Company Delivery Notes (PDF)
+                  </Text>
+                  <Text style={[styles.exportOptionDesc, { color: theme.textSecondary }]}>
+                    Driver &amp; client sign-off sheet per company with dish summary &amp; allergy count
+                  </Text>
+                </View>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={() => handleExport('delivery_report_pdf')}
+                style={[styles.exportOptionRow, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}
+              >
+                <Text style={styles.exportOptionIcon}>📋</Text>
+                <View style={styles.exportOptionInfo}>
+                  <Text style={[styles.exportOptionTitle, { color: theme.textPrimary }]}>
+                    4. Delivery Report by Sticker (PDF)
+                  </Text>
+                  <Text style={[styles.exportOptionDesc, { color: theme.textSecondary }]}>
+                    One line per meal sticker (1 of N) in exact sticker sequence for reception check-off
+                  </Text>
+                </View>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={() => handleExport('stickers_pdf')}
+                style={[styles.exportOptionRow, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}
+              >
                 <Text style={styles.exportOptionIcon}>🏷️</Text>
                 <View style={styles.exportOptionInfo}>
                   <Text style={[styles.exportOptionTitle, { color: theme.textPrimary }]}>
-                    Delivery Notes (PDF)
+                    5. Meal Container Stickers — 3×7 A4 (PDF)
                   </Text>
                   <Text style={[styles.exportOptionDesc, { color: theme.textSecondary }]}>
-                    Grouped by company, floor & client meal stickers
+                    21 stickers/page with recipient, dish, !! ALLERGY !! banner, EAT BY date &amp; 1 of N
+                  </Text>
+                </View>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={() => handleExport('individual_delivery_pdf')}
+                style={[styles.exportOptionRow, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}
+              >
+                <Text style={styles.exportOptionIcon}>✂️</Text>
+                <View style={styles.exportOptionInfo}>
+                  <Text style={[styles.exportOptionTitle, { color: theme.textPrimary }]}>
+                    Individual Order Delivery Slips — 2/Page (PDF)
+                  </Text>
+                  <Text style={[styles.exportOptionDesc, { color: theme.textSecondary }]}>
+                    2 per A4 page with cut line, Sticker X of N, item check-off &amp; recipient signature
                   </Text>
                 </View>
               </TouchableOpacity>
@@ -599,14 +744,14 @@ export const AdminActiveOrdersTab: React.FC = () => {
                 <Text style={styles.exportOptionIcon}>🧾</Text>
                 <View style={styles.exportOptionInfo}>
                   <Text style={[styles.exportOptionTitle, { color: theme.textPrimary }]}>
-                    Consolidated Invoices (PDF)
+                    Consolidated Tax Invoices (PDF)
                   </Text>
                   <Text style={[styles.exportOptionDesc, { color: theme.textSecondary }]}>
-                    Tax invoices for all matching customer checkouts
+                    Official YKC tax invoices with PAID stamp, Billed/Delivered To &amp; line items
                   </Text>
                 </View>
               </TouchableOpacity>
-            </View>
+            </ScrollView>
 
             <TouchableOpacity
               onPress={() => setIsExportModalOpen(false)}
@@ -802,9 +947,55 @@ const styles = StyleSheet.create({
     paddingBottom: 40,
     gap: 12,
   },
+  prepStatsBar: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
   prepHeaderNote: {
     fontSize: 12,
+    fontWeight: '700',
     marginBottom: 6,
+  },
+  allergyCookFirstBanner: {
+    borderRadius: 10,
+    overflow: 'hidden',
+    borderWidth: 1.5,
+    borderColor: '#C62828',
+    backgroundColor: '#FDECEC',
+  },
+  allergyBannerHeader: {
+    backgroundColor: '#C62828',
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+  },
+  allergyBannerTitle: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.4,
+  },
+  allergyBannerBody: {
+    padding: 10,
+    gap: 6,
+  },
+  allergyBannerRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+  },
+  allergyBannerDish: {
+    color: '#111111',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  allergyBannerMeta: {
+    color: '#C62828',
+    fontSize: 11,
+    fontWeight: '700',
+    flex: 1,
+    textAlign: 'right',
   },
   prepCard: {
     flexDirection: 'row',
@@ -825,10 +1016,19 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '800',
   },
+  prepCategoryText: {
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+  },
   prepDishName: {
-    flex: 1,
     fontSize: 14,
     fontWeight: '700',
+  },
+  prepSpecialNoteText: {
+    fontSize: 11,
+    color: '#C62828',
+    fontWeight: '600',
   },
   orderCard: {
     borderRadius: 14,
@@ -851,6 +1051,16 @@ const styles = StyleSheet.create({
   },
   orderLocationText: {
     fontSize: 12,
+  },
+  stickerBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    borderWidth: 1,
+  },
+  stickerBadgeText: {
+    fontSize: 10,
+    fontWeight: '800',
   },
   statusChip: {
     flexDirection: 'row',
@@ -902,14 +1112,16 @@ const styles = StyleSheet.create({
   },
   allergyTag: {
     alignSelf: 'flex-start',
-    backgroundColor: 'rgba(245, 158, 11, 0.12)',
+    backgroundColor: '#FDECEC',
     borderRadius: 4,
     paddingHorizontal: 6,
     paddingVertical: 2,
     marginTop: 2,
+    borderWidth: 1,
+    borderColor: '#C62828',
   },
   allergyTagText: {
-    color: '#B45309',
+    color: '#C62828',
     fontSize: 10,
     fontWeight: '800',
   },
@@ -918,6 +1130,25 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     borderTopWidth: 1,
     borderTopColor: 'rgba(150, 150, 150, 0.12)',
+    gap: 8,
+  },
+  orderDocRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  singleDocBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    height: 32,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  singleDocBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
   },
   deliveredPill: {
     flexDirection: 'row',
@@ -1025,7 +1256,7 @@ const styles = StyleSheet.create({
   },
   exportModalCard: {
     width: '100%',
-    maxWidth: 420,
+    maxWidth: 440,
     borderRadius: 18,
     borderWidth: 1,
     padding: 20,

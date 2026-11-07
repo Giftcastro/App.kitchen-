@@ -15,6 +15,7 @@ import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { OrderHistoryItem } from '../types';
 import { PdfWriter, sharePdf } from '../services/export';
+import { renderInvoicePageToPdf, AdminActiveOrderRow } from '../services/kitchenExports';
 
 interface TaxInvoiceModalProps {
   visible: boolean;
@@ -56,70 +57,25 @@ export const TaxInvoiceModal: React.FC<TaxInvoiceModalProps> = ({
     currentUser?.locationName ||
     'Corporate Campus';
 
-  const dropoffFloor = order.deliveryFloor || currentUser?.deliveryFloor || 'Corporate Canteen Pantry';
+  const dropoffFloor = order.deliveryFloor || currentUser?.deliveryFloor || 'Reception';
   const deliveryTimeStr = `${order.deliveryDateFormatted || order.targetDeliveryDate} • ${order.deliverySlot || '12:00 PM Sharp'}`;
 
   const handleDownloadPDF = async () => {
     try {
       const pdf = new PdfWriter();
-      pdf.heading('KITCHEN CO. (PTY) LTD', 15, 2);
-      pdf.text('VAT Reg No: 4910298412 | Reg No: 2024/104928/07', 8, 2);
-      pdf.text('Corporate Culinary Hub, Sandton, 2196 | orders@yourkitchenco.co.za', 8, 8);
-
-      pdf.heading('SARS TAX INVOICE', 16, 2);
-      pdf.text(
-        `Invoice No: ${order.taxInvoiceNumber}   Order Ref: #${order.orderNumber}   Status: ${order.status.toUpperCase()}`,
-        9,
-        2
-      );
-      pdf.text(
-        `Date Issued: ${order.createdAt ? order.createdAt.slice(0, 10) : order.targetDeliveryDate}   Payment: ${order.paymentMethod || 'Instant EFT'}`,
-        9,
-        8
-      );
-
-      pdf.subHeading('BILLED & DELIVERED TO', 10, 2);
-      pdf.text(`Client: ${customerName}`, 9);
-      if (customerEmail) pdf.text(`Email: ${customerEmail}`, 9);
-      pdf.text(`Corporate Account: ${companyName}`, 9);
-      pdf.text(`Delivery Location: ${locationAddress}`, 9);
-      if (dropoffFloor) pdf.text(`Drop-off Floor: ${dropoffFloor}`, 9);
-      pdf.text(`Scheduled Delivery: ${deliveryTimeStr}`, 9, 8);
-
-      pdf.subHeading('ORDER LINE ITEMS', 10, 2);
-      for (const item of order.items) {
-        const addOnsStr =
-          item.selectedAddOns && item.selectedAddOns.length > 0
-            ? ` (+${item.selectedAddOns.map((a) => a.name).join(', ')})`
-            : '';
-        const sizeStr = item.size === 'large' ? ' (Large)' : '';
-        const label = `  ${item.quantity}x ${item.menuItem.name}${sizeStr}${addOnsStr}`;
-        pdf.mono(
-          label.padEnd(46).slice(0, 46) + ` R ${item.totalPrice.toFixed(2).padStart(8)}`,
-          9
-        );
-        if (item.allergyNotes) {
-          pdf.mono(`      * Allergy / Note: ${item.allergyNotes}`, 8);
-        }
-      }
-
-      pdf.blank(4);
-      pdf.rule(56);
-      pdf.mono(`  Meal Subtotal:                        R ${order.itemSubtotal.toFixed(2).padStart(8)}`, 9);
-      if (order.discountZar && order.discountZar > 0) {
-        pdf.mono(`  Corporate Subsidy/Discount:          -R ${order.discountZar.toFixed(2).padStart(8)}`, 9);
-      }
-      pdf.mono(`  Corporate Delivery Fee:               R ${order.deliveryFee.toFixed(2).padStart(8)}`, 9);
-      pdf.rule(56);
-      pdf.mono(`  TOTAL PAID (Strictly 0% VAT):         R ${order.totalPaid.toFixed(2).padStart(8)}`, 10);
-      pdf.blank(6);
-      pdf.text(`Payment Audit: Verified via ${order.paymentMethod} | Ref: ${order.paymentReference}`, 8, 4);
-      pdf.text('Enquiries: orders@yourkitchenco.co.za | +27 11 883 0000', 8);
+      const row: AdminActiveOrderRow = {
+        order,
+        companyName,
+        locationName: locationAddress,
+        customerName: customerEmail ? `${customerName} (${customerEmail})` : customerName,
+        deliveryDateLabel: order.deliveryDateFormatted || order.targetDeliveryDate,
+      };
+      renderInvoicePageToPdf(pdf, row, 1);
 
       await sharePdf(
-        `SARS_Tax_Invoice_${order.taxInvoiceNumber}`,
+        `YKC_Invoice_${order.taxInvoiceNumber || order.orderNumber}`,
         pdf,
-        `Tax Invoice ${order.taxInvoiceNumber}`
+        `Tax Invoice ${order.taxInvoiceNumber || order.orderNumber}`
       );
     } catch (e: any) {
       console.warn('PDF export failed:', e);
@@ -137,7 +93,7 @@ export const TaxInvoiceModal: React.FC<TaxInvoiceModalProps> = ({
           {/* Header */}
           <View style={styles.headerRow}>
             <View>
-              <Text style={[styles.title, { color: theme.textPrimary }]}>SARS Tax Invoice</Text>
+              <Text style={[styles.title, { color: theme.textPrimary }]}>Tax Invoice</Text>
               <Text style={[styles.subtitle, { color: theme.primary }]}>{order.taxInvoiceNumber}</Text>
             </View>
             <TouchableOpacity onPress={onClose} style={[styles.closeBtn, { backgroundColor: theme.surface }]}>
@@ -150,16 +106,15 @@ export const TaxInvoiceModal: React.FC<TaxInvoiceModalProps> = ({
             <View style={[styles.invoiceCard, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
               <View style={styles.detailBlock}>
                 <Text style={[styles.sectionHeading, { color: theme.primary }]}>SUPPLIER DETAILS</Text>
-                <Text style={[styles.boldText, { color: theme.textPrimary }]}>Kitchen Co. (Pty) Ltd</Text>
-                <Text style={[styles.metaText, { color: theme.textSecondary }]}>VAT Reg No: 4910298412</Text>
-                <Text style={[styles.metaText, { color: theme.textSecondary }]}>Corporate Culinary Hub, Sandton, 2196</Text>
-                <Text style={[styles.metaText, { color: theme.textSecondary }]}>tax@yourkitchenco.co.za</Text>
+                <Text style={[styles.boldText, { color: theme.textPrimary }]}>Your KitchenCO (Pty) Ltd</Text>
+                <Text style={[styles.metaText, { color: theme.textSecondary }]}>Billing &amp; Support: iwantykc@csggroup.co.za</Text>
+                <Text style={[styles.metaText, { color: theme.textSecondary }]}>Web: www.yourkitchenco.co.za</Text>
               </View>
 
               <View style={[styles.divider, { backgroundColor: theme.surfaceBorder }]} />
 
               <View style={styles.detailBlock}>
-                <Text style={[styles.sectionHeading, { color: theme.primary }]}>CUSTOMER & DROP-OFF</Text>
+                <Text style={[styles.sectionHeading, { color: theme.primary }]}>BILLED &amp; DELIVERED TO</Text>
                 <Text style={[styles.boldText, { color: theme.textPrimary }]}>
                   {customerName} {customerEmail ? `(${customerEmail})` : ''}
                 </Text>
@@ -178,15 +133,15 @@ export const TaxInvoiceModal: React.FC<TaxInvoiceModalProps> = ({
             {/* Line Items Table */}
             <View style={[styles.invoiceCard, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
               <Text style={[styles.sectionHeading, { color: theme.textSecondary }]}>LINE ITEMS</Text>
-              {order.items.map((item, idx) => (
+              {order.items.map((item) => (
                 <View key={item.id} style={styles.tableRow}>
                   <View style={styles.itemCol}>
                     <Text style={[styles.itemTitle, { color: theme.textPrimary }]}>
                       {item.quantity}x {item.menuItem.name}{item.size === 'large' ? ' (Large)' : ''}{item.selectedAddOns && item.selectedAddOns.length > 0 ? ` (+${item.selectedAddOns.map((a) => a.name).join(', ')})` : ''}
                     </Text>
                     {item.allergyNotes ? (
-                      <Text style={[styles.itemNotes, { color: theme.goldWarning }]}>
-                        Special Note: {item.allergyNotes}
+                      <Text style={[styles.itemNotes, { color: '#C62828' }]}>
+                        Special Request: {item.allergyNotes}
                       </Text>
                     ) : null}
                   </View>
@@ -238,7 +193,7 @@ export const TaxInvoiceModal: React.FC<TaxInvoiceModalProps> = ({
             <View style={[styles.stampCard, { backgroundColor: theme.surfaceHighlight }]}>
               <Ionicons name="shield-checkmark" size={16} color={theme.success} />
               <Text style={[styles.stampText, { color: theme.textSecondary }]}>
-                Paid via {order.paymentMethod} • Ref: {order.paymentReference}
+                Paid via {order.paymentMethod || 'PayGate (Card)'} • Ref: {order.paymentReference} • Amount Due: R 0.00
               </Text>
             </View>
 
@@ -249,7 +204,7 @@ export const TaxInvoiceModal: React.FC<TaxInvoiceModalProps> = ({
               style={[styles.downloadBtn, { backgroundColor: theme.primary }]}
             >
               <Ionicons name="download-outline" size={18} color={theme.textInverse} />
-              <Text style={[styles.downloadBtnText, { color: theme.textInverse }]}>Download SARS Tax Invoice PDF</Text>
+              <Text style={[styles.downloadBtnText, { color: theme.textInverse }]}>Download Official YKC Invoice PDF</Text>
             </TouchableOpacity>
           </ScrollView>
         </View>
@@ -349,7 +304,7 @@ const styles = StyleSheet.create({
   },
   itemNotes: {
     fontSize: 11,
-    fontWeight: '500',
+    fontWeight: '700',
     marginTop: 2,
   },
   itemAmount: {
