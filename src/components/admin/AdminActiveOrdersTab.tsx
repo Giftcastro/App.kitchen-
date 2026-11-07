@@ -30,6 +30,72 @@ import {
 const ALL_COMPANIES = 'All Companies';
 const ALL_DATES = 'All Dates';
 
+const DAYS_FULL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function normalizeOrderDateInfo(order: OrderHistoryItem): {
+  isoDate: string;
+  formattedLabel: string;
+  timestamp: number;
+} {
+  const rawPrimary = (order.targetDeliveryDate || '').trim();
+  const rawSecondary = (order.deliveryDateFormatted || '').trim();
+  const combined = `${rawPrimary} ${rawSecondary}`;
+
+  // 1. Check for YYYY-MM-DD pattern first
+  const isoMatch = combined.match(/(\d{4})-(\d{2})-(\d{2})/);
+  if (isoMatch) {
+    const year = parseInt(isoMatch[1], 10);
+    const monthIdx = parseInt(isoMatch[2], 10) - 1;
+    const day = parseInt(isoMatch[3], 10);
+    const dt = new Date(year, monthIdx, day);
+    if (!isNaN(dt.getTime())) {
+      const isoDate = `${isoMatch[1]}-${isoMatch[2]}-${isoMatch[3]}`;
+      const formattedLabel = `${DAYS_FULL[dt.getDay()]}, ${day} ${MONTHS_SHORT[monthIdx]} ${year}`;
+      return { isoDate, formattedLabel, timestamp: dt.getTime() };
+    }
+  }
+
+  // 2. Check for DD/MM/YYYY pattern
+  const dmyMatch = combined.match(/(\d{2})\/(\d{2})\/(\d{4})/);
+  if (dmyMatch) {
+    const day = parseInt(dmyMatch[1], 10);
+    const monthIdx = parseInt(dmyMatch[2], 10) - 1;
+    const year = parseInt(dmyMatch[3], 10);
+    const dt = new Date(year, monthIdx, day);
+    if (!isNaN(dt.getTime())) {
+      const isoDate = `${year}-${String(monthIdx + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+      const formattedLabel = `${DAYS_FULL[dt.getDay()]}, ${day} ${MONTHS_SHORT[monthIdx]} ${year}`;
+      return { isoDate, formattedLabel, timestamp: dt.getTime() };
+    }
+  }
+
+  // 3. Fallback: strip "Delivery on " prefix and parse if possible
+  const cleaned = (rawSecondary || rawPrimary).replace(/^Delivery on\s+/i, '').trim();
+  const parsed = Date.parse(cleaned);
+  if (!isNaN(parsed)) {
+    const dt = new Date(parsed);
+    const year = dt.getFullYear();
+    const monthIdx = dt.getMonth();
+    const day = dt.getDate();
+    const isoDate = `${year}-${String(monthIdx + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    const formattedLabel = `${DAYS_FULL[dt.getDay()]}, ${day} ${MONTHS_SHORT[monthIdx]} ${year}`;
+    return { isoDate, formattedLabel, timestamp: dt.getTime() };
+  }
+
+  const fallbackLabel = cleaned || 'Scheduled Delivery';
+  return { isoDate: fallbackLabel, formattedLabel: fallbackLabel, timestamp: Number.MAX_SAFE_INTEGER };
+}
+
+interface OrganizedDateOption {
+  label: string;
+  isoDate: string;
+  timestamp: number;
+  orderCount: number;
+  mealCount: number;
+  pendingCount: number;
+}
+
 export const AdminActiveOrdersTab: React.FC = () => {
   const { theme, isDark } = useTheme();
   const { orderHistory, corporateAccounts } = useCart();
@@ -58,7 +124,7 @@ export const AdminActiveOrdersTab: React.FC = () => {
   // Confirmation Modal state for bulk delivery
   const [isBulkConfirmOpen, setIsBulkConfirmOpen] = useState<boolean>(false);
 
-  // Build row items with real customer and company details resolved
+  // Build row items with real customer, company, and normalized delivery date details resolved
   const rows: AdminActiveOrderRow[] = useMemo(() => {
     return localOrders.map((o) => {
       const company =
@@ -71,26 +137,63 @@ export const AdminActiveOrdersTab: React.FC = () => {
         ? `${o.customerName}${o.customerEmail ? ` (${o.customerEmail})` : ''}`
         : 'Corporate Customer';
 
+      const { formattedLabel } = normalizeOrderDateInfo(o);
+
       return {
         order: o,
         companyName: company,
         locationName: o.companyLocation || 'Corporate Campus',
         customerName,
-        deliveryDateLabel: o.deliveryDateFormatted || o.targetDeliveryDate,
+        deliveryDateLabel: formattedLabel,
       };
     });
   }, [localOrders, corporateAccounts]);
 
   // Company filter options
   const companyOptions = useMemo(() => {
-    return [ALL_COMPANIES, ...corporateAccounts.map((c) => c.companyName)];
-  }, [corporateAccounts]);
+    const namesFromOrders = rows.map((r) => r.companyName);
+    const namesFromAccounts = corporateAccounts.map((c) => c.companyName);
+    const uniqueNames = Array.from(new Set([...namesFromAccounts, ...namesFromOrders])).filter(Boolean);
+    return [ALL_COMPANIES, ...uniqueNames];
+  }, [corporateAccounts, rows]);
+
+  // Organized & chronologically sorted date filter options with order/meal/pending counts
+  const organizedDateOptions: OrganizedDateOption[] = useMemo(() => {
+    const companyScopedRows =
+      selectedCompany === ALL_COMPANIES
+        ? rows
+        : rows.filter((r) => r.companyName === selectedCompany);
+
+    const map = new Map<string, OrganizedDateOption>();
+    for (const r of companyScopedRows) {
+      const info = normalizeOrderDateInfo(r.order);
+      const key = info.formattedLabel;
+      const mealQty = r.order.items.reduce((sum, it) => sum + it.quantity, 0);
+      const isPending = r.order.status !== 'delivered' && r.order.status !== 'cancelled';
+
+      if (!map.has(key)) {
+        map.set(key, {
+          label: info.formattedLabel,
+          isoDate: info.isoDate,
+          timestamp: info.timestamp,
+          orderCount: 0,
+          mealCount: 0,
+          pendingCount: 0,
+        });
+      }
+      const entry = map.get(key)!;
+      entry.orderCount += 1;
+      entry.mealCount += mealQty;
+      if (isPending) entry.pendingCount += 1;
+    }
+
+    return Array.from(map.values()).sort((a, b) => a.timestamp - b.timestamp);
+  }, [rows, selectedCompany]);
 
   // Date filter options (unique dates with orders)
   const dateOptions = useMemo(() => {
-    const dates = [...new Set(rows.map((r) => r.deliveryDateLabel))].filter(Boolean);
-    return [ALL_DATES, ...dates];
-  }, [rows]);
+    return [ALL_DATES, ...organizedDateOptions.map((d) => d.label)];
+  }, [organizedDateOptions]);
 
   // Filtered orders
   const filteredRows = useMemo(() => {
@@ -824,31 +927,167 @@ export const AdminActiveOrdersTab: React.FC = () => {
             ]}
           />
           <View style={[styles.pickerModalCard, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder }]}>
-            <Text style={[styles.modalTitle, { color: theme.textPrimary, marginBottom: 12 }]}>
-              Filter by Delivery Date
-            </Text>
-            <ScrollView style={{ maxHeight: 300 }}>
-              {dateOptions.map((date) => (
-                <TouchableOpacity
-                  key={date}
-                  onPress={() => {
-                    setSelectedDate(date);
-                    setIsDateFilterModalOpen(false);
-                  }}
-                  style={[
-                    styles.pickerOptionRow,
-                    selectedDate === date && { backgroundColor: theme.chipBg },
-                  ]}
-                >
-                  <Text style={[styles.pickerOptionText, { color: selectedDate === date ? theme.primary : theme.textPrimary }]}>
-                    {date}
+            <View style={{ marginBottom: 12, gap: 2 }}>
+              <Text style={[styles.modalTitle, { color: theme.textPrimary, textAlign: 'left' }]}>
+                Filter by Delivery Date
+              </Text>
+              <Text style={{ fontSize: 12, color: theme.textSecondary }}>
+                Select a scheduled date to view orders, prep summary &amp; exports
+              </Text>
+            </View>
+
+            <ScrollView style={{ maxHeight: 360 }} showsVerticalScrollIndicator={false}>
+              {/* 1. All Dates Option */}
+              {(() => {
+                const isAllSelected = selectedDate === ALL_DATES;
+                const totalOrdersCount = organizedDateOptions.reduce((s, d) => s + d.orderCount, 0);
+                const totalMealsCount = organizedDateOptions.reduce((s, d) => s + d.mealCount, 0);
+                return (
+                  <TouchableOpacity
+                    key={ALL_DATES}
+                    onPress={() => {
+                      setSelectedDate(ALL_DATES);
+                      setIsDateFilterModalOpen(false);
+                    }}
+                    style={[
+                      styles.pickerOptionRow,
+                      {
+                        borderWidth: 1,
+                        borderColor: isAllSelected ? theme.primary : theme.surfaceBorder,
+                        backgroundColor: isAllSelected ? theme.primaryMuted : theme.surface,
+                        marginBottom: 8,
+                      },
+                    ]}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+                      <View
+                        style={{
+                          width: 34,
+                          height: 34,
+                          borderRadius: 10,
+                          backgroundColor: isAllSelected ? theme.primary : theme.chipBg,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <Ionicons
+                          name="layers-outline"
+                          size={16}
+                          color={isAllSelected ? theme.textInverse : theme.brandGold}
+                        />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text
+                          style={[
+                            styles.pickerOptionText,
+                            { color: isAllSelected ? theme.primary : theme.textPrimary, fontWeight: '700' },
+                          ]}
+                        >
+                          {ALL_DATES} ({organizedDateOptions.length} {organizedDateOptions.length === 1 ? 'Day' : 'Days'})
+                        </Text>
+                        <Text style={{ fontSize: 11, color: theme.textSecondary, marginTop: 1 }}>
+                          {totalOrdersCount} {totalOrdersCount === 1 ? 'order' : 'orders'} • {totalMealsCount}{' '}
+                          {totalMealsCount === 1 ? 'meal' : 'meals'} scheduled
+                        </Text>
+                      </View>
+                    </View>
+                    {isAllSelected && <Ionicons name="checkmark-circle" size={18} color={theme.primary} />}
+                  </TouchableOpacity>
+                );
+              })()}
+
+              {/* 2. Chronologically Sorted Date Options */}
+              {organizedDateOptions.length === 0 ? (
+                <View style={{ paddingVertical: 20, alignItems: 'center' }}>
+                  <Text style={{ fontSize: 12, color: theme.textMuted }}>
+                    No delivery dates with orders found.
                   </Text>
-                  {selectedDate === date && <Ionicons name="checkmark" size={16} color={theme.primary} />}
-                </TouchableOpacity>
-              ))}
+                </View>
+              ) : (
+                organizedDateOptions.map((item) => {
+                  const isSelected = selectedDate === item.label;
+                  const allDelivered = item.pendingCount === 0;
+                  return (
+                    <TouchableOpacity
+                      key={item.label}
+                      onPress={() => {
+                        setSelectedDate(item.label);
+                        setIsDateFilterModalOpen(false);
+                      }}
+                      style={[
+                        styles.pickerOptionRow,
+                        {
+                          borderWidth: 1,
+                          borderColor: isSelected ? theme.primary : theme.surfaceBorder,
+                          backgroundColor: isSelected ? theme.primaryMuted : theme.surface,
+                          marginBottom: 8,
+                        },
+                      ]}
+                    >
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+                        <View
+                          style={{
+                            width: 34,
+                            height: 34,
+                            borderRadius: 10,
+                            backgroundColor: isSelected ? theme.primary : theme.chipBg,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                        >
+                          <Ionicons
+                            name="calendar-outline"
+                            size={16}
+                            color={isSelected ? theme.textInverse : theme.brandGold}
+                          />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text
+                            style={[
+                              styles.pickerOptionText,
+                              { color: isSelected ? theme.primary : theme.textPrimary, fontWeight: '700' },
+                            ]}
+                          >
+                            {item.label}
+                          </Text>
+                          <Text style={{ fontSize: 11, color: theme.textSecondary, marginTop: 1 }}>
+                            {item.isoDate !== item.label ? `${item.isoDate} • ` : ''}
+                            {item.orderCount} {item.orderCount === 1 ? 'order' : 'orders'} • {item.mealCount}{' '}
+                            {item.mealCount === 1 ? 'meal' : 'meals'}
+                          </Text>
+                        </View>
+                      </View>
+
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <View
+                          style={{
+                            paddingHorizontal: 7,
+                            paddingVertical: 3,
+                            borderRadius: 6,
+                            backgroundColor: allDelivered
+                              ? 'rgba(67, 160, 71, 0.15)'
+                              : 'rgba(245, 158, 11, 0.15)',
+                          }}
+                        >
+                          <Text
+                            style={{
+                              fontSize: 10,
+                              fontWeight: '700',
+                              color: allDelivered ? '#43A047' : '#D97706',
+                            }}
+                          >
+                            {allDelivered ? 'Delivered' : `${item.pendingCount} Active`}
+                          </Text>
+                        </View>
+                        {isSelected && <Ionicons name="checkmark-circle" size={18} color={theme.primary} />}
+                      </View>
+                    </TouchableOpacity>
+                  );
+                })
+              )}
             </ScrollView>
             <TouchableOpacity onPress={() => setIsDateFilterModalOpen(false)} style={styles.pickerCloseBtn}>
-              <Text style={{ color: theme.textSecondary, fontWeight: '700' }}>Cancel</Text>
+              <Text style={{ color: theme.textSecondary, fontWeight: '700' }}>Close</Text>
             </TouchableOpacity>
           </View>
         </View>

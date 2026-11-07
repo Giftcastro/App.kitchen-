@@ -16,11 +16,11 @@ export interface UseDeliveryCalendarResult {
 
 export function useDeliveryCalendar(): UseDeliveryCalendarResult {
   const [deliveryDates, setDeliveryDates] = useState<DeliveryDateOption[]>(() =>
-    generate14WeekdayOptions()
+    generate14WeekdayOptions(undefined, 14)
   );
 
   const firstAvailable = useMemo(() => {
-    return deliveryDates.find((d) => d.isAvailable) || deliveryDates[0];
+    return deliveryDates.find((d) => d.isAvailable && !d.isLocked) || deliveryDates[0];
   }, [deliveryDates]);
 
   const [selectedDate, setSelectedDate] = useState<string>(
@@ -28,16 +28,17 @@ export function useDeliveryCalendar(): UseDeliveryCalendarResult {
   );
 
   const refreshCalendar = useCallback(() => {
-    const updated = generate14WeekdayOptions();
+    const updated = generate14WeekdayOptions(undefined, 14);
     setDeliveryDates(updated);
   }, []);
 
-  // Update selected date if it becomes empty or was uninitialized
+  // Update selected date if it becomes empty, uninitialized, or locked
   useEffect(() => {
-    if (!selectedDate && firstAvailable) {
+    const currentOpt = deliveryDates.find((d) => d.dateString === selectedDate);
+    if ((!selectedDate || !currentOpt || currentOpt.isLocked || !currentOpt.isAvailable) && firstAvailable) {
       setSelectedDate(firstAvailable.dateString);
     }
-  }, [selectedDate, firstAvailable]);
+  }, [selectedDate, deliveryDates, firstAvailable]);
 
   // Periodic refresh every 60 seconds to maintain live SAST 9:00 AM cutoff accuracy
   useEffect(() => {
@@ -49,7 +50,11 @@ export function useDeliveryCalendar(): UseDeliveryCalendarResult {
   }, [refreshCalendar]);
 
   const selectedDateOption = useMemo(() => {
-    return deliveryDates.find((d) => d.dateString === selectedDate) || firstAvailable;
+    const matched = deliveryDates.find((d) => d.dateString === selectedDate);
+    if (matched && matched.isAvailable && !matched.isLocked) {
+      return matched;
+    }
+    return firstAvailable || matched;
   }, [deliveryDates, selectedDate, firstAvailable]);
 
   const cutoffNoticeText = useMemo(() => {

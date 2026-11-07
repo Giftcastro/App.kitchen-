@@ -44,7 +44,22 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
     getActiveDateTotals,
     placeOrderForDate,
   } = useCart();
-  const { selectedDate, selectedDateOption, isOrderable } = useDeliveryCalendar();
+  const { deliveryDates, selectedDate, selectedDateOption, isOrderable } = useDeliveryCalendar();
+
+  const formatIsoDateLabel = (isoDate: string): string => {
+    const matched = deliveryDates.find((opt) => opt.dateString === isoDate);
+    if (matched) return matched.fullFormattedDate;
+    const parts = isoDate.split('-');
+    if (parts.length === 3) {
+      const dt = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
+      if (!isNaN(dt.getTime())) {
+        const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+        const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        return `${days[dt.getDay()]}, ${dt.getDate()} ${months[dt.getMonth()]} ${dt.getFullYear()}`;
+      }
+    }
+    return isoDate;
+  };
 
   const [isPayFastOpen, setIsPayFastOpen] = useState<boolean>(false);
   const [confirmedOrder, setConfirmedOrder] = useState<OrderHistoryItem | null>(null);
@@ -108,7 +123,7 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
     for (const d of distinctDates) {
       lastPlaced = await placeOrderForDate(
         d,
-        `Delivery on ${d}`,
+        formatIsoDateLabel(d),
         method,
         paymentRef,
         selectedOrderFloor

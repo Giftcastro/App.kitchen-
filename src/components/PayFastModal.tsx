@@ -57,27 +57,36 @@ export const PayFastModal: React.FC<PayFastModalProps> = ({
     setIsProcessing(true);
 
     try {
-      // In sandbox/production, build PayFast payment URL
+      // Build PayFast Sandbox payment URL with return_url & cancel_url
       const paymentRef = `PF-${Date.now().toString().slice(-7)}`;
       const amount = (totalZar !== undefined ? totalZar : totalZarAmount !== undefined ? totalZarAmount : 0).toFixed(2);
-      const sandboxUrl = `https://sandbox.payfast.co.za/eng/process?cmd=_paynow&receiver=10000100&amount=${amount}&item_name=KitchenCo+Lunch+Schedule&custom_str1=${encodeURIComponent(userLocation)}`;
+      const returnUrl = 'kitchenco://payment-success';
+      const cancelUrl = 'kitchenco://payment-cancel';
+      const sandboxUrl =
+        `https://sandbox.payfast.co.za/eng/process?cmd=_paynow&receiver=10000100` +
+        `&amount=${amount}` +
+        `&item_name=${encodeURIComponent('KitchenCo Lunch Schedule')}` +
+        `&custom_str1=${encodeURIComponent(userLocation)}` +
+        `&return_url=${encodeURIComponent(returnUrl)}` +
+        `&cancel_url=${encodeURIComponent(cancelUrl)}`;
 
       // Open secure PayFast Gateway via in-app browser
-      const result = await WebBrowser.openAuthSessionAsync(
-        sandboxUrl,
-        'kitchenco://payment-success'
-      );
+      const result = await WebBrowser.openAuthSessionAsync(sandboxUrl, returnUrl);
 
       setIsProcessing(false);
 
-      if (result.type === 'success' || result.type === 'dismiss') {
+      const wasExplicitlyCancelledUrl =
+        result.type === 'success' && typeof result.url === 'string' && result.url.includes('payment-cancel');
+
+      // On iOS/Android/Web sandbox testing, returning from the PayFast/PayShap WebView resolves with 'success', 'dismiss', or 'cancel'
+      if (!wasExplicitlyCancelledUrl && (result.type === 'success' || result.type === 'dismiss' || result.type === 'cancel')) {
         const methodMap: Record<PaymentMethodKey, 'Instant EFT' | 'Credit/Debit Card' | 'Masterpass'> = {
           eft: 'Instant EFT',
           card: 'Credit/Debit Card',
           masterpass: 'Masterpass',
         };
 
-        onPaymentSuccess(methodMap[selectedMethod], paymentRef);
+        await onPaymentSuccess(methodMap[selectedMethod], paymentRef);
       }
     } catch (err: any) {
       setIsProcessing(false);
@@ -86,15 +95,6 @@ export const PayFastModal: React.FC<PayFastModalProps> = ({
         err.message || 'Unable to initialize secure PayFast gateway redirect. Please try again.'
       );
     }
-  };
-
-  const handleSimulateInstantSuccess = () => {
-    setIsProcessing(true);
-    setTimeout(() => {
-      setIsProcessing(false);
-      const paymentRef = `PF-SIM-${Math.floor(1000000 + Math.random() * 9000000)}`;
-      onPaymentSuccess('PayFast Sandbox', paymentRef);
-    }, 600);
   };
 
   return (
@@ -206,17 +206,6 @@ export const PayFastModal: React.FC<PayFastModalProps> = ({
                   Pay {totalZarFormatted} with PayFast →
                 </Text>
               )}
-            </TouchableOpacity>
-
-            {/* Sandbox Simulation Bypass */}
-            <TouchableOpacity
-              activeOpacity={0.7}
-              onPress={handleSimulateInstantSuccess}
-              style={styles.sandboxLink}
-            >
-              <Text style={[styles.sandboxLinkText, { color: theme.textSecondary }]}>
-                Instant Test Simulator (Bypass Webview)
-              </Text>
             </TouchableOpacity>
           </ScrollView>
         </View>

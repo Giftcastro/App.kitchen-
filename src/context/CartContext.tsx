@@ -7,6 +7,7 @@ import {
   OrderHistoryItem,
   OrderStatus,
   CycleWeekConfig,
+  CycleWeekPlan,
   CorporateAccount,
   AggregatedPrepItem,
   BatchSiteGroup,
@@ -24,6 +25,7 @@ import {
   fetchCategoriesFromDb,
   fetchMenuItemsFromDb,
   fetchCycleRotationsFromDb,
+  fetchAllCycleDayPlansFromDb,
   fetchUserOrdersFromDb,
   fetchAllOrdersFromDb,
   fetchCorporateAccountsFromDb,
@@ -38,6 +40,7 @@ import {
   adminAddCategoryToDb,
   adminUpdateCategoryInDb,
   updateCycleDayPlanInDb,
+  updateCycleRotationInDb,
   setActiveCycleWeekInDb,
   fetchBroadcastMessagesFromDb,
   adminAddCompanyToDb,
@@ -49,6 +52,7 @@ const ORDER_HISTORY_STORAGE_KEY = '@kitchen_co_order_history_v3';
 const MENU_ITEMS_STORAGE_KEY = '@kitchen_co_menu_items_v3';
 const CATEGORIES_STORAGE_KEY = '@kitchen_co_categories_v3';
 const CYCLE_STORAGE_KEY = '@kitchen_co_cycles_v3';
+const CYCLE_PLANS_STORAGE_KEY = '@kitchen_co_cycle_plans_v3';
 const CORPORATE_STORAGE_KEY = '@kitchen_co_corporate_accounts_v3';
 const READ_BROADCASTS_STORAGE_KEY = '@kitchen_co_read_broadcasts_v3';
 
@@ -58,6 +62,7 @@ interface CartContextType {
   menuItems: MenuItem[];
   categories: MenuCategory[];
   cycleWeeks: CycleWeekConfig[];
+  cyclePlans: CycleWeekPlan[];
   corporateAccounts: CorporateAccount[];
   activeCycleWeekNumber: number;
   isAdvanceCycleLocked: boolean;
@@ -135,6 +140,7 @@ interface CartContextType {
   ) => Promise<void>;
   addDomainToAccount: (accountId: string, domain: string) => Promise<void>;
   updateCycleDayPlan: (weekNumber: number, dayName: string, updates: Partial<CycleDayPlan>) => Promise<void>;
+  updateCycleRotation: (weekNumber: number, updates: { title?: string; description?: string }) => Promise<void>;
   broadcastMessages: BroadcastNotification[];
   unreadBroadcastCount: number;
   markBroadcastsAsRead: () => Promise<void>;
@@ -151,6 +157,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
   const [categories, setCategories] = useState<MenuCategory[]>([]);
   const [cycleWeeks, setCycleWeeks] = useState<CycleWeekConfig[]>([]);
+  const [cyclePlans, setCyclePlans] = useState<CycleWeekPlan[]>(EIGHT_WEEK_CYCLE_DATA);
   const [corporateAccounts, setCorporateAccounts] = useState<CorporateAccount[]>([]);
   const [activeCycleWeekNumber, setActiveCycleWeekNumber] = useState<number>(1);
   const [isAdvanceCycleLocked, setIsAdvanceCycleLocked] = useState<boolean>(false);
@@ -177,10 +184,11 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const loadPersistedData = async () => {
       try {
         // Fast parallel read from local cache so UI paints immediately
-        const [storedMenu, storedCats, storedCorporate] = await Promise.all([
+        const [storedMenu, storedCats, storedCorporate, storedCyclePlans] = await Promise.all([
           AsyncStorage.getItem(MENU_ITEMS_STORAGE_KEY),
           AsyncStorage.getItem(CATEGORIES_STORAGE_KEY),
           AsyncStorage.getItem(CORPORATE_STORAGE_KEY),
+          AsyncStorage.getItem(CYCLE_PLANS_STORAGE_KEY),
         ]);
 
         if (storedMenu) {
@@ -194,6 +202,10 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (storedCorporate) {
           const parsed = JSON.parse(storedCorporate);
           if (Array.isArray(parsed) && parsed.length > 0) setCorporateAccounts(parsed);
+        }
+        if (storedCyclePlans) {
+          const parsed = JSON.parse(storedCyclePlans);
+          if (Array.isArray(parsed) && parsed.length > 0) setCyclePlans(parsed);
         }
 
         // Security & Performance: Do NOT fire unauthenticated DB queries on the Sign-In screen
@@ -209,10 +221,11 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
               ? fetchAllOrdersFromDb()
               : fetchUserOrdersFromDb(currentUser.id);
 
-          const [dbCats, dbItems, dbCycles, dbCorps, dbOrders] = await Promise.all([
+          const [dbCats, dbItems, dbCycles, dbCyclePlans, dbCorps, dbOrders] = await Promise.all([
             fetchCategoriesFromDb(),
             fetchMenuItemsFromDb(),
             fetchCycleRotationsFromDb(),
+            fetchAllCycleDayPlansFromDb(),
             fetchCorporateAccountsFromDb(),
             ordersPromise,
             refreshBroadcasts(),
@@ -230,6 +243,10 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
             setCycleWeeks(dbCycles);
             const activeNow = dbCycles.find((c) => c.status === 'active_now');
             if (activeNow) setActiveCycleWeekNumber(activeNow.weekNumber);
+          }
+          if (dbCyclePlans.length > 0) {
+            setCyclePlans(dbCyclePlans);
+            AsyncStorage.setItem(CYCLE_PLANS_STORAGE_KEY, JSON.stringify(dbCyclePlans)).catch(() => {});
           }
           if (dbCorps.length > 0) {
             setCorporateAccounts(dbCorps);
@@ -297,6 +314,29 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         async () => {
           const freshCats = await fetchCategoriesFromDb();
           if (freshCats.length > 0) setCategories(freshCats);
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'cycle_rotations' },
+        async () => {
+          const freshCycles = await fetchCycleRotationsFromDb();
+          if (freshCycles.length > 0) {
+            setCycleWeeks(freshCycles);
+            const activeNow = freshCycles.find((c) => c.status === 'active_now');
+            if (activeNow) setActiveCycleWeekNumber(activeNow.weekNumber);
+          }
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'cycle_day_plans' },
+        async () => {
+          const freshPlans = await fetchAllCycleDayPlansFromDb();
+          if (freshPlans.length > 0) {
+            setCyclePlans(freshPlans);
+            AsyncStorage.setItem(CYCLE_PLANS_STORAGE_KEY, JSON.stringify(freshPlans)).catch(() => {});
+          }
         }
       )
       .on(
@@ -519,13 +559,14 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       taxInvoiceNumber: invoiceNumber,
     };
 
-    // Sync order to Supabase
+    // Sync order to Supabase and await its canonical database UUID
     if (isSupabaseConfigured() && currentUser?.id) {
-      createOrderInDb(newOrder, currentUser.id)
-        .then((dbId) => {
-          if (dbId) newOrder.id = dbId;
-        })
-        .catch((err) => console.warn('Background Supabase order sync failed:', err));
+      try {
+        const dbId = await createOrderInDb(newOrder, currentUser.id);
+        if (dbId) newOrder.id = dbId;
+      } catch (err) {
+        console.warn('Background Supabase order sync failed:', err);
+      }
     }
 
     const updatedHistory = [newOrder, ...orderHistory];
@@ -980,16 +1021,37 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         console.warn('Supabase updateCycleDayPlan error:', err)
       );
     }
-    const weekIndex = EIGHT_WEEK_CYCLE_DATA.findIndex((w) => w.week === weekNumber);
-    if (weekIndex > -1) {
-      const dayIndex = EIGHT_WEEK_CYCLE_DATA[weekIndex].days.findIndex((d) => d.day === dayName);
-      if (dayIndex > -1) {
-        EIGHT_WEEK_CYCLE_DATA[weekIndex].days[dayIndex] = {
-          ...EIGHT_WEEK_CYCLE_DATA[weekIndex].days[dayIndex],
-          ...updates,
+    const updatedPlans = cyclePlans.map((w) => {
+      if (w.week === weekNumber) {
+        return {
+          ...w,
+          days: w.days.map((d) => (d.day === dayName ? { ...d, ...updates } : d)),
         };
       }
+      return w;
+    });
+    setCyclePlans(updatedPlans);
+    await AsyncStorage.setItem(CYCLE_PLANS_STORAGE_KEY, JSON.stringify(updatedPlans));
+  };
+
+  const updateCycleRotation = async (weekNumber: number, updates: { title?: string; description?: string }) => {
+    if (isSupabaseConfigured()) {
+      updateCycleRotationInDb(weekNumber, updates).catch((err) =>
+        console.warn('Supabase updateCycleRotation error:', err)
+      );
     }
+    const updatedCycles = cycleWeeks.map((w) => {
+      if (w.weekNumber === weekNumber) {
+        return {
+          ...w,
+          ...(updates.title !== undefined ? { title: updates.title } : {}),
+          ...(updates.description !== undefined ? { description: updates.description } : {}),
+        };
+      }
+      return w;
+    });
+    setCycleWeeks(updatedCycles);
+    await AsyncStorage.setItem(CYCLE_STORAGE_KEY, JSON.stringify(updatedCycles));
   };
 
   return (
@@ -1000,6 +1062,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         menuItems,
         categories,
         cycleWeeks,
+        cyclePlans,
         corporateAccounts,
         activeCycleWeekNumber,
         isAdvanceCycleLocked,
@@ -1035,6 +1098,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         updateCorporateAccountDiscount,
         addDomainToAccount,
         updateCycleDayPlan,
+        updateCycleRotation,
         broadcastMessages,
         unreadBroadcastCount,
         markBroadcastsAsRead,

@@ -287,92 +287,124 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
 
             <View style={[styles.divider, { backgroundColor: theme.surfaceBorder }]} />
 
-            {/* 3. Delivery Day Selector (Filter between Current Week and In 2 Weeks) */}
-            <View style={styles.sectionContainer}>
-              <View style={styles.sectionHeaderRow}>
-                <Text style={[styles.sectionHeading, { color: theme.textSecondary }]}>
-                  CHOOSING A DELIVERY DAY
-                </Text>
-                {selectedDates.length > 1 && (
-                  <TouchableOpacity onPress={handleClearDates}>
-                    <Text style={[styles.clearActionText, { color: theme.primary }]}>Reset to 1 Day</Text>
-                  </TouchableOpacity>
-                )}
-              </View>
-
-              {/* Week Switcher Pills */}
-              {dateWeekGroups.length > 1 && (
-                <View style={[styles.weekSwitcherRow, { backgroundColor: theme.chipBg, borderColor: theme.surfaceBorder }]}>
-                  <TouchableOpacity
-                    onPress={() => setActiveWeekTab(0)}
-                    style={[
-                      styles.weekSwitcherBtn,
-                      activeWeekTab === 0 && [styles.weekSwitcherBtnActive, { backgroundColor: theme.primary }],
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.weekSwitcherText,
-                        { color: activeWeekTab === 0 ? theme.textInverse : theme.textSecondary },
-                      ]}
-                    >
-                      Current Week
-                    </Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    onPress={() => setActiveWeekTab(1)}
-                    style={[
-                      styles.weekSwitcherBtn,
-                      activeWeekTab === 1 && [styles.weekSwitcherBtnActive, { backgroundColor: theme.primary }],
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.weekSwitcherText,
-                        { color: activeWeekTab === 1 ? theme.textInverse : theme.textSecondary },
-                      ]}
-                    >
-                      In 2 Weeks
-                    </Text>
-                  </TouchableOpacity>
+            {/* 3. Delivery Day Selector (Standard Menu ONLY — Chef's Choice is strictly bound to its rotation date) */}
+            {isStandardMenu ? (
+              <View style={styles.sectionContainer}>
+                <View style={styles.sectionHeaderRow}>
+                  <Text style={[styles.sectionHeading, { color: theme.textSecondary }]}>
+                    CHOOSING A DELIVERY DAY
+                  </Text>
+                  {selectedDates.length > 1 && (
+                    <TouchableOpacity onPress={handleClearDates}>
+                      <Text style={[styles.clearActionText, { color: theme.primary }]}>Reset to 1 Day</Text>
+                    </TouchableOpacity>
+                  )}
                 </View>
-              )}
 
-              {/* Orderable Day Pills for active week */}
-              <View style={styles.datesPillRow}>
-                {(dateWeekGroups[activeWeekTab]?.days || orderableWeekdays).map((dayOption: DeliveryDateOption) => {
-                  const isSelected = selectedDates.includes(dayOption.dateString);
-                  return (
+                {/* Week Switcher Pills */}
+                {dateWeekGroups.length > 1 && (
+                  <View style={[styles.weekSwitcherRow, { backgroundColor: theme.chipBg, borderColor: theme.surfaceBorder }]}>
                     <TouchableOpacity
-                      key={dayOption.dateString}
-                      testID={`deliver-date-${dayOption.dateString}`}
-                      activeOpacity={0.75}
-                      onPress={() => handleToggleDate(dayOption.dateString)}
+                      onPress={() => setActiveWeekTab(0)}
                       style={[
-                        styles.weekdayPill,
-                        {
-                          backgroundColor: isSelected ? theme.primary : theme.surface,
-                          borderColor: isSelected ? theme.primary : theme.surfaceBorder,
-                        },
+                        styles.weekSwitcherBtn,
+                        activeWeekTab === 0 && [styles.weekSwitcherBtnActive, { backgroundColor: theme.primary }],
                       ]}
                     >
                       <Text
                         style={[
-                          styles.weekdayPillText,
+                          styles.weekSwitcherText,
+                          { color: activeWeekTab === 0 ? theme.textInverse : theme.textSecondary },
+                        ]}
+                      >
+                        Current Week
+                      </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      onPress={() => setActiveWeekTab(1)}
+                      style={[
+                        styles.weekSwitcherBtn,
+                        activeWeekTab === 1 && [styles.weekSwitcherBtnActive, { backgroundColor: theme.primary }],
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.weekSwitcherText,
+                          { color: activeWeekTab === 1 ? theme.textInverse : theme.textSecondary },
+                        ]}
+                      >
+                        In 2 Weeks
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
+
+                {/* Orderable Day Pills for active week */}
+                <View style={styles.datesPillRow}>
+                  {(dateWeekGroups[activeWeekTab]?.days || orderableWeekdays).map((dayOption: DeliveryDateOption) => {
+                    const isSelected = selectedDates.includes(dayOption.dateString);
+                    return (
+                      <TouchableOpacity
+                        key={dayOption.dateString}
+                        testID={`deliver-date-${dayOption.dateString}`}
+                        activeOpacity={0.75}
+                        onPress={() => handleToggleDate(dayOption.dateString)}
+                        style={[
+                          styles.weekdayPill,
                           {
-                            color: isSelected ? theme.textInverse : theme.textPrimary,
-                            fontWeight: isSelected ? '700' : '500',
+                            backgroundColor: isSelected ? theme.primary : theme.surface,
+                            borderColor: isSelected ? theme.primary : theme.surfaceBorder,
                           },
                         ]}
                       >
-                        {dayOption.dayName}, {dayOption.dayNumber} {dayOption.monthName}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
+                        <Text
+                          style={[
+                            styles.weekdayPillText,
+                            {
+                              color: isSelected ? theme.textInverse : theme.textPrimary,
+                              fontWeight: isSelected ? '700' : '500',
+                            },
+                          ]}
+                        >
+                          {dayOption.dayName}, {dayOption.dayNumber} {dayOption.monthName}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
               </View>
-            </View>
+            ) : (
+              <View style={styles.sectionContainer}>
+                <View style={styles.sectionHeaderRow}>
+                  <Text style={[styles.sectionHeading, { color: theme.textSecondary }]}>
+                    FIXED ROTATION DELIVERY DAY
+                  </Text>
+                </View>
+                <View
+                  testID="chefs-choice-bound-date-card"
+                  style={[
+                    styles.boundDateCard,
+                    {
+                      backgroundColor: theme.primaryMuted,
+                      borderColor: theme.primary,
+                    },
+                  ]}
+                >
+                  <View style={styles.boundDateHeaderRow}>
+                    <Ionicons name="lock-closed" size={15} color={theme.primary} />
+                    <Text style={[styles.boundDateTitle, { color: theme.primary }]}>
+                      {selectedDateOption
+                        ? `${selectedDateOption.dayName}, ${selectedDateOption.dayNumber} ${selectedDateOption.monthName}`
+                        : selectedDateFormatted}
+                    </Text>
+                  </View>
+                  <Text style={[styles.boundDateSubtext, { color: theme.textSecondary }]}>
+                    Chef&apos;s Choice specials are prepared exclusively for this specific rotation day and cannot be ordered across other dates.
+                  </Text>
+                </View>
+              </View>
+            )}
 
             {/* 4. Portion Size Selection */}
             {hasLargeOption && (
@@ -824,6 +856,26 @@ const styles = StyleSheet.create({
   },
   weekdayPillText: {
     fontSize: 12,
+  },
+  boundDateCard: {
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    gap: 4,
+  },
+  boundDateHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  boundDateTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  boundDateSubtext: {
+    fontSize: 11,
+    lineHeight: 16,
   },
   sizeRow: {
     flexDirection: 'row',

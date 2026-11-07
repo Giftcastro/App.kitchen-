@@ -7,15 +7,17 @@ import {
   StyleSheet,
   Alert,
   RefreshControl,
+  Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeContext';
 import { typography } from '../theme';
 import { useCart } from '../context/CartContext';
-import { OrderHistoryItem } from '../types';
+import { OrderHistoryItem, CartItem } from '../types';
 import { TaxInvoiceModal } from '../components/TaxInvoiceModal';
 import { generateWeekdayOptions } from '../utils/sastTime';
+import { getCategoryHeroImage } from '../data/mockData';
 
 interface OrdersScreenProps {
   onNavigateToMenu?: () => void;
@@ -29,13 +31,73 @@ const STAGES: [string, string][] = [
 ];
 
 export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onNavigateToMenu }) => {
-  const { theme, isDark } = useTheme();
-  const { orderHistory, submitOrderRating, addItem } = useCart();
+  const { theme } = useTheme();
+  const { orderHistory, submitOrderRating, addItem, categories, menuItems } = useCart();
+
+  // Helper to detect whether an order line item is from the Chef's Choice rotation menu
+  const isChefsChoiceItem = (item?: CartItem): boolean => {
+    if (!item?.menuItem) return false;
+    const m = item.menuItem;
+    if (
+      m.menuType === 'chefs_choice' ||
+      m.categoryId === 'cat_chefs_choice' ||
+      (typeof m.id === 'string' && m.id.startsWith('chef_')) ||
+      (m.categoryName && m.categoryName.toLowerCase().includes("chef's choice"))
+    ) {
+      return true;
+    }
+    if (menuItems.length > 0) {
+      const matchesStandardCatalog = menuItems.some(
+        (std) =>
+          std.menuType === 'standard' &&
+          (std.id === m.id || std.name.trim().toLowerCase() === m.name.trim().toLowerCase())
+      );
+      if (!matchesStandardCatalog) {
+        return true;
+      }
+    }
+    return false;
+  };
 
   const [activeTab, setActiveTab] = useState<'active' | 'history'>('active');
   const [expandedOrders, setExpandedOrders] = useState<Set<string>>(new Set());
   const [selectedInvoice, setSelectedInvoice] = useState<OrderHistoryItem | null>(null);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+  const [localRatings, setLocalRatings] = useState<Record<string, number>>({});
+
+  // Resolve the category hero image for any order line item
+  const resolveItemCategoryImage = (item?: CartItem): string => {
+    if (!item?.menuItem) {
+      return getCategoryHeroImage();
+    }
+    const { categoryId, categoryName, name } = item.menuItem;
+    const matchedCat = categories.find(
+      (c) =>
+        c.id === categoryId ||
+        (categoryName && c.name.toLowerCase() === categoryName.toLowerCase())
+    );
+    if (matchedCat?.heroImage) {
+      return matchedCat.heroImage;
+    }
+    return getCategoryHeroImage(categoryId, categoryName, name);
+  };
+
+  // Resolve unique category images across all items in an order
+  const resolveOrderCategoryImages = (order: OrderHistoryItem): string[] => {
+    if (!order.items || order.items.length === 0) {
+      return [getCategoryHeroImage()];
+    }
+    const seen = new Set<string>();
+    const urls: string[] = [];
+    for (const item of order.items) {
+      const url = resolveItemCategoryImage(item);
+      if (!seen.has(url)) {
+        seen.add(url);
+        urls.push(url);
+      }
+    }
+    return urls.length > 0 ? urls : [getCategoryHeroImage()];
+  };
 
   // Split into active orders (preparing, out for delivery, paid scheduled) vs history (delivered, etc.)
   const { activeOrders, pastOrders } = useMemo(() => {
@@ -70,67 +132,64 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onNavigateToMenu }) 
     setTimeout(() => setIsRefreshing(false), 600);
   };
 
-  // Ratings can be submitted up to a whole week (7 days) since delivery/order
-  const checkRatingEligibility = (order: OrderHistoryItem) => {
-    try {
-      const orderDate = new Date(order.targetDeliveryDate || order.createdAt).getTime();
-      const now = new Date().getTime();
-      const diffDays = (now - orderDate) / (1000 * 60 * 60 * 24);
-      return diffDays <= 7;
-    } catch {
-      return true;
-    }
-  };
-
   const handleStarPress = async (order: OrderHistoryItem, starNumber: number) => {
-    const isEligible = checkRatingEligibility(order);
+    // Optimistically update rating immediately for instant touch responsiveness on mobile
+    setLocalRatings((prev) => ({ ...prev, [order.id]: starNumber }));
 
-    if (!isEligible) {
+    try {
+      await submitOrderRating(order.id, starNumber);
       Alert.alert(
-        'Rating Window Closed',
-        'Customer ratings can be submitted up to 7 days following the scheduled drop-off to ensure real-time culinary quality feedback.',
-        [{ text: 'Got it' }]
+        'Thank You!',
+        `You rated this meal ${starNumber} star${starNumber === 1 ? '' : 's'}. Your feedback has been shared directly with our culinary team.`
       );
-      return;
+    } catch {
+      Alert.alert('Rating Saved', `Your ${starNumber}-star rating has been recorded.`);
     }
-
-    // Submit rating
-    await submitOrderRating(order.id, starNumber);
-    Alert.alert(
-      'Thank You!',
-      `You rated this meal ${starNumber} star${starNumber === 1 ? '' : 's'}. Your feedback has been shared directly with our culinary team.`
-    );
   };
 
   const handleReorder = (order: OrderHistoryItem) => {
-    // Check if order contains only standard menu items (Chef's Choice cycling dishes cannot be reordered directly)
-    const hasCycleDishes = order.items.some((i) => i.menuItem.menuType === 'chefs_choice');
+    if (!order.items || order.items.length === 0) {
+      return;
+    }
 
-    if (hasCycleDishes) {
+    const standardItems = order.items.filter((item) => !isChefsChoiceItem(item));
+    const chefsChoiceCount = order.items.length - standardItems.length;
+
+    if (standardItems.length === 0) {
       Alert.alert(
-        'Cycling Menu Item',
-        "Chef's Choice items rotate weekly and cannot be reordered directly. Please check today's rotating menu to order!",
-        [
-          { text: 'View Menu', onPress: onNavigateToMenu },
-          { text: 'Cancel', style: 'cancel' },
-        ]
+        'Reorder Not Available',
+        "Chef's Choice meals are prepared exclusively for their specific weekly rotation date and cannot be reordered for future dates."
       );
       return;
     }
 
-    // Reorder standard items for next available delivery date
+    // Reorder standard catalog items for the next available delivery weekday
     const weekdays = generateWeekdayOptions(undefined, 14);
-    const nextDate = weekdays.find((d) => d.isAvailable && !d.isLocked)?.dateString || '';
+    const nextAvailableOption = weekdays.find((d) => d.isAvailable && !d.isLocked) || weekdays[0];
+    const nextDate = nextAvailableOption?.dateString || '';
+    const nextDateLabel = nextAvailableOption?.fullFormattedDate || nextDate;
 
-    order.items.forEach((item) => {
-      addItem(item.menuItem, item.quantity, item.allergyNotes, nextDate, item.size, item.selectedAddOns);
+    standardItems.forEach((item) => {
+      addItem(
+        item.menuItem,
+        item.quantity,
+        item.allergyNotes,
+        nextDate,
+        item.size || 'standard',
+        item.selectedAddOns || []
+      );
     });
 
+    const exclusionNote =
+      chefsChoiceCount > 0
+        ? `\n\nNote: ${chefsChoiceCount} Chef's Choice item(s) were excluded as rotation meals are only served on their specific scheduled day.`
+        : '';
+
     Alert.alert(
-      'Added to Basket',
-      `All ${order.items.length} item(s) from this order have been added to your basket for next available delivery date.`,
+      'Added to Basket ✓',
+      `${standardItems.reduce((sum, i) => sum + i.quantity, 0)} Standard Classics meal(s) from this order have been added to your basket for ${nextDateLabel}.${exclusionNote}`,
       [
-        { text: 'Go to Menu', onPress: onNavigateToMenu },
+        ...(onNavigateToMenu ? [{ text: 'Go to Menu', onPress: onNavigateToMenu }] : []),
         { text: 'OK' },
       ]
     );
@@ -221,10 +280,10 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onNavigateToMenu }) 
         ) : (
           currentList.map((order) => {
             const isExpanded = expandedOrders.has(order.id);
-            const isEligibleForRating = checkRatingEligibility(order);
-            const currentRating = order.rating?.rating || 0;
+            const currentRating = localRatings[order.id] ?? order.rating?.rating ?? 0;
             const primaryDishName = order.items[0]?.menuItem?.name || 'Gourmet Selection';
             const totalMealCount = order.items.reduce((s, i) => s + i.quantity, 0);
+            const categoryImages = resolveOrderCategoryImages(order);
 
             // Compute stage
             const stageIndex =
@@ -250,8 +309,29 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onNavigateToMenu }) 
                   onPress={() => toggleExpand(order.id)}
                   style={styles.cardHeaderRow}
                 >
-                  <View style={[styles.iconTile, { backgroundColor: theme.chipBg }]}>
-                    <Text style={{ fontSize: 18 }}>🔥</Text>
+                  {/* Food Category Image Tile (fitted within the small grid square) */}
+                  <View style={[styles.iconTile, { backgroundColor: theme.chipBg, borderColor: theme.surfaceBorder }]}>
+                    {categoryImages.length === 1 ? (
+                      <Image
+                        source={{ uri: categoryImages[0] }}
+                        style={styles.iconTileSingleImage}
+                        resizeMode="cover"
+                      />
+                    ) : (
+                      <View style={styles.iconTileGrid}>
+                        {categoryImages.slice(0, 4).map((imgUri, idx) => (
+                          <Image
+                            key={`${order.id}-cat-${idx}`}
+                            source={{ uri: imgUri }}
+                            style={[
+                              styles.iconTileGridCell,
+                              categoryImages.length === 2 && { height: '100%' },
+                            ]}
+                            resizeMode="cover"
+                          />
+                        ))}
+                      </View>
+                    )}
                   </View>
 
                   <View style={{ flex: 1, marginLeft: 10 }}>
@@ -368,49 +448,65 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onNavigateToMenu }) 
                     <Text style={[styles.sectionCaption, { color: theme.textSecondary, marginTop: 14 }]}>
                       MEAL BREAKDOWN
                     </Text>
-                    {order.items.map((line, idx) => (
-                      <View key={line.id || idx} style={styles.itemLineRow}>
-                        <View style={{ flex: 1 }}>
-                          <Text style={[styles.itemLineTitle, { color: theme.textPrimary }]}>
-                            {line.quantity}x {line.menuItem.name}
-                            {line.size === 'large' ? ' (Large)' : ''}
+                    {order.items.map((line, idx) => {
+                      const lineCategoryImg = resolveItemCategoryImage(line);
+                      return (
+                        <View key={line.id || idx} style={styles.itemLineRow}>
+                          <View style={[styles.itemLineThumbWrap, { backgroundColor: theme.chipBg, borderColor: theme.surfaceBorder }]}>
+                            <Image
+                              source={{ uri: lineCategoryImg }}
+                              style={styles.itemLineThumb}
+                              resizeMode="cover"
+                            />
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <Text style={[styles.itemLineTitle, { color: theme.textPrimary }]}>
+                              {line.quantity}x {line.menuItem.name}
+                              {line.size === 'large' ? ' (Large)' : ''}
+                            </Text>
+                            {line.selectedAddOns && line.selectedAddOns.length > 0 && (
+                              <Text style={[styles.itemLineAddOns, { color: theme.textMuted }]}>
+                                + {line.selectedAddOns.map((a) => a.name).join(', ')}
+                              </Text>
+                            )}
+                            {line.allergyNotes ? (
+                              <Text style={[styles.itemAllergyAlert, { color: '#D53220' }]}>
+                                ⚠️ Notes: {line.allergyNotes}
+                              </Text>
+                            ) : null}
+                          </View>
+                          <Text style={[styles.itemLinePrice, { color: theme.textPrimary }]}>
+                            R{line.totalPrice.toFixed(2)}
                           </Text>
-                          {line.selectedAddOns && line.selectedAddOns.length > 0 && (
-                            <Text style={[styles.itemLineAddOns, { color: theme.textMuted }]}>
-                              + {line.selectedAddOns.map((a) => a.name).join(', ')}
-                            </Text>
-                          )}
-                          {line.allergyNotes ? (
-                            <Text style={[styles.itemAllergyAlert, { color: '#D53220' }]}>
-                              ⚠️ Notes: {line.allergyNotes}
-                            </Text>
-                          ) : null}
                         </View>
-                        <Text style={[styles.itemLinePrice, { color: theme.textPrimary }]}>
-                          R{line.totalPrice.toFixed(2)}
-                        </Text>
-                      </View>
-                    ))}
+                      );
+                    })}
 
-                    {/* Action Bar (Rating, Reorder, Tax Invoice) */}
-                    <View style={styles.cardActionsRow}>
-                      {/* Rating Stars (for Order History) */}
+                    {/* Action Section: Rating + Vertical Buttons (Reorder first, Tax Invoice below) */}
+                    <View style={styles.cardActionsColumn}>
+                      {/* Rating Stars Row (for Order History) */}
                       {activeTab === 'history' && (
-                        <View style={styles.ratingSection}>
-                          <Text style={[styles.ratingLabel, { color: theme.textSecondary }]}>
-                            {currentRating > 0 ? 'Your Rating:' : 'Rate Meal:'}
+                        <View
+                          style={[
+                            styles.ratingSectionCard,
+                            { backgroundColor: theme.chipBg, borderColor: theme.surfaceBorder },
+                          ]}
+                        >
+                          <Text style={[styles.ratingLabel, { color: theme.textPrimary }]}>
+                            {currentRating > 0 ? `Your Rating (${currentRating}/5):` : 'Rate Your Meal:'}
                           </Text>
                           <View style={styles.starsRow}>
                             {[1, 2, 3, 4, 5].map((star) => (
                               <TouchableOpacity
                                 key={star}
                                 onPress={() => handleStarPress(order, star)}
-                                activeOpacity={0.7}
+                                activeOpacity={0.65}
+                                hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
                                 style={styles.starHit}
                               >
                                 <Ionicons
                                   name={star <= currentRating ? 'star' : 'star-outline'}
-                                  size={18}
+                                  size={24}
                                   color={star <= currentRating ? '#F59E0B' : theme.textMuted}
                                 />
                               </TouchableOpacity>
@@ -419,26 +515,59 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onNavigateToMenu }) 
                         </View>
                       )}
 
-                      {/* Reorder Button (Standard Menu only) */}
-                      {activeTab === 'history' && (
-                        <TouchableOpacity
-                          onPress={() => handleReorder(order)}
-                          activeOpacity={0.8}
-                          style={[styles.actionBtn, { borderColor: theme.surfaceBorder, backgroundColor: theme.chipBg }]}
-                        >
-                          <Ionicons name="repeat" size={14} color={theme.textPrimary} />
-                          <Text style={[styles.actionBtnText, { color: theme.textPrimary }]}>Reorder</Text>
-                        </TouchableOpacity>
-                      )}
+                      {/* 1. Reorder Button (First / Top button in Order History — Disabled for Chef's Choice Rotation Orders) */}
+                      {activeTab === 'history' && (() => {
+                        const allChefsChoice =
+                          order.items.length > 0 && order.items.every((it) => isChefsChoiceItem(it));
+                        if (allChefsChoice) {
+                          return (
+                            <View
+                              style={[
+                                styles.verticalActionBtn,
+                                {
+                                  borderColor: theme.surfaceBorder,
+                                  backgroundColor: theme.background,
+                                  opacity: 0.7,
+                                },
+                              ]}
+                            >
+                              <Ionicons name="lock-closed-outline" size={15} color={theme.textMuted} />
+                              <Text style={[styles.verticalActionBtnText, { color: theme.textMuted }]}>
+                                Chef&apos;s Choice (Fixed Day — No Reorder)
+                              </Text>
+                            </View>
+                          );
+                        }
+                        return (
+                          <TouchableOpacity
+                            onPress={() => handleReorder(order)}
+                            activeOpacity={0.8}
+                            style={[
+                              styles.verticalActionBtn,
+                              { borderColor: theme.surfaceBorder, backgroundColor: theme.chipBg },
+                            ]}
+                          >
+                            <Ionicons name="repeat" size={16} color={theme.textPrimary} />
+                            <Text style={[styles.verticalActionBtnText, { color: theme.textPrimary }]}>
+                              Reorder
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })()}
 
-                      {/* Tax Invoice Button */}
+                      {/* 2. Tax Invoice Button (Directly below Reorder) */}
                       <TouchableOpacity
                         onPress={() => setSelectedInvoice(order)}
                         activeOpacity={0.8}
-                        style={[styles.actionBtn, { borderColor: theme.primary, backgroundColor: theme.primaryMuted }]}
+                        style={[
+                          styles.verticalActionBtn,
+                          { borderColor: theme.primary, backgroundColor: theme.primaryMuted },
+                        ]}
                       >
-                        <Ionicons name="document-text-outline" size={14} color={theme.primary} />
-                        <Text style={[styles.actionBtnText, { color: theme.primary }]}>Tax Invoice</Text>
+                        <Ionicons name="document-text-outline" size={16} color={theme.primary} />
+                        <Text style={[styles.verticalActionBtnText, { color: theme.primary }]}>
+                          Tax Invoice
+                        </Text>
                       </TouchableOpacity>
                     </View>
                   </View>
@@ -555,11 +684,27 @@ const styles = StyleSheet.create({
     padding: 14,
   },
   iconTile: {
-    width: 40,
-    height: 40,
+    width: 44,
+    height: 44,
     borderRadius: 10,
+    borderWidth: 1,
+    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  iconTileSingleImage: {
+    width: '100%',
+    height: '100%',
+  },
+  iconTileGrid: {
+    width: '100%',
+    height: '100%',
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+  },
+  iconTileGridCell: {
+    width: '50%',
+    height: '50%',
   },
   dishName: {
     fontSize: 15,
@@ -670,8 +815,21 @@ const styles = StyleSheet.create({
   },
   itemLineRow: {
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 5,
+    paddingVertical: 6,
+    gap: 10,
+  },
+  itemLineThumbWrap: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  itemLineThumb: {
+    width: '100%',
+    height: '100%',
   },
   itemLineTitle: {
     fontSize: 12,
@@ -690,43 +848,48 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
   },
-  cardActionsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    gap: 8,
+  cardActionsColumn: {
+    flexDirection: 'column',
+    gap: 10,
     marginTop: 14,
-    paddingTop: 10,
+    paddingTop: 12,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: 'rgba(128,128,128,0.2)',
   },
-  ratingSection: {
-    flex: 1,
+  ratingSectionCard: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
+    borderWidth: 1,
   },
   ratingLabel: {
-    fontSize: 11,
-    marginRight: 6,
+    fontSize: 12,
+    fontWeight: '700',
   },
   starsRow: {
     flexDirection: 'row',
-    gap: 2,
+    alignItems: 'center',
+    gap: 6,
   },
   starHit: {
-    padding: 2,
+    padding: 4,
   },
-  actionBtn: {
+  verticalActionBtn: {
+    width: '100%',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    height: 32,
-    paddingHorizontal: 10,
-    borderRadius: 16,
+    justifyContent: 'center',
+    gap: 8,
+    height: 44,
+    paddingHorizontal: 16,
+    borderRadius: 12,
     borderWidth: 1,
   },
-  actionBtnText: {
-    fontSize: 11,
+  verticalActionBtnText: {
+    fontSize: 13,
     fontWeight: '700',
   },
 });

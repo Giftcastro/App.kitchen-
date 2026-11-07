@@ -6,6 +6,7 @@ import {
   CartItem,
   OrderStatus,
   CycleWeekConfig,
+  CycleWeekPlan,
   CycleDayPlan,
   CorporateAccount,
   CompanyDomain,
@@ -28,7 +29,6 @@ export async function fetchCategoriesFromDb(): Promise<MenuCategory[]> {
   const { data, error } = await supabase
     .from('menu_categories')
     .select('*')
-    .eq('is_active', true)
     .order('display_order', { ascending: true });
 
   if (error || !data) {
@@ -55,8 +55,7 @@ export async function fetchMenuItemsFromDb(): Promise<MenuItem[]> {
 
   const { data, error } = await supabase
     .from('menu_items')
-    .select('*, menu_categories(name)')
-    .eq('is_available', true)
+    .select('*, menu_categories(name, add_ons, hero_image_url)')
     .order('name', { ascending: true });
 
   if (error || !data) {
@@ -67,6 +66,9 @@ export async function fetchMenuItemsFromDb(): Promise<MenuItem[]> {
   return data.map((row: any) => {
     const standardPrice = parseFloat(row.price_regular || row.price || '80');
     const largePrice = row.price_large ? parseFloat(row.price_large) : undefined;
+    const catAddOns = Array.isArray(row.menu_categories?.add_ons)
+      ? row.menu_categories.add_ons
+      : [];
 
     return {
       id: row.id,
@@ -80,6 +82,7 @@ export async function fetchMenuItemsFromDb(): Promise<MenuItem[]> {
         standard: standardPrice,
         large: largePrice,
       },
+      addOns: catAddOns,
       categoryName: row.menu_categories?.name || undefined,
       menuType: row.menu_type || 'standard',
       isAvailable: row.is_available ?? true,
@@ -117,6 +120,49 @@ export async function fetchCycleRotationsFromDb(): Promise<CycleWeekConfig[]> {
   }));
 }
 
+export async function fetchAllCycleDayPlansFromDb(): Promise<CycleWeekPlan[]> {
+  if (!isSupabaseConfigured()) return [];
+
+  const { data, error } = await supabase
+    .from('cycle_day_plans')
+    .select('*')
+    .order('week_number', { ascending: true });
+
+  if (error || !data || data.length === 0) {
+    return [];
+  }
+
+  const dayOrder: Record<string, number> = {
+    Monday: 1,
+    Tuesday: 2,
+    Wednesday: 3,
+    Thursday: 4,
+    Friday: 5,
+  };
+
+  const weekMap = new Map<number, CycleDayPlan[]>();
+  data.forEach((row: any) => {
+    const wk = Number(row.week_number) || 1;
+    if (!weekMap.has(wk)) weekMap.set(wk, []);
+    weekMap.get(wk)!.push({
+      day: row.day_name,
+      main_meal: row.main_meal || '',
+      vegetarian_meal: row.vegetarian_meal || '',
+      healthy_meal: row.healthy_meal || '',
+      curry_of_the_day: row.curry_of_the_day || '',
+      gourmet_sandwich: row.gourmet_sandwich || '',
+    });
+  });
+
+  const result: CycleWeekPlan[] = [];
+  for (const [week, days] of weekMap.entries()) {
+    days.sort((a, b) => (dayOrder[a.day] || 99) - (dayOrder[b.day] || 99));
+    result.push({ week, days });
+  }
+  result.sort((a, b) => a.week - b.week);
+  return result;
+}
+
 export async function fetchCycleDayPlansFromDb(weekNumber: number): Promise<CycleDayPlan[]> {
   if (!isSupabaseConfigured()) return [];
 
@@ -147,17 +193,35 @@ export async function updateCycleDayPlanInDb(
   if (!isSupabaseConfigured()) return false;
 
   const dbUpdates: any = {};
-  if (updates.main_meal) dbUpdates.main_meal = updates.main_meal;
-  if (updates.vegetarian_meal) dbUpdates.vegetarian_meal = updates.vegetarian_meal;
-  if (updates.healthy_meal) dbUpdates.healthy_meal = updates.healthy_meal;
-  if (updates.curry_of_the_day) dbUpdates.curry_of_the_day = updates.curry_of_the_day;
-  if (updates.gourmet_sandwich) dbUpdates.gourmet_sandwich = updates.gourmet_sandwich;
+  if (updates.main_meal !== undefined) dbUpdates.main_meal = updates.main_meal;
+  if (updates.vegetarian_meal !== undefined) dbUpdates.vegetarian_meal = updates.vegetarian_meal;
+  if (updates.healthy_meal !== undefined) dbUpdates.healthy_meal = updates.healthy_meal;
+  if (updates.curry_of_the_day !== undefined) dbUpdates.curry_of_the_day = updates.curry_of_the_day;
+  if (updates.gourmet_sandwich !== undefined) dbUpdates.gourmet_sandwich = updates.gourmet_sandwich;
   dbUpdates.updated_at = new Date().toISOString();
 
   const { error } = await supabase
     .from('cycle_day_plans')
     .update(dbUpdates)
     .match({ week_number: weekNumber, day_name: dayName });
+
+  return !error;
+}
+
+export async function updateCycleRotationInDb(
+  weekNumber: number,
+  updates: { title?: string; description?: string }
+): Promise<boolean> {
+  if (!isSupabaseConfigured()) return false;
+
+  const dbUpdates: any = {};
+  if (updates.title !== undefined) dbUpdates.title = updates.title;
+  if (updates.description !== undefined) dbUpdates.description = updates.description;
+
+  const { error } = await supabase
+    .from('cycle_rotations')
+    .update(dbUpdates)
+    .eq('week_number', weekNumber);
 
   return !error;
 }
@@ -199,27 +263,38 @@ function mapDbOrderToHistoryItem(ord: any, profile?: any): OrderHistoryItem {
     deliverySlot: ord.delivery_slot || '12:00 PM Sharp',
     deliveryFloor: ord.delivery_floor || (profile?.delivery_floor || 'Floor 3 (Reception Pantry)'),
     companyLocation: location,
-    items: (ord.order_items || []).map((item: any) => ({
-      id: item.id,
-      menuItem: {
-        id: item.menu_item_id || item.id,
-        categoryId: 'cat_standard',
-        name: item.dish_name || 'Standard Dish',
-        description: '',
-        ingredients: '',
-        dietaryTags: [],
-        price: parseFloat(item.unit_price || '80'),
-        menuType: 'standard',
-        isAvailable: true,
-      },
-      quantity: item.quantity,
-      size: item.size || 'standard',
-      selectedAddOns: item.selected_add_ons || [],
-      allergyNotes: item.allergy_notes,
-      targetDeliveryDate: ord.target_delivery_date,
-      unitPrice: parseFloat(item.unit_price || '80'),
-      totalPrice: parseFloat(item.total_price || '80'),
-    })),
+    items: (ord.order_items || []).map((item: any) => {
+      const dishName = item.dish_name || 'Standard Dish';
+      const lowerDish = dishName.toLowerCase();
+      const isChefsChoice =
+        !item.menu_item_id &&
+        (lowerDish.includes("chef's") ||
+          lowerDish.includes('chef’s') ||
+          lowerDish.includes('curry of the day') ||
+          lowerDish.includes('gourmet sandwich of the day'));
+      return {
+        id: item.id,
+        menuItem: {
+          id: item.menu_item_id || (isChefsChoice ? `chef_${item.id}` : item.id),
+          categoryId: isChefsChoice ? 'cat_chefs_choice' : 'cat_standard',
+          categoryName: isChefsChoice ? "Chef's Choice" : undefined,
+          name: dishName,
+          description: '',
+          ingredients: '',
+          dietaryTags: [],
+          price: parseFloat(item.unit_price || '80'),
+          menuType: isChefsChoice ? ('chefs_choice' as const) : ('standard' as const),
+          isAvailable: true,
+        },
+        quantity: item.quantity,
+        size: item.size || 'standard',
+        selectedAddOns: item.selected_add_ons || [],
+        allergyNotes: item.allergy_notes,
+        targetDeliveryDate: ord.target_delivery_date,
+        unitPrice: parseFloat(item.unit_price || '80'),
+        totalPrice: parseFloat(item.total_price || '80'),
+      };
+    }),
     itemSubtotal: parseFloat(ord.item_subtotal || '0'),
     discountType: ord.discount_type || 'percentage',
     discountValue: parseFloat(ord.discount_value || '0'),
@@ -400,7 +475,12 @@ export async function createOrderInDb(
   // Insert line items
   const itemsToInsert = order.items.map((item) => ({
     order_id: orderId,
-    menu_item_id: item.menuItem.id.startsWith('dish_') ? null : item.menuItem.id,
+    menu_item_id:
+      item.menuItem.id.startsWith('dish_') ||
+      item.menuItem.id.startsWith('chef_') ||
+      item.menuItem.menuType === 'chefs_choice'
+        ? null
+        : item.menuItem.id,
     dish_name: item.menuItem.name,
     quantity: item.quantity,
     unit_price: item.unitPrice,

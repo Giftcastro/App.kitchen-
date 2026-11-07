@@ -57,6 +57,7 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
     menuItems,
     categories: allCategories,
     cycleWeeks,
+    cyclePlans,
     activeCycleWeekNumber,
   } = useCart();
   const { hasPromptedDeliveryDate, markDeliveryDatePrompted } = useAuth();
@@ -108,10 +109,10 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
   // Generate or retrieve dishes matching the active menu type & date (dynamically calculating cycle week)
   const effectiveDishes = useMemo(() => {
     if (activeMenuType === 'chefs_choice') {
-      return getChefsChoiceDishesForDate(activeCycleWeekNumber || 1, selectedDate);
+      return getChefsChoiceDishesForDate(activeCycleWeekNumber || 1, selectedDate, cyclePlans);
     }
     return menuItems.filter((dish) => dish.menuType === 'standard' && dish.isAvailable !== false);
-  }, [activeMenuType, activeCycleWeekNumber, selectedDate, menuItems]);
+  }, [activeMenuType, activeCycleWeekNumber, selectedDate, menuItems, cyclePlans]);
 
   // Dynamically compute the active cycle week based on the selected target date
   const currentWeekNumber = useMemo(() => {

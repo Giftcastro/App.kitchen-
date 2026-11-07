@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
@@ -15,6 +15,7 @@ import { BlurView } from 'expo-blur';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeContext';
 import { DeliveryDateOption } from '../types';
+import { generateWeekdayOptions } from '../utils/sastTime';
 
 interface DeliveryDateModalProps {
   visible: boolean;
@@ -34,19 +35,33 @@ export const DeliveryDateModal: React.FC<DeliveryDateModalProps> = ({
   canDismiss = true,
 }) => {
   const { theme, isDark } = useTheme();
+
+  // Resolve available orderable weekdays (matching AllergyModal "Choosing a delivery day")
+  const orderableDates = useMemo(() => {
+    const source =
+      deliveryDates && deliveryDates.length > 0
+        ? deliveryDates
+        : generateWeekdayOptions(undefined, 14);
+    const available = source.filter((d) => d.isAvailable && !d.isLocked);
+    return available.length > 0 ? available.slice(0, 10) : source.slice(0, 10);
+  }, [deliveryDates]);
+
   const [tentativeDate, setTentativeDate] = useState<string>(selectedDate);
 
   // Sync tentative selection whenever modal opens or active date changes
   useEffect(() => {
-    if (selectedDate) {
-      setTentativeDate(selectedDate);
-    } else if (deliveryDates.length > 0) {
-      const firstAvailable = deliveryDates.find((d) => d.isAvailable);
+    const matchedValid = orderableDates.find(
+      (d) => d.dateString === selectedDate && d.isAvailable && !d.isLocked
+    );
+    if (matchedValid) {
+      setTentativeDate(matchedValid.dateString);
+    } else if (orderableDates.length > 0) {
+      const firstAvailable = orderableDates.find((d) => d.isAvailable) || orderableDates[0];
       if (firstAvailable) {
         setTentativeDate(firstAvailable.dateString);
       }
     }
-  }, [selectedDate, visible, deliveryDates]);
+  }, [selectedDate, visible, orderableDates]);
 
   const handleSelect = (option: DeliveryDateOption) => {
     if (option.isLocked) {
@@ -61,7 +76,10 @@ export const DeliveryDateModal: React.FC<DeliveryDateModalProps> = ({
     }
   };
 
-  const selectedOption = deliveryDates.find((d) => d.dateString === tentativeDate);
+  const selectedOption =
+    orderableDates.find((d) => d.dateString === tentativeDate) ||
+    deliveryDates.find((d) => d.dateString === tentativeDate) ||
+    orderableDates[0];
 
   return (
     <Modal
@@ -125,16 +143,13 @@ export const DeliveryDateModal: React.FC<DeliveryDateModalProps> = ({
             This sets the default delivery day for everything you add to your basket. You can change it any time.
           </Text>
 
-          {/* 3. 2-Column Responsive Grid of Dates (Up to 2 Weeks / 10 Weekdays) */}
-          <ScrollView
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.datesGrid}
-          >
-            {deliveryDates.slice(0, 10).map((option) => {
+          {/* 3. 2-Column Responsive Grid of Available Dates (Up to 2 Weeks in Advance) */}
+          <View style={styles.datesGrid}>
+            {orderableDates.map((option) => {
               const isSelected = tentativeDate === option.dateString;
               const isLocked = option.isLocked;
 
-              // Format date label as "Wednesday, 09 Sep"
+              // Format date label as "Wed, 11 Nov"
               const dayPadded = String(option.dayNumber).padStart(2, '0');
               const formattedLabel = `${option.dayName}, ${dayPadded} ${option.monthName}`;
 
@@ -183,7 +198,7 @@ export const DeliveryDateModal: React.FC<DeliveryDateModalProps> = ({
                 </TouchableOpacity>
               );
             })}
-          </ScrollView>
+          </View>
 
           {/* 4. Cutoff Notice for Tentative Day */}
           {selectedOption && (
@@ -308,7 +323,14 @@ const styles = StyleSheet.create({
     marginBottom: 16,
     paddingHorizontal: 6,
   },
+  datesScroll: {
+    width: '100%',
+    alignSelf: 'stretch',
+    maxHeight: 295,
+    flexGrow: 0,
+  },
   datesGrid: {
+    width: '100%',
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'space-between',

@@ -690,23 +690,33 @@ export function getWeekdayNameFromDate(dateString: string): 'Monday' | 'Tuesday'
 export function getCycleWeekForDate(baseWeekNumber: number = 1, targetDateString?: string): number {
   if (!targetDateString) return baseWeekNumber;
   try {
-    const today = new Date();
-    // Normalize to midnight
-    const todayMidnight = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    const now = new Date();
+    const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const parts = targetDateString.split('-');
     if (parts.length !== 3) return baseWeekNumber;
     const targetMidnight = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
 
-    // Calculate day difference
-    const diffTime = targetMidnight.getTime() - todayMidnight.getTime();
-    const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
-
-    // Today's day of week (0 = Sunday, 1 = Monday, ...)
-    const todayDay = today.getDay();
+    // Today's day of week (0 = Sunday, 1 = Monday, ..., 6 = Saturday)
+    const todayDay = now.getDay();
     const daysSinceMonday = todayDay === 0 ? 6 : todayDay - 1;
+    const currentWeekMonday = new Date(
+      todayMidnight.getFullYear(),
+      todayMidnight.getMonth(),
+      todayMidnight.getDate() - daysSinceMonday
+    );
 
-    // Week offset from current Monday
-    const weekOffset = Math.floor((diffDays + daysSinceMonday) / 7);
+    // Once Thursday 11:59 AM cutoff has passed (or on Fri/Sat/Sun), the current calendar week has no orderable days left,
+    // so the active base rotation week applies to the upcoming Monday-Friday ordering week.
+    const isCurrentWeekClosed =
+      daysSinceMonday > 3 ||
+      (daysSinceMonday === 3 && (now.getHours() > 11 || (now.getHours() === 11 && now.getMinutes() >= 59)));
+
+    const anchorMonday = isCurrentWeekClosed
+      ? new Date(currentWeekMonday.getFullYear(), currentWeekMonday.getMonth(), currentWeekMonday.getDate() + 7)
+      : currentWeekMonday;
+
+    const diffDays = Math.round((targetMidnight.getTime() - anchorMonday.getTime()) / (1000 * 60 * 60 * 24));
+    const weekOffset = Math.floor(diffDays / 7);
 
     // Compute cycle week in 1..8 range
     const effectiveWeek = (((baseWeekNumber - 1) + Math.max(0, weekOffset)) % 8) + 1;
@@ -716,10 +726,16 @@ export function getCycleWeekForDate(baseWeekNumber: number = 1, targetDateString
   }
 }
 
-// Generate the 5 Chef's Choice dishes for a given week and date
-export function getChefsChoiceDishesForDate(baseWeekNumber: number, dateString: string): MenuItem[] {
+// Generate the 5 Chef's Choice dishes for a given week and date (using live DB cycle plans when provided)
+export function getChefsChoiceDishesForDate(
+  baseWeekNumber: number,
+  dateString: string,
+  customCyclePlans?: CycleWeekPlan[]
+): MenuItem[] {
   const weekNumber = getCycleWeekForDate(baseWeekNumber, dateString);
-  const weekData = EIGHT_WEEK_CYCLE_DATA.find((w) => w.week === weekNumber) || EIGHT_WEEK_CYCLE_DATA[0];
+  const sourcePlans =
+    customCyclePlans && customCyclePlans.length > 0 ? customCyclePlans : EIGHT_WEEK_CYCLE_DATA;
+  const weekData = sourcePlans.find((w) => w.week === weekNumber) || sourcePlans[0] || EIGHT_WEEK_CYCLE_DATA[0];
   const weekday = getWeekdayNameFromDate(dateString);
   const dayPlan = weekData.days.find((d) => d.day === weekday) || weekData.days[0];
 
@@ -1017,21 +1033,77 @@ export const MENU_CATEGORIES: MenuCategory[] = [
  * Returns the hero image associated with a given category ID or category name.
  * Every item in a category displays its category's hero image in popups and post-add previews.
  */
-export function getCategoryHeroImage(categoryId?: string, categoryName?: string): string {
-  if (!categoryId && !categoryName) {
+export function getCategoryHeroImage(categoryId?: string, categoryName?: string, dishName?: string): string {
+  const catIdLower = (categoryId || '').toLowerCase();
+  const catNameLower = (categoryName || '').toLowerCase();
+  const dishLower = (dishName || '').toLowerCase();
+
+  if (!catIdLower && !catNameLower && !dishLower) {
     return 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=1200&auto=format&fit=crop&q=80';
   }
-  const byId = MENU_CATEGORIES.find((c) => c.id === categoryId);
+
+  const byId = MENU_CATEGORIES.find((c) => c.id.toLowerCase() === catIdLower);
   if (byId?.heroImage) return byId.heroImage;
 
   const byName = MENU_CATEGORIES.find(
     (c) =>
-      c.name.toLowerCase() === (categoryName || '').toLowerCase() ||
-      c.slug.toLowerCase() === (categoryId || '').toLowerCase()
+      c.name.toLowerCase() === catNameLower ||
+      c.slug.toLowerCase() === catIdLower ||
+      (catNameLower.length > 2 && c.name.toLowerCase().includes(catNameLower)) ||
+      (catNameLower.length > 2 && catNameLower.includes(c.name.toLowerCase()))
   );
   if (byName?.heroImage) return byName.heroImage;
 
-  if (categoryId?.includes('chef') || categoryName?.toLowerCase().includes('chef')) {
+  // Match by dish name in MENU_ITEMS if categoryId was a database UUID
+  if (dishLower) {
+    const matchedDish = MENU_ITEMS.find((m) => m.name.toLowerCase() === dishLower);
+    if (matchedDish) {
+      const cat = MENU_CATEGORIES.find((c) => c.id === matchedDish.categoryId);
+      if (cat?.heroImage) return cat.heroImage;
+    }
+  }
+
+  const combined = `${catIdLower} ${catNameLower} ${dishLower}`;
+  if (combined.includes('italy') || combined.includes('pasta') || combined.includes('lasagne') || combined.includes('penne') || combined.includes('spaghetti') || combined.includes('ravioli')) {
+    return 'https://images.unsplash.com/photo-1551183053-bf91a1d81141?w=1200&auto=format&fit=crop&q=80';
+  }
+  if (combined.includes('salad')) {
+    return 'https://images.unsplash.com/photo-1512621776951-a57141f2eefd?w=1200&auto=format&fit=crop&q=80';
+  }
+  if (combined.includes('poke')) {
+    return 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=1200&auto=format&fit=crop&q=80';
+  }
+  if (combined.includes('stir fry') || combined.includes('stir-fry')) {
+    return 'https://images.unsplash.com/photo-1512058564366-18510be2db19?w=1200&auto=format&fit=crop&q=80';
+  }
+  if (combined.includes('wrap')) {
+    return 'https://images.unsplash.com/photo-1626700051175-6818013e1d4f?w=1200&auto=format&fit=crop&q=80';
+  }
+  if (combined.includes('sandwich') || combined.includes('panini') || combined.includes('baguette')) {
+    return 'https://images.unsplash.com/photo-1528735602780-2552fd46c7af?w=1200&auto=format&fit=crop&q=80';
+  }
+  if (combined.includes('hot dog') || combined.includes('hot-dog')) {
+    return 'https://images.unsplash.com/photo-1619740455993-9e612b1af08a?w=1200&auto=format&fit=crop&q=80';
+  }
+  if (combined.includes('burger')) {
+    return 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=1200&auto=format&fit=crop&q=80';
+  }
+  if (combined.includes('side') || combined.includes('sauce') || combined.includes('wedge')) {
+    return 'https://images.unsplash.com/photo-1541592106381-b31e9677c0e5?w=1200&auto=format&fit=crop&q=80';
+  }
+  if (combined.includes('fitness')) {
+    return 'https://images.unsplash.com/photo-1547496502-affa22d38842?w=1200&auto=format&fit=crop&q=80';
+  }
+  if (combined.includes('soup')) {
+    return 'https://images.unsplash.com/photo-1547592166-23ac45744acd?w=1200&auto=format&fit=crop&q=80';
+  }
+  if (combined.includes('ramen')) {
+    return 'https://images.unsplash.com/photo-1569718212165-3a8278d5f624?w=1200&auto=format&fit=crop&q=80';
+  }
+  if (combined.includes('vegan')) {
+    return 'https://images.unsplash.com/photo-1540420773420-3366772f4999?w=1200&auto=format&fit=crop&q=80';
+  }
+  if (combined.includes('chef')) {
     return 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=1200&auto=format&fit=crop&q=80';
   }
 

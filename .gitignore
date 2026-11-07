@@ -42,8 +42,9 @@ yarn-error.*
 /ios
 /android
 
-# Project documentation & architecture models (local only - untracked)
+# Project documentation & architecture models (local only - untracked, except test.md)
 *.md
+!test.md
 PROJECT.md
 PROJECT_V1_MODEL.md
 SUPABASE_PRO_AND_AUTH_GUIDE.md
