@@ -16,10 +16,7 @@ import { BlurView } from 'expo-blur';
 import { useTheme } from '../../theme/ThemeContext';
 import { useCart } from '../../context/CartContext';
 import { CorporateAccount } from '../../types';
-import {
-  adminUpdateCompanyInDb,
-  sendBroadcastMessageToDb,
-} from '../../services/supabaseDataService';
+import { sendBroadcastMessageToDb } from '../../services/supabaseDataService';
 
 interface ExtendedCompany extends CorporateAccount {
   isActive?: boolean;
@@ -31,30 +28,60 @@ interface ExtendedCompany extends CorporateAccount {
 
 export const AdminCompaniesTab: React.FC = () => {
   const { theme, isDark } = useTheme();
-  const { corporateAccounts, addCorporateAccount, updateCorporateAccountDiscount, refreshBroadcasts } = useCart();
+  const {
+    corporateAccounts,
+    addCorporateAccount,
+    updateCorporateAccountDiscount,
+    updateCorporateAccountDetails,
+    refreshBroadcasts,
+  } = useCart();
+
+  // Track which company cards are expanded (compressed by default, like OrdersScreen)
+  const [expandedCompanyIds, setExpandedCompanyIds] = useState<Set<string>>(new Set());
+
+  const toggleCompanyExpand = (companyId: string) => {
+    setExpandedCompanyIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(companyId)) {
+        next.delete(companyId);
+      } else {
+        next.add(companyId);
+      }
+      return next;
+    });
+  };
 
   // Local state initialized from corporateAccounts with fallback extensions
   const [companies, setCompanies] = useState<ExtendedCompany[]>(() =>
     corporateAccounts.map((c) => ({
       ...c,
-      isActive: true,
-      billingEmail: `accounts@${c.companyName.toLowerCase().replace(/[^a-z0-9]/g, '')}.co.za`,
-      mealSubsidyAmount: 0.0,
-      deliveryFeeMode: 'distance',
-      flatFeeAmount: 0.0,
+      isActive: c.isActive !== false,
+      billingEmail:
+        c.billingEmail || `accounts@${c.companyName.toLowerCase().replace(/[^a-z0-9]/g, '')}.co.za`,
+      mealSubsidyAmount: c.mealSubsidyAmount ?? 0.0,
+      deliveryFeeMode: c.deliveryFeeMode || 'distance',
+      flatFeeAmount: c.flatFeeAmount ?? 20.0,
     }))
   );
 
   useEffect(() => {
     if (corporateAccounts.length > 0) {
-      setCompanies(corporateAccounts.map((c) => ({
-        ...c,
-        isActive: true,
-        billingEmail: `accounts@${c.companyName.toLowerCase().replace(/[^a-z0-9]/g, '')}.co.za`,
-        mealSubsidyAmount: 0.0,
-        deliveryFeeMode: 'distance',
-        flatFeeAmount: 0.0,
-      })));
+      setCompanies((prev) =>
+        corporateAccounts.map((c) => {
+          const existing = prev.find((p) => p.id === c.id);
+          return {
+            ...c,
+            isActive: c.isActive ?? existing?.isActive ?? true,
+            billingEmail:
+              c.billingEmail ||
+              existing?.billingEmail ||
+              `accounts@${c.companyName.toLowerCase().replace(/[^a-z0-9]/g, '')}.co.za`,
+            mealSubsidyAmount: c.mealSubsidyAmount ?? existing?.mealSubsidyAmount ?? 0.0,
+            deliveryFeeMode: c.deliveryFeeMode || existing?.deliveryFeeMode || 'distance',
+            flatFeeAmount: c.flatFeeAmount ?? existing?.flatFeeAmount ?? 20.0,
+          };
+        })
+      );
     }
   }, [corporateAccounts]);
 
@@ -65,16 +92,21 @@ export const AdminCompaniesTab: React.FC = () => {
   const [discountTypeInput, setDiscountTypeInput] = useState<'percentage' | 'fixed_zar' | 'none'>('percentage');
   const [discountValInput, setDiscountValInput] = useState('');
 
-  // Delivery Fee Modal
+  // Delivery Fee Modal (with customizable Flat Fee)
   const [isDeliveryFeeModalOpen, setIsDeliveryFeeModalOpen] = useState(false);
+  const [selectedFeeMode, setSelectedFeeMode] = useState<'free' | 'flat' | 'distance'>('distance');
   const [flatFeeInput, setFlatFeeInput] = useState('20.00');
 
-  // Add Company Modal
+  // Add Company Modal (with multiple office locations)
   const [isAddCompanyModalOpen, setIsAddCompanyModalOpen] = useState(false);
   const [newCompanyName, setNewCompanyName] = useState('');
   const [newBillingEmail, setNewBillingEmail] = useState('');
-  const [newLocationAddress, setNewLocationAddress] = useState('');
+  const [newLocations, setNewLocations] = useState<string[]>(['']);
   const [newDistanceKm, setNewDistanceKm] = useState('10.0');
+
+  // Manage Locations Modal for existing company
+  const [isLocationsModalOpen, setIsLocationsModalOpen] = useState(false);
+  const [editingLocationsList, setEditingLocationsList] = useState<string[]>(['']);
 
   // Open Financials Modal
   const handleOpenFinancials = (company: ExtendedCompany) => {
@@ -106,10 +138,15 @@ export const AdminCompaniesTab: React.FC = () => {
     setCompanies(updatedCompanies);
     setIsFinancialsModalOpen(false);
 
-    // Persist discount & financials to Supabase DB
+    // Persist discount & financials to Supabase DB + CartContext
     const effectiveType = discountTypeInput === 'fixed_zar' ? 'fixed_zar' : 'percentage';
     const effectiveVal = discountTypeInput === 'none' ? 0 : discountVal;
     await updateCorporateAccountDiscount(editingCompany.id, effectiveType, effectiveVal);
+    await updateCorporateAccountDetails(editingCompany.id, {
+      mealSubsidyAmount: subsidy,
+      discountType: effectiveType,
+      discountValue: effectiveVal,
+    });
 
     const discountSummary =
       discountTypeInput === 'percentage'
@@ -136,13 +173,20 @@ export const AdminCompaniesTab: React.FC = () => {
   // Open Delivery Fee Modal
   const handleOpenDeliveryFee = (company: ExtendedCompany) => {
     setEditingCompany(company);
-    setFlatFeeInput(String(company.flatFeeAmount || 20.0));
+    setSelectedFeeMode(company.deliveryFeeMode || 'distance');
+    setFlatFeeInput(
+      company.flatFeeAmount && company.flatFeeAmount > 0
+        ? company.flatFeeAmount.toFixed(2)
+        : '20.00'
+    );
     setIsDeliveryFeeModalOpen(true);
   };
 
-  const handleSelectDeliveryFeeMode = async (mode: 'free' | 'flat' | 'distance') => {
+  const handleSaveDeliveryFeeMode = async (overrideMode?: 'free' | 'flat' | 'distance') => {
     if (!editingCompany) return;
-    const flat = mode === 'flat' ? parseFloat(flatFeeInput) || 20.0 : 0;
+    const mode = overrideMode || selectedFeeMode;
+    const parsedFlat = parseFloat(flatFeeInput);
+    const flat = mode === 'flat' ? (isNaN(parsedFlat) || parsedFlat < 0 ? 20.0 : parsedFlat) : 0;
 
     setCompanies((prev) =>
       prev.map((c) =>
@@ -151,18 +195,52 @@ export const AdminCompaniesTab: React.FC = () => {
     );
     setIsDeliveryFeeModalOpen(false);
 
-    await adminUpdateCompanyInDb(editingCompany.id, {
-      distanceKm: mode === 'free' ? 0 : editingCompany.distanceKm,
+    await updateCorporateAccountDetails(editingCompany.id, {
+      deliveryFeeMode: mode,
+      flatFeeAmount: flat,
+      distanceKm: mode === 'free' ? 0 : editingCompany.distanceKm || 10,
     });
 
     const summary =
       mode === 'free'
         ? 'Free Delivery'
         : mode === 'flat'
-        ? `Flat Fee of R${flat.toFixed(2)}`
+        ? `Custom Flat Fee of R${flat.toFixed(2)}`
         : `Distance Tiers (${editingCompany.distanceKm.toFixed(1)} km)`;
 
     Alert.alert('Delivery Fee Updated', `${editingCompany.companyName} delivery setting updated to: ${summary}.`);
+  };
+
+  // Open Manage Locations Modal for an existing company
+  const handleOpenManageLocations = (company: ExtendedCompany) => {
+    setEditingCompany(company);
+    setEditingLocationsList(
+      company.locations && company.locations.length > 0 ? [...company.locations] : ['']
+    );
+    setIsLocationsModalOpen(true);
+  };
+
+  const handleSaveLocations = async () => {
+    if (!editingCompany) return;
+    const cleaned = editingLocationsList.map((l) => l.trim()).filter(Boolean);
+    if (cleaned.length === 0) {
+      Alert.alert('Location Required', 'Please specify at least one delivery office location.');
+      return;
+    }
+
+    setCompanies((prev) =>
+      prev.map((c) => (c.id === editingCompany.id ? { ...c, locations: cleaned } : c))
+    );
+    setIsLocationsModalOpen(false);
+
+    await updateCorporateAccountDetails(editingCompany.id, {
+      locations: cleaned,
+    });
+
+    Alert.alert(
+      'Office Locations Updated 📍',
+      `${editingCompany.companyName} now has ${cleaned.length} registered delivery location(s).`
+    );
   };
 
   // Toggle Suspend / Activate
@@ -182,58 +260,68 @@ export const AdminCompaniesTab: React.FC = () => {
             setCompanies((prev) =>
               prev.map((c) => (c.id === company.id ? { ...c, isActive: !isCurrentlyActive } : c))
             );
-            await adminUpdateCompanyInDb(company.id, { isActive: !isCurrentlyActive });
+            await updateCorporateAccountDetails(company.id, { isActive: !isCurrentlyActive });
           },
         },
       ]
     );
   };
 
-  // Add Company
+  // Add Company with Multiple Locations
   const handleAddCompany = async () => {
     if (!newCompanyName.trim()) {
       Alert.alert('Error', 'Please enter a valid company name.');
       return;
     }
     const cleanDomain = `${newCompanyName.toLowerCase().replace(/[^a-z0-9]/g, '')}.co.za`;
-    const cleanLoc = newLocationAddress.trim() || 'Head Office Reception';
+    const validLocations = newLocations.map((l) => l.trim()).filter(Boolean);
+    const finalLocations = validLocations.length > 0 ? validLocations : ['Head Office Reception'];
     const dist = parseFloat(newDistanceKm) || 12.0;
+    const billing = newBillingEmail.trim() || `accounts@${cleanDomain}`;
 
     const created = await addCorporateAccount(
       newCompanyName.trim(),
       cleanDomain,
-      [cleanLoc],
+      finalLocations,
       dist,
       'percentage',
-      0
+      0,
+      billing,
+      'distance',
+      20
     );
 
     const newComp: ExtendedCompany = {
       ...created,
+      locations: finalLocations,
       isActive: true,
-      billingEmail: newBillingEmail.trim() || `accounts@${cleanDomain}`,
+      billingEmail: billing,
       mealSubsidyAmount: 0,
       deliveryFeeMode: 'distance',
-      flatFeeAmount: 0,
+      flatFeeAmount: 20,
     };
     setCompanies((prev) => [...prev, newComp]);
     setIsAddCompanyModalOpen(false);
     setNewCompanyName('');
     setNewBillingEmail('');
-    setNewLocationAddress('');
-    Alert.alert('Company Added', `${newComp.companyName} has been enrolled.`);
+    setNewLocations(['']);
+    setNewDistanceKm('10.0');
+    Alert.alert(
+      'Company Enrolled ✓',
+      `${newComp.companyName} has been enrolled with ${finalLocations.length} delivery location(s).`
+    );
   };
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       {/* Top Banner with + Add Company button */}
       <View style={styles.topHeader}>
-        <View style={{ flex: 1 }}>
+        <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={[styles.headerTitle, { color: theme.textPrimary }]}>
             Corporate Directory
           </Text>
           <Text style={[styles.headerSubtitle, { color: theme.textSecondary }]}>
-            {companies.length} corporate partner locations & meal subsidies
+            {companies.length} corporate partners • Tap any card to expand details
           </Text>
         </View>
         <TouchableOpacity
@@ -252,109 +340,178 @@ export const AdminCompaniesTab: React.FC = () => {
         contentContainerStyle={styles.listContainer}
         renderItem={({ item: company }) => {
           const isActive = company.isActive !== false;
+          const isExpanded = expandedCompanyIds.has(company.id);
+
           const deliverySummary =
             company.deliveryFeeMode === 'free'
               ? 'Free Delivery'
               : company.deliveryFeeMode === 'flat'
               ? `Flat Fee (R${(company.flatFeeAmount || 20).toFixed(2)})`
-              : `Distance Tier (${company.distanceKm.toFixed(1)} km = R100)`;
+              : `Distance Tier (${company.distanceKm.toFixed(1)} km)`;
+
+          const discountBadgeSummary = company.discountValue
+            ? company.discountType === 'fixed_zar'
+              ? `R${company.discountValue} Off`
+              : `${company.discountValue}% Off`
+            : company.mealSubsidyAmount
+            ? `R${company.mealSubsidyAmount} Subsidy`
+            : 'Standard Rate';
 
           return (
             <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
-              {/* Header */}
-              <View style={styles.cardHeader}>
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.companyName, { color: theme.textPrimary }]}>
-                    {company.companyName}
+              {/* Compressed Header (Clickable Accordion like OrdersScreen) */}
+              <TouchableOpacity
+                activeOpacity={0.75}
+                onPress={() => toggleCompanyExpand(company.id)}
+                style={styles.compressedHeaderBtn}
+              >
+                <View style={styles.cardHeader}>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={[styles.companyName, { color: theme.textPrimary }]} numberOfLines={1}>
+                      {company.companyName}
+                    </Text>
+                    <Text style={[styles.compressedSummaryLine, { color: theme.textSecondary }]} numberOfLines={1}>
+                      📍 {company.locations.length} {company.locations.length === 1 ? 'office' : 'offices'} •{' '}
+                      {discountBadgeSummary} • {deliverySummary}
+                    </Text>
+                  </View>
+
+                  <View style={styles.headerRightGroup}>
+                    <View
+                      style={[
+                        styles.statusChip,
+                        { backgroundColor: isActive ? 'rgba(67, 160, 71, 0.15)' : 'rgba(239, 68, 68, 0.15)' },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.statusChipText,
+                          { color: isActive ? '#43A047' : '#EF4444' },
+                        ]}
+                      >
+                        {isActive ? 'Active' : 'Suspended'}
+                      </Text>
+                    </View>
+                    <Ionicons
+                      name={isExpanded ? 'chevron-up' : 'chevron-down'}
+                      size={18}
+                      color={theme.textMuted}
+                    />
+                  </View>
+                </View>
+
+                <View style={styles.expandHintBar}>
+                  <Text style={[styles.expandHintText, { color: theme.brandGold }]}>
+                    {isExpanded ? 'Hide client details & controls' : 'Tap to view locations, billing & fee controls'}
                   </Text>
+                </View>
+              </TouchableOpacity>
+
+              {/* Expanded Details Section */}
+              {isExpanded && (
+                <View style={[styles.expandedContent, { borderTopColor: theme.surfaceBorder }]}>
                   <Text style={[styles.billingEmail, { color: theme.textSecondary }]}>
                     📧 Billing: {company.billingEmail || `accounts@${company.companyName.toLowerCase().replace(/[^a-z0-9]/g, '')}.co.za`}
                   </Text>
-                </View>
-                <View
-                  style={[
-                    styles.statusChip,
-                    { backgroundColor: isActive ? 'rgba(67, 160, 71, 0.15)' : 'rgba(239, 68, 68, 0.15)' },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.statusChipText,
-                      { color: isActive ? '#43A047' : '#EF4444' },
-                    ]}
-                  >
-                    {isActive ? 'Active' : 'Suspended'}
-                  </Text>
-                </View>
-              </View>
 
-              {/* Financials & Delivery Information Banner */}
-              <View style={[styles.benefitBanner, { backgroundColor: theme.chipBg }]}>
-                <View style={styles.benefitCol}>
-                  <Text style={[styles.benefitLabel, { color: theme.textSecondary }]}>Company Subsidy:</Text>
-                  <Text style={[styles.benefitValue, { color: theme.primary }]}>
-                    R {(company.mealSubsidyAmount || 0).toFixed(2)} / meal
-                  </Text>
+                  {/* Financials & Delivery Information Banner */}
+                  <View style={[styles.benefitBanner, { backgroundColor: theme.chipBg }]}>
+                    <View style={styles.benefitCol}>
+                      <Text style={[styles.benefitLabel, { color: theme.textSecondary }]}>Company Subsidy:</Text>
+                      <Text style={[styles.benefitValue, { color: theme.primary }]}>
+                        R {(company.mealSubsidyAmount || 0).toFixed(2)} / meal
+                      </Text>
+                    </View>
+                    <View style={styles.benefitCol}>
+                      <Text style={[styles.benefitLabel, { color: theme.textSecondary }]}>Corporate Discount:</Text>
+                      <Text style={[styles.benefitValue, { color: theme.brandGold }]}>
+                        {company.discountValue
+                          ? company.discountType === 'fixed_zar'
+                            ? `R${company.discountValue} Off`
+                            : `${company.discountValue}% Off`
+                          : 'None'}
+                      </Text>
+                    </View>
+                    <View style={styles.benefitCol}>
+                      <Text style={[styles.benefitLabel, { color: theme.textSecondary }]}>Delivery Fee:</Text>
+                      <Text style={[styles.benefitValue, { color: theme.textPrimary }]}>
+                        {deliverySummary}
+                      </Text>
+                    </View>
+                  </View>
+
+                  {/* Multiple Office Locations List */}
+                  <View style={styles.locationsSection}>
+                    <View style={styles.locationsSectionHeader}>
+                      <Text style={[styles.locationsHeading, { color: theme.textPrimary }]}>
+                        Delivery Office Locations ({company.locations.length})
+                      </Text>
+                      <TouchableOpacity
+                        activeOpacity={0.8}
+                        onPress={() => handleOpenManageLocations(company)}
+                        style={[styles.manageLocInlineBtn, { backgroundColor: theme.chipBg, borderColor: theme.surfaceBorder }]}
+                      >
+                        <Ionicons name="add-circle-outline" size={13} color={theme.brandGold} />
+                        <Text style={[styles.manageLocInlineText, { color: theme.brandGold }]}>
+                          Add / Edit Locations
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+
+                    {company.locations.map((loc, idx) => (
+                      <View key={`${company.id}-loc-${idx}`} style={styles.locationBulletRow}>
+                        <Ionicons name="location-outline" size={13} color={theme.brandGold} />
+                        <Text style={[styles.detailText, { color: theme.textSecondary }]}>
+                          {loc} ({company.distanceKm.toFixed(1)} km)
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+
+                  {/* Action Buttons Row */}
+                  <View style={styles.cardActions}>
+                    <TouchableOpacity
+                      activeOpacity={0.8}
+                      onPress={() => handleOpenFinancials(company)}
+                      style={[styles.actionBtn, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder }]}
+                    >
+                      <Ionicons name="cash-outline" size={13} color={theme.primary} />
+                      <Text style={[styles.actionBtnText, { color: theme.primary }]} numberOfLines={1}>
+                        Financials
+                      </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      activeOpacity={0.8}
+                      onPress={() => handleOpenDeliveryFee(company)}
+                      style={[styles.actionBtn, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder }]}
+                    >
+                      <Ionicons name="bicycle-outline" size={13} color={theme.brandGold} />
+                      <Text style={[styles.actionBtnText, { color: theme.brandGold }]} numberOfLines={1}>
+                        Delivery Fee
+                      </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      activeOpacity={0.8}
+                      onPress={() => handleToggleSuspend(company)}
+                      style={[
+                        styles.actionBtn,
+                        { borderColor: isActive ? theme.error : '#43A047', backgroundColor: theme.surfaceElevated },
+                      ]}
+                    >
+                      <Ionicons
+                        name={isActive ? 'pause-circle-outline' : 'play-circle-outline'}
+                        size={13}
+                        color={isActive ? theme.error : '#43A047'}
+                      />
+                      <Text style={[styles.actionBtnText, { color: isActive ? theme.error : '#43A047' }]} numberOfLines={1}>
+                        {isActive ? 'Suspend' : 'Activate'}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
                 </View>
-                <View style={styles.benefitCol}>
-                  <Text style={[styles.benefitLabel, { color: theme.textSecondary }]}>Corporate Discount:</Text>
-                  <Text style={[styles.benefitValue, { color: theme.brandGold }]}>
-                    {company.discountValue ? `${company.discountValue}% Off` : 'None'}
-                  </Text>
-                </View>
-                <View style={styles.benefitCol}>
-                  <Text style={[styles.benefitLabel, { color: theme.textSecondary }]}>Delivery Fee:</Text>
-                  <Text style={[styles.benefitValue, { color: theme.textPrimary }]}>
-                    {deliverySummary}
-                  </Text>
-                </View>
-              </View>
-
-              {/* Locations */}
-              <View style={styles.detailsRow}>
-                <Text style={[styles.detailText, { color: theme.textMuted }]}>
-                  📍 {company.locations[0]} ({company.distanceKm.toFixed(1)} km)
-                </Text>
-              </View>
-
-              {/* Action Buttons Row */}
-              <View style={styles.cardActions}>
-                <TouchableOpacity
-                  activeOpacity={0.8}
-                  onPress={() => handleOpenFinancials(company)}
-                  style={[styles.actionBtn, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder }]}
-                >
-                  <Ionicons name="cash-outline" size={13} color={theme.primary} />
-                  <Text style={[styles.actionBtnText, { color: theme.primary }]}>Financials</Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  activeOpacity={0.8}
-                  onPress={() => handleOpenDeliveryFee(company)}
-                  style={[styles.actionBtn, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder }]}
-                >
-                  <Ionicons name="bicycle-outline" size={13} color={theme.brandGold} />
-                  <Text style={[styles.actionBtnText, { color: theme.brandGold }]}>Delivery Fee</Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  activeOpacity={0.8}
-                  onPress={() => handleToggleSuspend(company)}
-                  style={[
-                    styles.actionBtn,
-                    { borderColor: isActive ? theme.error : '#43A047', backgroundColor: theme.surfaceElevated },
-                  ]}
-                >
-                  <Ionicons
-                    name={isActive ? 'pause-circle-outline' : 'play-circle-outline'}
-                    size={13}
-                    color={isActive ? theme.error : '#43A047'}
-                  />
-                  <Text style={[styles.actionBtnText, { color: isActive ? theme.error : '#43A047' }]}>
-                    {isActive ? 'Suspend' : 'Activate'}
-                  </Text>
-                </TouchableOpacity>
-              </View>
+              )}
             </View>
           );
         }}
@@ -376,7 +533,7 @@ export const AdminCompaniesTab: React.FC = () => {
           />
           <View style={[styles.modalCard, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder }]}>
             <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>
-              Corporate Financials & Benefits
+              Corporate Financials &amp; Benefits
             </Text>
             <Text style={[styles.modalSub, { color: theme.textSecondary }]}>
               {editingCompany?.companyName}
@@ -448,14 +605,16 @@ export const AdminCompaniesTab: React.FC = () => {
                 onPress={handleSaveFinancials}
                 style={[styles.modalSaveBtn, { backgroundColor: theme.primary }]}
               >
-                <Text style={{ color: theme.textInverse, fontWeight: '800' }}>Save & Broadcast Alert</Text>
+                <Text style={{ color: theme.textInverse, fontWeight: '800', fontSize: 12 }}>
+                  Save &amp; Broadcast
+                </Text>
               </TouchableOpacity>
             </View>
           </View>
         </View>
       </Modal>
 
-      {/* --- Delivery Fee Tier Modal --- */}
+      {/* --- Delivery Fee Tier Modal (With Customizable Flat Fee) --- */}
       <Modal visible={isDeliveryFeeModalOpen} transparent animationType="fade">
         <View style={styles.modalBackdrop}>
           <BlurView
@@ -477,12 +636,18 @@ export const AdminCompaniesTab: React.FC = () => {
               {editingCompany?.companyName}
             </Text>
 
-            <View style={{ width: '100%', gap: 10, marginVertical: 8 }}>
+            <View style={{ width: '100%', gap: 10, marginVertical: 4 }}>
               {/* Option 1: Free Delivery */}
               <TouchableOpacity
                 activeOpacity={0.8}
-                onPress={() => handleSelectDeliveryFeeMode('free')}
-                style={[styles.feeOptionRow, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}
+                onPress={() => setSelectedFeeMode('free')}
+                style={[
+                  styles.feeOptionRow,
+                  {
+                    backgroundColor: selectedFeeMode === 'free' ? theme.primaryMuted : theme.surface,
+                    borderColor: selectedFeeMode === 'free' ? theme.primary : theme.surfaceBorder,
+                  },
+                ]}
               >
                 <Text style={styles.feeOptionIcon}>🎁</Text>
                 <View style={{ flex: 1 }}>
@@ -491,28 +656,84 @@ export const AdminCompaniesTab: React.FC = () => {
                     Zero delivery charge for this company&apos;s employees
                   </Text>
                 </View>
+                {selectedFeeMode === 'free' && (
+                  <Ionicons name="checkmark-circle" size={18} color={theme.primary} />
+                )}
               </TouchableOpacity>
 
-              {/* Option 2: Flat Fee */}
-              <TouchableOpacity
-                activeOpacity={0.8}
-                onPress={() => handleSelectDeliveryFeeMode('flat')}
-                style={[styles.feeOptionRow, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}
+              {/* Option 2: Customizable Flat Fee */}
+              <View
+                style={[
+                  styles.feeOptionContainer,
+                  {
+                    backgroundColor: selectedFeeMode === 'flat' ? theme.primaryMuted : theme.surface,
+                    borderColor: selectedFeeMode === 'flat' ? theme.primary : theme.surfaceBorder,
+                  },
+                ]}
               >
-                <Text style={styles.feeOptionIcon}>🏷️</Text>
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.feeOptionTitle, { color: theme.textPrimary }]}>2. Flat Fee (R20.00)</Text>
-                  <Text style={[styles.feeOptionDesc, { color: theme.textSecondary }]}>
-                    Fixed standardized rate per checkout regardless of distance
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  onPress={() => setSelectedFeeMode('flat')}
+                  style={styles.feeOptionHeaderRow}
+                >
+                  <Text style={styles.feeOptionIcon}>🏷️</Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.feeOptionTitle, { color: theme.textPrimary }]}>
+                      2. Custom Flat Fee (R{parseFloat(flatFeeInput || '0').toFixed(2)})
+                    </Text>
+                    <Text style={[styles.feeOptionDesc, { color: theme.textSecondary }]}>
+                      Custom fixed rate per checkout regardless of distance
+                    </Text>
+                  </View>
+                  {selectedFeeMode === 'flat' && (
+                    <Ionicons name="checkmark-circle" size={18} color={theme.primary} />
+                  )}
+                </TouchableOpacity>
+
+                {/* Custom Flat Fee Rand Input */}
+                <View style={[styles.customFlatInputWrap, { borderTopColor: theme.surfaceBorder }]}>
+                  <Text style={[styles.inputLabel, { color: theme.brandGold }]}>
+                    Set Flat Delivery Fee Amount (Rand):
                   </Text>
+                  <View style={styles.customFlatInputRow}>
+                    <View style={[styles.randPrefixBox, { backgroundColor: theme.chipBg, borderColor: theme.surfaceBorder }]}>
+                      <Text style={{ color: theme.textPrimary, fontWeight: '800', fontSize: 13 }}>R</Text>
+                    </View>
+                    <TextInput
+                      value={flatFeeInput}
+                      onChangeText={(txt) => {
+                        setSelectedFeeMode('flat');
+                        setFlatFeeInput(txt);
+                      }}
+                      onFocus={() => setSelectedFeeMode('flat')}
+                      keyboardType="decimal-pad"
+                      placeholder="20.00"
+                      placeholderTextColor={theme.textMuted}
+                      style={[
+                        styles.inputField,
+                        {
+                          flex: 1,
+                          backgroundColor: theme.surfaceElevated,
+                          color: theme.textPrimary,
+                          borderColor: theme.surfaceBorder,
+                        },
+                      ]}
+                    />
+                  </View>
                 </View>
-              </TouchableOpacity>
+              </View>
 
               {/* Option 3: Distance Tiers */}
               <TouchableOpacity
                 activeOpacity={0.8}
-                onPress={() => handleSelectDeliveryFeeMode('distance')}
-                style={[styles.feeOptionRow, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}
+                onPress={() => setSelectedFeeMode('distance')}
+                style={[
+                  styles.feeOptionRow,
+                  {
+                    backgroundColor: selectedFeeMode === 'distance' ? theme.primaryMuted : theme.surface,
+                    borderColor: selectedFeeMode === 'distance' ? theme.primary : theme.surfaceBorder,
+                  },
+                ]}
               >
                 <Text style={styles.feeOptionIcon}>📏</Text>
                 <View style={{ flex: 1 }}>
@@ -521,20 +742,122 @@ export const AdminCompaniesTab: React.FC = () => {
                     Tiered pricing: 0-15km (R100), 15-20km (R140), 20-30km (R200)
                   </Text>
                 </View>
+                {selectedFeeMode === 'distance' && (
+                  <Ionicons name="checkmark-circle" size={18} color={theme.primary} />
+                )}
               </TouchableOpacity>
             </View>
 
-            <TouchableOpacity
-              onPress={() => setIsDeliveryFeeModalOpen(false)}
-              style={[styles.modalCancelBtn, { borderColor: theme.surfaceBorder, width: '100%', marginTop: 6 }]}
-            >
-              <Text style={{ color: theme.textSecondary, fontWeight: '700' }}>Cancel</Text>
-            </TouchableOpacity>
+            <View style={styles.modalBtnRow}>
+              <TouchableOpacity
+                onPress={() => setIsDeliveryFeeModalOpen(false)}
+                style={[styles.modalCancelBtn, { borderColor: theme.surfaceBorder }]}
+              >
+                <Text style={{ color: theme.textSecondary, fontWeight: '700' }}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => handleSaveDeliveryFeeMode()}
+                style={[styles.modalSaveBtn, { backgroundColor: theme.primary }]}
+              >
+                <Text style={{ color: theme.textInverse, fontWeight: '800', fontSize: 12 }}>
+                  Save Delivery Fee
+                </Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
       </Modal>
 
-      {/* --- Add Company Modal --- */}
+      {/* --- Manage Office Locations Modal (Existing Company) --- */}
+      <Modal visible={isLocationsModalOpen} transparent animationType="fade">
+        <View style={styles.modalBackdrop}>
+          <BlurView
+            intensity={Platform.OS === 'ios' ? 60 : 95}
+            tint={isDark ? 'dark' : 'light'}
+            style={StyleSheet.absoluteFill}
+          />
+          <View
+            style={[
+              StyleSheet.absoluteFill,
+              { backgroundColor: isDark ? 'rgba(0,0,0,0.68)' : 'rgba(15,23,42,0.45)' },
+            ]}
+          />
+          <View style={[styles.modalCard, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder }]}>
+            <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>
+              Delivery Office Locations
+            </Text>
+            <Text style={[styles.modalSub, { color: theme.textSecondary }]}>
+              {editingCompany?.companyName}
+            </Text>
+
+            <ScrollView style={{ maxHeight: 260 }} contentContainerStyle={{ gap: 8 }}>
+              {editingLocationsList.map((loc, idx) => (
+                <View key={`edit-loc-${idx}`} style={styles.multiLocationInputRow}>
+                  <TextInput
+                    value={loc}
+                    onChangeText={(txt) => {
+                      const updated = [...editingLocationsList];
+                      updated[idx] = txt;
+                      setEditingLocationsList(updated);
+                    }}
+                    placeholder={`Office Location #${idx + 1} (e.g. Building B, Floor 3)`}
+                    placeholderTextColor={theme.textMuted}
+                    style={[
+                      styles.inputField,
+                      {
+                        flex: 1,
+                        backgroundColor: theme.surface,
+                        color: theme.textPrimary,
+                        borderColor: theme.surfaceBorder,
+                      },
+                    ]}
+                  />
+                  {editingLocationsList.length > 1 && (
+                    <TouchableOpacity
+                      onPress={() =>
+                        setEditingLocationsList((prev) => prev.filter((_, i) => i !== idx))
+                      }
+                      style={[styles.removeLocBtn, { borderColor: theme.surfaceBorder }]}
+                    >
+                      <Ionicons name="trash-outline" size={16} color={theme.error} />
+                    </TouchableOpacity>
+                  )}
+                </View>
+              ))}
+            </ScrollView>
+
+            <TouchableOpacity
+              activeOpacity={0.8}
+              onPress={() => setEditingLocationsList((prev) => [...prev, ''])}
+              style={[styles.addAnotherLocBtn, { borderColor: theme.brandGold }]}
+            >
+              <Ionicons name="add-circle-outline" size={16} color={theme.brandGold} />
+              <Text style={[styles.addAnotherLocText, { color: theme.brandGold }]}>
+                + Add Another Office Location
+              </Text>
+            </TouchableOpacity>
+
+            <View style={styles.modalBtnRow}>
+              <TouchableOpacity
+                onPress={() => setIsLocationsModalOpen(false)}
+                style={[styles.modalCancelBtn, { borderColor: theme.surfaceBorder }]}
+              >
+                <Text style={{ color: theme.textSecondary, fontWeight: '700' }}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={handleSaveLocations}
+                style={[styles.modalSaveBtn, { backgroundColor: theme.primary }]}
+              >
+                <Text style={{ color: theme.textInverse, fontWeight: '800', fontSize: 12 }}>
+                  Save Locations
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* --- Add Company Modal (With Multiple Delivery Office Locations) --- */}
       <Modal visible={isAddCompanyModalOpen} transparent animationType="fade">
         <View style={styles.modalBackdrop}>
           <BlurView
@@ -552,42 +875,108 @@ export const AdminCompaniesTab: React.FC = () => {
             <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>
               Enroll New Corporate Partner
             </Text>
-            <View style={styles.inputGroup}>
-              <Text style={[styles.inputLabel, { color: theme.brandGold }]}>Company Name:</Text>
-              <TextInput
-                value={newCompanyName}
-                onChangeText={setNewCompanyName}
-                placeholder="e.g. Discovery Health Sandton"
-                placeholderTextColor={theme.textMuted}
-                style={[styles.inputField, { backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.surfaceBorder }]}
-              />
-            </View>
-            <View style={styles.inputGroup}>
-              <Text style={[styles.inputLabel, { color: theme.brandGold }]}>Billing Contact Email:</Text>
-              <TextInput
-                value={newBillingEmail}
-                onChangeText={setNewBillingEmail}
-                placeholder="invoices@company.co.za"
-                keyboardType="email-address"
-                placeholderTextColor={theme.textMuted}
-                style={[styles.inputField, { backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.surfaceBorder }]}
-              />
-            </View>
-            <View style={styles.inputGroup}>
-              <Text style={[styles.inputLabel, { color: theme.brandGold }]}>Delivery Office Location / Address:</Text>
-              <TextInput
-                value={newLocationAddress}
-                onChangeText={setNewLocationAddress}
-                placeholder="1 Park Lane, Floor 2 Reception"
-                placeholderTextColor={theme.textMuted}
-                style={[styles.inputField, { backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.surfaceBorder }]}
-              />
-            </View>
+
+            <ScrollView style={{ maxHeight: 380 }} contentContainerStyle={{ gap: 10 }} showsVerticalScrollIndicator={false}>
+              <View style={styles.inputGroup}>
+                <Text style={[styles.inputLabel, { color: theme.brandGold }]}>Company Name:</Text>
+                <TextInput
+                  value={newCompanyName}
+                  onChangeText={setNewCompanyName}
+                  placeholder="e.g. Discovery Health Sandton"
+                  placeholderTextColor={theme.textMuted}
+                  style={[styles.inputField, { backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.surfaceBorder }]}
+                />
+              </View>
+
+              <View style={styles.inputGroup}>
+                <Text style={[styles.inputLabel, { color: theme.brandGold }]}>Billing Contact Email:</Text>
+                <TextInput
+                  value={newBillingEmail}
+                  onChangeText={setNewBillingEmail}
+                  placeholder="invoices@company.co.za"
+                  keyboardType="email-address"
+                  placeholderTextColor={theme.textMuted}
+                  style={[styles.inputField, { backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.surfaceBorder }]}
+                />
+              </View>
+
+              <View style={styles.inputGroup}>
+                <Text style={[styles.inputLabel, { color: theme.brandGold }]}>Distance from YKC Kitchen (km):</Text>
+                <TextInput
+                  value={newDistanceKm}
+                  onChangeText={setNewDistanceKm}
+                  placeholder="10.0"
+                  keyboardType="decimal-pad"
+                  placeholderTextColor={theme.textMuted}
+                  style={[styles.inputField, { backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.surfaceBorder }]}
+                />
+              </View>
+
+              <View style={styles.inputGroup}>
+                <View style={styles.locationsSectionHeader}>
+                  <Text style={[styles.inputLabel, { color: theme.brandGold }]}>
+                    Delivery Office Locations ({newLocations.length}):
+                  </Text>
+                </View>
+
+                <View style={{ gap: 8 }}>
+                  {newLocations.map((loc, idx) => (
+                    <View key={`new-loc-${idx}`} style={styles.multiLocationInputRow}>
+                      <TextInput
+                        value={loc}
+                        onChangeText={(txt) => {
+                          const updated = [...newLocations];
+                          updated[idx] = txt;
+                          setNewLocations(updated);
+                        }}
+                        placeholder={`Location #${idx + 1} (e.g. 1 Park Lane, Floor 2)`}
+                        placeholderTextColor={theme.textMuted}
+                        style={[
+                          styles.inputField,
+                          {
+                            flex: 1,
+                            backgroundColor: theme.surface,
+                            color: theme.textPrimary,
+                            borderColor: theme.surfaceBorder,
+                          },
+                        ]}
+                      />
+                      {newLocations.length > 1 && (
+                        <TouchableOpacity
+                          onPress={() => setNewLocations((prev) => prev.filter((_, i) => i !== idx))}
+                          style={[styles.removeLocBtn, { borderColor: theme.surfaceBorder }]}
+                        >
+                          <Ionicons name="close-circle-outline" size={18} color={theme.error} />
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                  ))}
+                </View>
+
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  onPress={() => setNewLocations((prev) => [...prev, ''])}
+                  style={[styles.addAnotherLocBtn, { borderColor: theme.brandGold, marginTop: 6 }]}
+                >
+                  <Ionicons name="add-circle-outline" size={15} color={theme.brandGold} />
+                  <Text style={[styles.addAnotherLocText, { color: theme.brandGold }]}>
+                    + Add Another Office Location
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </ScrollView>
+
             <View style={styles.modalBtnRow}>
-              <TouchableOpacity onPress={() => setIsAddCompanyModalOpen(false)} style={[styles.modalCancelBtn, { borderColor: theme.surfaceBorder }]}>
+              <TouchableOpacity
+                onPress={() => setIsAddCompanyModalOpen(false)}
+                style={[styles.modalCancelBtn, { borderColor: theme.surfaceBorder }]}
+              >
                 <Text style={{ color: theme.textSecondary, fontWeight: '700' }}>Cancel</Text>
               </TouchableOpacity>
-              <TouchableOpacity onPress={handleAddCompany} style={[styles.modalSaveBtn, { backgroundColor: theme.brandGold }]}>
+              <TouchableOpacity
+                onPress={handleAddCompany}
+                style={[styles.modalSaveBtn, { backgroundColor: theme.brandGold }]}
+              >
                 <Text style={{ color: theme.onBrandGold, fontWeight: '800' }}>Enroll Company</Text>
               </TouchableOpacity>
             </View>
@@ -609,6 +998,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 14,
     paddingBottom: 8,
+    gap: 10,
   },
   headerTitle: {
     fontSize: 17,
@@ -624,6 +1014,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 8,
+    flexShrink: 0,
   },
   addBtnText: {
     fontSize: 12,
@@ -632,26 +1023,53 @@ const styles = StyleSheet.create({
   listContainer: {
     paddingHorizontal: 16,
     paddingBottom: 40,
-    gap: 12,
+    gap: 10,
   },
   card: {
     borderRadius: 14,
     borderWidth: 1,
     padding: 14,
-    gap: 10,
+    gap: 8,
+  },
+  compressedHeaderBtn: {
+    gap: 6,
   },
   cardHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'flex-start',
+    alignItems: 'center',
+    gap: 8,
+  },
+  headerRightGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexShrink: 0,
   },
   companyName: {
     fontSize: 15,
     fontWeight: '800',
   },
+  compressedSummaryLine: {
+    fontSize: 12,
+    marginTop: 2,
+  },
+  expandHintBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  expandHintText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  expandedContent: {
+    borderTopWidth: 1,
+    paddingTop: 10,
+    marginTop: 2,
+    gap: 10,
+  },
   billingEmail: {
     fontSize: 11,
-    marginTop: 2,
   },
   statusChip: {
     paddingHorizontal: 8,
@@ -664,12 +1082,15 @@ const styles = StyleSheet.create({
   },
   benefitBanner: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
     padding: 10,
     borderRadius: 10,
+    gap: 8,
   },
   benefitCol: {
     flex: 1,
+    minWidth: 90,
     gap: 2,
   },
   benefitLabel: {
@@ -680,11 +1101,40 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '800',
   },
-  detailsRow: {
-    gap: 2,
+  locationsSection: {
+    gap: 6,
+  },
+  locationsSectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  locationsHeading: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  manageLocInlineBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    borderWidth: 1,
+  },
+  manageLocInlineText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  locationBulletRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   detailText: {
-    fontSize: 11,
+    fontSize: 12,
+    flex: 1,
   },
   cardActions: {
     flexDirection: 'row',
@@ -696,10 +1146,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
+    gap: 4,
     height: 34,
     borderRadius: 8,
     borderWidth: 1,
+    paddingHorizontal: 6,
   },
   actionBtnText: {
     fontSize: 11,
@@ -714,7 +1165,7 @@ const styles = StyleSheet.create({
   },
   modalCard: {
     width: '100%',
-    maxWidth: 400,
+    maxWidth: 420,
     borderRadius: 16,
     borderWidth: 1,
     padding: 20,
@@ -786,6 +1237,35 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     borderWidth: 1,
   },
+  feeOptionContainer: {
+    borderRadius: 10,
+    borderWidth: 1,
+    padding: 12,
+    gap: 10,
+  },
+  feeOptionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  customFlatInputWrap: {
+    borderTopWidth: 1,
+    paddingTop: 8,
+    gap: 6,
+  },
+  customFlatInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  randPrefixBox: {
+    width: 36,
+    height: 40,
+    borderRadius: 8,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   feeOptionIcon: {
     fontSize: 20,
   },
@@ -795,5 +1275,32 @@ const styles = StyleSheet.create({
   },
   feeOptionDesc: {
     fontSize: 11,
+  },
+  multiLocationInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  removeLocBtn: {
+    width: 38,
+    height: 40,
+    borderRadius: 8,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  addAnotherLocBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 36,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+  },
+  addAnotherLocText: {
+    fontSize: 12,
+    fontWeight: '700',
   },
 });

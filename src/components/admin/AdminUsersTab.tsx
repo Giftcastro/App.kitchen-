@@ -28,7 +28,7 @@ interface ManagedUser {
   id: string;
   fullName: string;
   email: string;
-  role: UserRole;
+  role: UserRole | 'customer';
   companyName: string;
   deliveryFloor: string;
   isActive: boolean;
@@ -43,11 +43,37 @@ export const AdminUsersTab: React.FC = () => {
   // Users list (hydrated directly from Supabase profiles)
   const [users, setUsers] = useState<ManagedUser[]>([]);
 
+  // Track which user cards are expanded (compressed by default, matching Orders & Companies)
+  const [expandedUserIds, setExpandedUserIds] = useState<Set<string>>(new Set());
+
+  const toggleUserExpand = (userId: string) => {
+    setExpandedUserIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(userId)) {
+        next.delete(userId);
+      } else {
+        next.add(userId);
+      }
+      return next;
+    });
+  };
+
   useEffect(() => {
     const loadUsers = async () => {
       const dbUsers = await fetchAdminUsersFromDb();
       if (dbUsers.length > 0) {
-        setUsers(dbUsers);
+        setUsers(
+          dbUsers.map((u) => ({
+            id: u.id,
+            fullName: u.fullName,
+            email: u.email,
+            role: u.role,
+            companyName: u.companyName,
+            deliveryFloor: u.deliveryFloor,
+            isActive: u.isActive,
+            joinedDate: u.joinedDate || new Date().toISOString().slice(0, 10),
+          }))
+        );
       }
     };
     loadUsers();
@@ -77,10 +103,12 @@ export const AdminUsersTab: React.FC = () => {
       const matchSearch =
         !searchQuery.trim() ||
         u.fullName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        u.email.toLowerCase().includes(searchQuery.toLowerCase());
+        u.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        u.companyName.toLowerCase().includes(searchQuery.toLowerCase());
+      const isCust = u.role === 'user' || u.role === 'customer';
       const matchRole =
         roleFilter === 'All' ||
-        (roleFilter === 'Customer' && u.role === 'user') ||
+        (roleFilter === 'Customer' && isCust) ||
         (roleFilter === 'Kitchen Staff' && u.role === 'chef') ||
         (roleFilter === 'Admin' && u.role === 'admin');
       const matchCompany = companyFilter === 'All' || u.companyName === companyFilter;
@@ -92,7 +120,7 @@ export const AdminUsersTab: React.FC = () => {
   const handleSelectRole = async (newRole: UserRole) => {
     if (!editingRoleUser) return;
     if (editingRoleUser.email === currentUser?.email && newRole !== 'admin') {
-      Alert.alert('Action Blocked', "You cannot remove your own administrator access.");
+      Alert.alert('Action Blocked', 'You cannot remove your own administrator access.');
       setEditingRoleUser(null);
       return;
     }
@@ -104,13 +132,18 @@ export const AdminUsersTab: React.FC = () => {
     );
     setEditingRoleUser(null);
     await adminUpdateUserRoleInDb(targetId, newRole);
-    Alert.alert('Role Updated', `${targetName}'s role set to ${newRole === 'user' ? 'Customer' : newRole === 'chef' ? 'Kitchen Staff' : 'Admin'}.`);
+    Alert.alert(
+      'Role Updated',
+      `${targetName}'s role set to ${
+        newRole === 'user' ? 'Customer' : newRole === 'chef' ? 'Kitchen Staff' : 'Admin'
+      }.`
+    );
   };
 
   // Suspend / Activate Handler
   const handleToggleSuspend = (user: ManagedUser) => {
     if (user.email === currentUser?.email) {
-      Alert.alert('Action Blocked', "You cannot suspend your own account.");
+      Alert.alert('Action Blocked', 'You cannot suspend your own account.');
       return;
     }
     const isSuspending = user.isActive;
@@ -138,7 +171,7 @@ export const AdminUsersTab: React.FC = () => {
   // Delete User Handler
   const handleDeleteUser = (user: ManagedUser) => {
     if (user.email === currentUser?.email) {
-      Alert.alert('Action Blocked', "You cannot delete your own account.");
+      Alert.alert('Action Blocked', 'You cannot delete your own account.');
       return;
     }
     Alert.alert(
@@ -173,7 +206,7 @@ export const AdminUsersTab: React.FC = () => {
       companyName: addCompany,
       deliveryFloor: addFloor,
       isActive: true,
-      joinedDate: new Date().toISOString(),
+      joinedDate: new Date().toISOString().slice(0, 10),
     };
     setUsers((prev) => [newUser, ...prev]);
     setIsAddUserOpen(false);
@@ -191,7 +224,7 @@ export const AdminUsersTab: React.FC = () => {
           <TextInput
             value={searchQuery}
             onChangeText={setSearchQuery}
-            placeholder="Search clients by name or email..."
+            placeholder="Search clients by name, email or company..."
             placeholderTextColor={theme.textMuted}
             style={[styles.searchInput, { color: theme.textPrimary }]}
           />
@@ -218,7 +251,7 @@ export const AdminUsersTab: React.FC = () => {
           <Ionicons name="chevron-down" size={12} color={theme.textMuted} />
         </TouchableOpacity>
 
-        {/* Company Dropdown (Always accessible, especially when filtering customers) */}
+        {/* Company Dropdown */}
         <TouchableOpacity
           activeOpacity={0.8}
           onPress={() => setIsCompanyFilterModalOpen(true)}
@@ -242,7 +275,7 @@ export const AdminUsersTab: React.FC = () => {
         </TouchableOpacity>
       </View>
 
-      {/* Users List */}
+      {/* Users List (Compressed Accordion Cards) */}
       <FlatList
         data={filteredUsers}
         keyExtractor={(item) => item.id}
@@ -257,81 +290,129 @@ export const AdminUsersTab: React.FC = () => {
         }
         renderItem={({ item: user }) => {
           const isMe = user.email === currentUser?.email;
-          const roleLabel = user.role === 'admin' ? 'Admin' : user.role === 'chef' ? 'Kitchen Staff' : 'Customer';
-          const roleColor = user.role === 'admin' ? theme.brandGold : user.role === 'chef' ? '#FB8C00' : theme.primary;
+          const isExpanded = expandedUserIds.has(user.id);
+          const roleLabel =
+            user.role === 'admin' ? 'Admin' : user.role === 'chef' ? 'Kitchen Staff' : 'Customer';
+          const roleColor =
+            user.role === 'admin' ? theme.brandGold : user.role === 'chef' ? '#FB8C00' : theme.primary;
 
           return (
             <View style={[styles.userCard, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
-              {/* Header: Name, Email & Role Chip */}
-              <View style={styles.userHeader}>
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.userName, { color: theme.textPrimary }]}>
-                    {user.fullName} {isMe && <Text style={{ color: theme.brandGold, fontWeight: '800' }}>(You)</Text>}
-                  </Text>
-                  <Text style={[styles.userEmail, { color: theme.textSecondary }]}>{user.email}</Text>
-                </View>
-                <View style={[styles.roleBadge, { backgroundColor: theme.chipBg }]}>
-                  <Text style={[styles.roleBadgeText, { color: roleColor }]}>{roleLabel}</Text>
-                </View>
-              </View>
-
-              {/* Company & Dropoff Location */}
-              <View style={styles.infoRow}>
-                <Text style={[styles.infoText, { color: theme.textMuted }]}>
-                  🏢 {user.companyName} • {user.deliveryFloor}
-                </Text>
-                <Text
-                  style={[
-                    styles.statusText,
-                    { color: user.isActive ? '#43A047' : '#EF4444' },
-                  ]}
-                >
-                  {user.isActive ? '● Active' : '● Suspended'}
-                </Text>
-              </View>
-
-              {/* Action Buttons */}
-              <View style={styles.actionButtonsRow}>
-                <TouchableOpacity
-                  activeOpacity={0.8}
-                  onPress={() => setEditingRoleUser(user)}
-                  style={[styles.actionBtn, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder }]}
-                >
-                  <Ionicons name="key-outline" size={13} color={theme.primary} />
-                  <Text style={[styles.actionBtnText, { color: theme.primary }]}>Change Role</Text>
-                </TouchableOpacity>
-
-                {!isMe && (
-                  <TouchableOpacity
-                    activeOpacity={0.8}
-                    onPress={() => handleToggleSuspend(user)}
-                    style={[
-                      styles.actionBtn,
-                      { borderColor: user.isActive ? theme.goldWarning : '#43A047', backgroundColor: theme.surfaceElevated },
-                    ]}
-                  >
-                    <Ionicons
-                      name={user.isActive ? 'pause-circle-outline' : 'play-circle-outline'}
-                      size={13}
-                      color={user.isActive ? theme.goldWarning : '#43A047'}
-                    />
-                    <Text style={[styles.actionBtnText, { color: user.isActive ? theme.goldWarning : '#43A047' }]}>
-                      {user.isActive ? 'Suspend' : 'Activate'}
+              {/* Compressed Header (Tap to Expand) */}
+              <TouchableOpacity
+                activeOpacity={0.75}
+                onPress={() => toggleUserExpand(user.id)}
+                style={styles.compressedUserHeaderBtn}
+              >
+                <View style={styles.userHeader}>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={[styles.userName, { color: theme.textPrimary }]} numberOfLines={1}>
+                      {user.fullName}{' '}
+                      {isMe && <Text style={{ color: theme.brandGold, fontWeight: '800' }}>(You)</Text>}
                     </Text>
-                  </TouchableOpacity>
-                )}
+                    <Text style={[styles.compressedSubtext, { color: theme.textSecondary }]} numberOfLines={1}>
+                      🏢 {user.companyName} •{' '}
+                      <Text style={{ color: user.isActive ? '#43A047' : '#EF4444', fontWeight: '700' }}>
+                        {user.isActive ? 'Active' : 'Suspended'}
+                      </Text>
+                    </Text>
+                  </View>
 
-                {!isMe && (
-                  <TouchableOpacity
-                    activeOpacity={0.8}
-                    onPress={() => handleDeleteUser(user)}
-                    style={[styles.actionBtn, { borderColor: theme.error, backgroundColor: theme.surfaceElevated }]}
-                  >
-                    <Ionicons name="trash-outline" size={13} color={theme.error} />
-                    <Text style={[styles.actionBtnText, { color: theme.error }]}>Delete</Text>
-                  </TouchableOpacity>
-                )}
-              </View>
+                  <View style={styles.headerRightGroup}>
+                    <View style={[styles.roleBadge, { backgroundColor: theme.chipBg }]}>
+                      <Text style={[styles.roleBadgeText, { color: roleColor }]}>{roleLabel}</Text>
+                    </View>
+                    <Ionicons
+                      name={isExpanded ? 'chevron-up' : 'chevron-down'}
+                      size={18}
+                      color={theme.textMuted}
+                    />
+                  </View>
+                </View>
+
+                <Text style={[styles.expandHintText, { color: theme.brandGold }]}>
+                  {isExpanded ? 'Hide user details & controls' : 'Tap to view email, drop-off & role actions'}
+                </Text>
+              </TouchableOpacity>
+
+              {/* Expanded User Details & Controls */}
+              {isExpanded && (
+                <View style={[styles.expandedUserBody, { borderTopColor: theme.surfaceBorder }]}>
+                  <View style={styles.detailLine}>
+                    <Ionicons name="mail-outline" size={13} color={theme.textSecondary} />
+                    <Text style={[styles.userEmail, { color: theme.textSecondary }]} numberOfLines={1}>
+                      {user.email}
+                    </Text>
+                  </View>
+
+                  <View style={styles.infoRow}>
+                    <Text style={[styles.infoText, { color: theme.textMuted }]}>
+                      📍 Drop-off: {user.companyName} • {user.deliveryFloor || 'Reception'}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.statusText,
+                        { color: user.isActive ? '#43A047' : '#EF4444' },
+                      ]}
+                    >
+                      {user.isActive ? '● Active' : '● Suspended'}
+                    </Text>
+                  </View>
+
+                  {user.joinedDate ? (
+                    <Text style={{ fontSize: 11, color: theme.textMuted }}>
+                      🗓️ Joined: {user.joinedDate.slice(0, 10)}
+                    </Text>
+                  ) : null}
+
+                  {/* Action Buttons */}
+                  <View style={styles.actionButtonsRow}>
+                    <TouchableOpacity
+                      activeOpacity={0.8}
+                      onPress={() => setEditingRoleUser(user)}
+                      style={[styles.actionBtn, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder }]}
+                    >
+                      <Ionicons name="key-outline" size={13} color={theme.primary} />
+                      <Text style={[styles.actionBtnText, { color: theme.primary }]} numberOfLines={1}>
+                        Change Role
+                      </Text>
+                    </TouchableOpacity>
+
+                    {!isMe && (
+                      <TouchableOpacity
+                        activeOpacity={0.8}
+                        onPress={() => handleToggleSuspend(user)}
+                        style={[
+                          styles.actionBtn,
+                          { borderColor: user.isActive ? theme.goldWarning : '#43A047', backgroundColor: theme.surfaceElevated },
+                        ]}
+                      >
+                        <Ionicons
+                          name={user.isActive ? 'pause-circle-outline' : 'play-circle-outline'}
+                          size={13}
+                          color={user.isActive ? theme.goldWarning : '#43A047'}
+                        />
+                        <Text style={[styles.actionBtnText, { color: user.isActive ? theme.goldWarning : '#43A047' }]} numberOfLines={1}>
+                          {user.isActive ? 'Suspend' : 'Activate'}
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+
+                    {!isMe && (
+                      <TouchableOpacity
+                        activeOpacity={0.8}
+                        onPress={() => handleDeleteUser(user)}
+                        style={[styles.actionBtn, { borderColor: theme.error, backgroundColor: theme.surfaceElevated }]}
+                      >
+                        <Ionicons name="trash-outline" size={13} color={theme.error} />
+                        <Text style={[styles.actionBtnText, { color: theme.error }]} numberOfLines={1}>
+                          Delete
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                </View>
+              )}
             </View>
           );
         }}
@@ -365,7 +446,9 @@ export const AdminUsersTab: React.FC = () => {
                 <Text style={{ fontSize: 18 }}>👤</Text>
                 <View style={{ flex: 1 }}>
                   <Text style={[styles.roleSelectTitle, { color: theme.textPrimary }]}>Customer</Text>
-                  <Text style={[styles.roleSelectDesc, { color: theme.textSecondary }]}>Can place orders, choose dates, rate dishes</Text>
+                  <Text style={[styles.roleSelectDesc, { color: theme.textSecondary }]}>
+                    Can place orders, choose dates, rate dishes
+                  </Text>
                 </View>
               </TouchableOpacity>
 
@@ -376,7 +459,9 @@ export const AdminUsersTab: React.FC = () => {
                 <Text style={{ fontSize: 18 }}>👨‍🍳</Text>
                 <View style={{ flex: 1 }}>
                   <Text style={[styles.roleSelectTitle, { color: theme.textPrimary }]}>Kitchen Staff / Chef</Text>
-                  <Text style={[styles.roleSelectDesc, { color: theme.textSecondary }]}>Access to daily dispatch and prep sheets</Text>
+                  <Text style={[styles.roleSelectDesc, { color: theme.textSecondary }]}>
+                    Access to daily dispatch and prep sheets
+                  </Text>
                 </View>
               </TouchableOpacity>
 
@@ -387,7 +472,9 @@ export const AdminUsersTab: React.FC = () => {
                 <Text style={{ fontSize: 18 }}>⚙️</Text>
                 <View style={{ flex: 1 }}>
                   <Text style={[styles.roleSelectTitle, { color: theme.textPrimary }]}>System Administrator</Text>
-                  <Text style={[styles.roleSelectDesc, { color: theme.textSecondary }]}>Full access to financial configuration, users & catalog</Text>
+                  <Text style={[styles.roleSelectDesc, { color: theme.textSecondary }]}>
+                    Full access to financial configuration, users &amp; catalog
+                  </Text>
                 </View>
               </TouchableOpacity>
             </View>
@@ -463,7 +550,7 @@ export const AdminUsersTab: React.FC = () => {
             </View>
 
             <View style={styles.modalBtnRow}>
-              <TouchableOpacity onPress={() => setIsAddUserOpen(false)} style={[styles.modalCancelBtn, { borderColor: theme.surfaceBorder }]}>
+              <TouchableOpacity onPress={() => setIsAddUserOpen(false)} style={[styles.modalCancelBtn, { borderColor: theme.surfaceBorder, flex: 1 }]}>
                 <Text style={{ color: theme.textSecondary, fontWeight: '700' }}>Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity onPress={handleAddUser} style={[styles.modalSaveBtn, { backgroundColor: theme.brandGold }]}>
@@ -587,14 +674,6 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 13,
   },
-  filterRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    marginBottom: 10,
-    gap: 12,
-  },
   filterDropdownsRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -643,16 +722,6 @@ const styles = StyleSheet.create({
   filterOptionText: {
     fontSize: 13,
   },
-  filterLabel: {
-    fontSize: 11,
-    fontWeight: '800',
-  },
-  filterPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 12,
-    borderWidth: 1,
-  },
   addUserBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -660,6 +729,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 14,
+    flexShrink: 0,
   },
   addUserBtnText: {
     fontSize: 11,
@@ -676,18 +746,47 @@ const styles = StyleSheet.create({
     padding: 14,
     gap: 8,
   },
+  compressedUserHeaderBtn: {
+    gap: 6,
+  },
   userHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'flex-start',
+    alignItems: 'center',
+    gap: 8,
+  },
+  headerRightGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexShrink: 0,
   },
   userName: {
     fontSize: 15,
     fontWeight: '800',
   },
-  userEmail: {
+  compressedSubtext: {
     fontSize: 12,
     marginTop: 2,
+  },
+  expandHintText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  expandedUserBody: {
+    borderTopWidth: 1,
+    paddingTop: 10,
+    marginTop: 2,
+    gap: 8,
+  },
+  detailLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  userEmail: {
+    fontSize: 12,
+    flex: 1,
   },
   roleBadge: {
     paddingHorizontal: 8,
@@ -702,6 +801,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
   },
   infoText: {
     fontSize: 11,
@@ -728,6 +828,7 @@ const styles = StyleSheet.create({
     height: 32,
     borderRadius: 6,
     borderWidth: 1,
+    paddingHorizontal: 6,
   },
   actionBtnText: {
     fontSize: 11,
@@ -804,16 +905,16 @@ const styles = StyleSheet.create({
   },
   rolePillBtn: {
     flex: 1,
-    height: 32,
+    height: 34,
     borderRadius: 6,
+    backgroundColor: 'rgba(150, 150, 150, 0.1)',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(150, 150, 150, 0.1)',
   },
   modalBtnRow: {
     flexDirection: 'row',
     gap: 10,
-    marginTop: 6,
+    marginTop: 8,
   },
   modalSaveBtn: {
     flex: 1.5,

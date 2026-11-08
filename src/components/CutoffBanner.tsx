@@ -30,7 +30,7 @@ export const CutoffBanner: React.FC<CutoffBannerProps> = ({ selectedOption, isCo
     opacity: anim,
     maxHeight: anim.interpolate({
       inputRange: [0, 1],
-      outputRange: [0, 80],
+      outputRange: [0, 115],
     }),
     marginVertical: anim.interpolate({
       inputRange: [0, 1],

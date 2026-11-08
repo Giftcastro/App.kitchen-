@@ -3,6 +3,7 @@ import { View, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeContext';
 import { useAuth } from '../context/AuthContext';
+import { ActiveOrderStatusFilter } from '../types';
 import { AdminNavStrip, AdminRoute } from '../components/admin/AdminNavStrip';
 import { AdminOverviewTab } from '../components/admin/AdminOverviewTab';
 import { AdminActiveOrdersTab } from '../components/admin/AdminActiveOrdersTab';
@@ -25,13 +26,24 @@ export const AdminPortalScreen: React.FC<AdminPortalScreenProps> = ({
   const { theme } = useTheme();
   const { signOut } = useAuth();
   const [activeRoute, setActiveRoute] = useState<AdminRoute>('overview');
+  const [statusFilter, setStatusFilter] = useState<ActiveOrderStatusFilter>('all');
+
+  const handleNavigateToActiveOrders = (filter: ActiveOrderStatusFilter = 'all') => {
+    setStatusFilter(filter);
+    setActiveRoute('active-orders');
+  };
 
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.background }]} edges={['top', 'left', 'right']}>
       {/* 1. Apple Glass Central Command Admin Nav Strip with Live Clock & 8 Section Pills */}
       <AdminNavStrip
         activeRoute={activeRoute}
-        onRouteChange={setActiveRoute}
+        onRouteChange={(route) => {
+          if (route === 'active-orders' && activeRoute !== 'active-orders') {
+            setStatusFilter('all');
+          }
+          setActiveRoute(route);
+        }}
         onEnterCustomerView={onEnterCustomerView}
         onLogout={signOut}
       />
@@ -39,9 +51,14 @@ export const AdminPortalScreen: React.FC<AdminPortalScreenProps> = ({
       {/* 2. Admin Content View */}
       <View style={styles.contentContainer}>
         {activeRoute === 'overview' && (
-          <AdminOverviewTab onNavigateToActiveOrders={() => setActiveRoute('active-orders')} />
+          <AdminOverviewTab onNavigateToActiveOrders={handleNavigateToActiveOrders} />
         )}
-        {activeRoute === 'active-orders' && <AdminActiveOrdersTab />}
+        {activeRoute === 'active-orders' && (
+          <AdminActiveOrdersTab
+            initialStatusFilter={statusFilter}
+            onStatusFilterChange={setStatusFilter}
+          />
+        )}
         {activeRoute === 'companies' && <AdminCompaniesTab />}
         {activeRoute === 'notifications' && <AdminNotificationsTab />}
         {activeRoute === 'menu' && <AdminMenuTab />}

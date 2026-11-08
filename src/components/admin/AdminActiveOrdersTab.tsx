@@ -14,7 +14,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import { useTheme } from '../../theme/ThemeContext';
 import { useCart } from '../../context/CartContext';
-import { OrderHistoryItem, OrderStatus } from '../../types';
+import { OrderHistoryItem, OrderStatus, ActiveOrderStatusFilter } from '../../types';
 import {
   KitchenExports,
   KitchenExportType,
@@ -96,7 +96,15 @@ interface OrganizedDateOption {
   pendingCount: number;
 }
 
-export const AdminActiveOrdersTab: React.FC = () => {
+export interface AdminActiveOrdersTabProps {
+  initialStatusFilter?: ActiveOrderStatusFilter;
+  onStatusFilterChange?: (filter: ActiveOrderStatusFilter) => void;
+}
+
+export const AdminActiveOrdersTab: React.FC<AdminActiveOrdersTabProps> = ({
+  initialStatusFilter = 'all',
+  onStatusFilterChange,
+}) => {
   const { theme, isDark } = useTheme();
   const { orderHistory, corporateAccounts } = useCart();
 
@@ -110,7 +118,17 @@ export const AdminActiveOrdersTab: React.FC = () => {
   // Active filters
   const [selectedCompany, setSelectedCompany] = useState<string>(ALL_COMPANIES);
   const [selectedDate, setSelectedDate] = useState<string>(ALL_DATES);
+  const [selectedStatusFilter, setSelectedStatusFilter] = useState<ActiveOrderStatusFilter>(initialStatusFilter);
   const [isPrepViewActive, setIsPrepViewActive] = useState<boolean>(false);
+
+  useEffect(() => {
+    setSelectedStatusFilter(initialStatusFilter);
+  }, [initialStatusFilter]);
+
+  const handleStatusFilterSelect = (filter: ActiveOrderStatusFilter) => {
+    setSelectedStatusFilter(filter);
+    onStatusFilterChange?.(filter);
+  };
 
   // Modals
   const [isExportModalOpen, setIsExportModalOpen] = useState<boolean>(false);
@@ -195,8 +213,8 @@ export const AdminActiveOrdersTab: React.FC = () => {
     return [ALL_DATES, ...organizedDateOptions.map((d) => d.label)];
   }, [organizedDateOptions]);
 
-  // Filtered orders
-  const filteredRows = useMemo(() => {
+  // Company + Date scoped rows (before status filter, so status pill badges show accurate counts)
+  const companyAndDateScopedRows = useMemo(() => {
     return rows.filter((r) => {
       const matchCompany =
         selectedCompany === ALL_COMPANIES || r.companyName === selectedCompany;
@@ -205,6 +223,49 @@ export const AdminActiveOrdersTab: React.FC = () => {
       return matchCompany && matchDate;
     });
   }, [rows, selectedCompany, selectedDate]);
+
+  // Status counts (meals and orders) for the status filter pills
+  const statusPillCounts = useMemo(() => {
+    const sumMeals = (list: AdminActiveOrderRow[]) =>
+      list.reduce((sum, r) => sum + r.order.items.reduce((s, i) => s + i.quantity, 0), 0);
+
+    const prepRows = companyAndDateScopedRows.filter(
+      (r) => r.order.status === 'kitchen_prepping' || r.order.status === 'paid_scheduled'
+    );
+    const outRows = companyAndDateScopedRows.filter(
+      (r) => r.order.status === 'out_for_delivery'
+    );
+    const delivRows = companyAndDateScopedRows.filter(
+      (r) => r.order.status === 'delivered'
+    );
+
+    return {
+      allOrders: companyAndDateScopedRows.length,
+      allMeals: sumMeals(companyAndDateScopedRows),
+      prepOrders: prepRows.length,
+      prepMeals: sumMeals(prepRows),
+      outOrders: outRows.length,
+      outMeals: sumMeals(outRows),
+      delivOrders: delivRows.length,
+      delivMeals: sumMeals(delivRows),
+    };
+  }, [companyAndDateScopedRows]);
+
+  // Filtered orders (Company + Date + Pipeline Status)
+  const filteredRows = useMemo(() => {
+    return companyAndDateScopedRows.filter((r) => {
+      if (selectedStatusFilter === 'preparing') {
+        return r.order.status === 'kitchen_prepping' || r.order.status === 'paid_scheduled';
+      }
+      if (selectedStatusFilter === 'out_for_delivery') {
+        return r.order.status === 'out_for_delivery';
+      }
+      if (selectedStatusFilter === 'delivered') {
+        return r.order.status === 'delivered';
+      }
+      return true;
+    });
+  }, [companyAndDateScopedRows, selectedStatusFilter]);
 
   // Active unfulfilled orders count
   const activeUnfulfilledCount = useMemo(() => {
@@ -355,6 +416,74 @@ export const AdminActiveOrdersTab: React.FC = () => {
           </Text>
           <Ionicons name="chevron-down" size={12} color={theme.textMuted} />
         </TouchableOpacity>
+      </View>
+
+      {/* 1B. Pipeline Status Filter Pills (Synced with Overview Pipeline Buttons) */}
+      <View style={styles.statusFilterBarWrap}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.statusFilterRow}
+        >
+          {([
+            {
+              id: 'all',
+              label: `All (${statusPillCounts.allMeals} meals)`,
+              icon: 'layers-outline',
+              activeColor: theme.primary,
+            },
+            {
+              id: 'preparing',
+              label: `Preparing (${statusPillCounts.prepMeals} meals)`,
+              icon: 'restaurant',
+              activeColor: '#1E88E5',
+            },
+            {
+              id: 'out_for_delivery',
+              label: `Out for Delivery (${statusPillCounts.outMeals} meals)`,
+              icon: 'bicycle',
+              activeColor: '#FB8C00',
+            },
+            {
+              id: 'delivered',
+              label: `Delivered (${statusPillCounts.delivMeals} meals)`,
+              icon: 'checkmark-circle',
+              activeColor: '#43A047',
+            },
+          ] as { id: ActiveOrderStatusFilter; label: string; icon: any; activeColor: string }[]).map(
+            (pill) => {
+              const isActive = selectedStatusFilter === pill.id;
+              return (
+                <TouchableOpacity
+                  key={pill.id}
+                  activeOpacity={0.8}
+                  onPress={() => handleStatusFilterSelect(pill.id)}
+                  style={[
+                    styles.statusFilterPill,
+                    {
+                      backgroundColor: isActive ? pill.activeColor : theme.surface,
+                      borderColor: isActive ? pill.activeColor : theme.surfaceBorder,
+                    },
+                  ]}
+                >
+                  <Ionicons
+                    name={pill.icon}
+                    size={12}
+                    color={isActive ? '#FFFFFF' : pill.activeColor}
+                  />
+                  <Text
+                    style={[
+                      styles.statusFilterPillText,
+                      { color: isActive ? '#FFFFFF' : theme.textSecondary },
+                    ]}
+                  >
+                    {pill.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            }
+          )}
+        </ScrollView>
       </View>
 
       {/* 2. Controls Row: [ Orders | Prep Summary ] + Export Button */}
@@ -1122,6 +1251,28 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
   },
+  statusFilterBarWrap: {
+    paddingBottom: 8,
+  },
+  statusFilterRow: {
+    paddingHorizontal: 16,
+    gap: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  statusFilterPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  statusFilterPillText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
   controlsRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1279,9 +1430,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
+    flexWrap: 'wrap',
+    gap: 6,
   },
   orderHeaderLeft: {
     flex: 1,
+    minWidth: 140,
     gap: 2,
   },
   orderCompanyName: {
@@ -1317,10 +1471,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
   },
   customerText: {
     fontSize: 12,
     fontWeight: '600',
+    flex: 1,
+    flexShrink: 1,
   },
   orderMetaText: {
     fontSize: 11,
@@ -1329,11 +1487,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
     paddingVertical: 2,
   },
   dateSlotText: {
     fontSize: 12,
     fontWeight: '700',
+    flex: 1,
+    flexShrink: 1,
   },
   priceText: {
     fontSize: 14,

@@ -263,6 +263,17 @@ export type AdminRoute =
   | 'reports'
   | 'settings';
 
+export type ActiveOrderStatusFilter = 'all' | 'preparing' | 'out_for_delivery' | 'delivered';
+
+export interface EmailRoutingDirectory {
+  helpSupport: string;
+  billingInvoices: string;
+  kitchen: string;
+  appSender: string;
+  adminBackup: string;
+  platformMaster: string;
+}
+
 export type AdminTab = 'dispatch' | 'menu' | 'cycle' | 'analytics' | 'accounts' | 'broadcasts' | AdminRoute;
 
 export interface AggregatedPrepItem {
@@ -315,6 +326,11 @@ export interface CorporateAccount {
   discountType?: 'percentage' | 'fixed_zar';
   discountValue?: number; // e.g. 10 for 10% or 25 for R25.00
   discountPercentage?: number; // legacy backward compatibility
+  billingEmail?: string;
+  mealSubsidyAmount?: number;
+  deliveryFeeMode?: 'free' | 'flat' | 'distance';
+  flatFeeAmount?: number;
+  isActive?: boolean;
   createdAt: string;
 }
 

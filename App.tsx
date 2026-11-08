@@ -37,7 +37,7 @@ type ActiveView = 'home' | 'checkout' | 'orders' | 'profile' | 'admin';
 const MainNavigator: React.FC = () => {
   const { theme, isDark } = useTheme();
   const { currentUser, isLoading, isPasswordRecoveryMode, pendingOAuthUser } = useAuth();
-  const { cartItems, unreadBroadcastCount } = useCart();
+  const { cartItems, unreadBroadcastCount, corporateAccounts } = useCart();
   const [activeView, setActiveView] = useState<ActiveView>(() => {
     const isStaff = currentUser?.role === 'admin' || currentUser?.role === 'chef';
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
@@ -116,6 +116,12 @@ const MainNavigator: React.FC = () => {
       ? 'profile'
       : 'home';
 
+  const simulatedCompanyName =
+    currentUser.companyName ||
+    corporateAccounts.find((c) => c.id === currentUser.companyId)?.companyName ||
+    corporateAccounts[0]?.companyName ||
+    'Customer';
+
   return (
     <View style={[styles.appContainer, { backgroundColor: theme.background }]}>
       <StatusBar style={isDark ? 'light' : 'dark'} />
@@ -136,17 +142,21 @@ const MainNavigator: React.FC = () => {
           </TouchableOpacity>
         ) : (
           <View style={[styles.adminPreviewBanner, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder }]}>
-            <View style={styles.adminPreviewTextGroup}>
+            <TouchableOpacity
+              activeOpacity={0.8}
+              onPress={() => setActiveView('profile')}
+              style={styles.adminPreviewTextGroup}
+            >
               <Text style={{ fontSize: 14 }}>👤</Text>
-              <View>
-                <Text style={[styles.adminPreviewTitle, { color: theme.textPrimary }]}>
-                  Admin Preview
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={[styles.adminPreviewTitle, { color: theme.textPrimary }]} numberOfLines={1}>
+                  Admin Preview • {simulatedCompanyName}
                 </Text>
-                <Text style={[styles.adminPreviewSub, { color: theme.textSecondary }]}>
-                  Viewing as Customer
+                <Text style={[styles.adminPreviewSub, { color: theme.textSecondary }]} numberOfLines={1}>
+                  Tap to simulate another company in Profile
                 </Text>
               </View>
-            </View>
+            </TouchableOpacity>
 
             <View style={styles.adminPreviewActionRow}>
               <TouchableOpacity
@@ -294,6 +304,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     borderRadius: 20,
     borderWidth: 1,
+    gap: 8,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.18,
@@ -301,6 +312,8 @@ const styles = StyleSheet.create({
     elevation: 9,
   },
   adminPreviewTextGroup: {
+    flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
@@ -316,6 +329,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    flexShrink: 0,
   },
   adminPreviewBtn: {
     paddingVertical: 6,

@@ -12,6 +12,7 @@ import {
   CompanyDomain,
   UserRole,
   BroadcastNotification,
+  EmailRoutingDirectory,
 } from '../types';
 
 /**
@@ -721,23 +722,18 @@ export async function fetchCorporateAccountsFromDb(): Promise<CorporateAccount[]
   const { data, error } = await supabase
     .from('companies')
     .select(`
-      id,
-      name,
-      slug,
-      distance_km,
-      discount_type,
-      discount_value,
-      created_at,
+      *,
       company_domains (domain),
       delivery_locations (
         id,
         location_name,
         building_name,
+        street_address,
         dropoff_floors (floor_label)
       ),
       profiles (id)
     `)
-    .eq('is_active', true);
+    .order('created_at', { ascending: true });
 
   if (error || !data) {
     console.warn('Error fetching corporate accounts from Supabase:', error);
@@ -748,23 +744,35 @@ export async function fetchCorporateAccountsFromDb(): Promise<CorporateAccount[]
     const domains = (comp.company_domains || []).map((d: any) => d.domain).filter(Boolean);
     const locations: string[] = [];
     (comp.delivery_locations || []).forEach((loc: any) => {
-      const locLabel = loc.location_name + (loc.building_name ? ` • ${loc.building_name}` : '');
-      locations.push(locLabel);
+      const hasDistinctBuilding =
+        loc.building_name &&
+        loc.building_name !== 'Main Campus' &&
+        !loc.location_name?.includes(loc.building_name);
+      const locLabel = loc.location_name + (hasDistinctBuilding ? ` • ${loc.building_name}` : '');
+      if (locLabel && !locations.includes(locLabel)) {
+        locations.push(locLabel);
+      }
     });
 
     const discountVal = parseFloat(comp.discount_value || '0');
     const realUserCount = Array.isArray(comp.profiles) && comp.profiles.length > 0 ? comp.profiles.length : 1;
+    const cleanSlug = comp.slug || comp.name.toLowerCase().replace(/[^a-z0-9]/g, '');
 
     return {
       id: comp.id,
       companyName: comp.name,
-      domains: domains.length > 0 ? domains : [`${comp.slug}.co.za`],
+      domains: domains.length > 0 ? domains : [`${cleanSlug}.co.za`],
       activeUsersCount: realUserCount,
-      locations: locations.length > 0 ? locations : [`${comp.name} Sandton Complex`],
+      locations: locations.length > 0 ? locations : [comp.street_address || `${comp.name} Sandton Complex`],
       distanceKm: parseFloat(comp.distance_km || '8.0'),
       discountType: comp.discount_type || 'percentage',
       discountValue: discountVal,
       discountPercentage: comp.discount_type === 'percentage' ? discountVal : undefined,
+      billingEmail: comp.billing_email || `accounts@${cleanSlug}.co.za`,
+      mealSubsidyAmount: comp.meal_subsidy_amount !== undefined && comp.meal_subsidy_amount !== null ? parseFloat(comp.meal_subsidy_amount) : 0,
+      deliveryFeeMode: comp.delivery_fee_mode || 'distance',
+      flatFeeAmount: comp.flat_fee_amount !== undefined && comp.flat_fee_amount !== null ? parseFloat(comp.flat_fee_amount) : 20.0,
+      isActive: comp.is_active !== false,
       createdAt: comp.created_at || new Date().toISOString(),
     };
   });
@@ -808,16 +816,17 @@ export async function fetchBroadcastMessagesFromDb(): Promise<BroadcastNotificat
   }
 
   return data.map((b: any) => {
-    const isCompany = b.target_audience && b.target_audience !== 'all' && !b.target_audience.startsWith('Active');
-    const isMe = b.target_audience && b.target_audience.startsWith('Active');
+    const aud = String(b.target_audience || 'all');
+    const isPersonal = aud.startsWith('Active') || aud.startsWith('User:') || aud.includes('@');
+    const isCompany = aud !== 'all' && aud !== 'All Customers' && !isPersonal;
     return {
       id: b.id,
       title: b.title,
       body: b.message,
-      targetAudience: b.target_audience || 'all',
-      recipientCount: 0,
+      targetAudience: aud,
+      recipientCount: Number(b.recipient_count) || (aud.startsWith('User:') ? 1 : 0),
       sentAt: b.created_at,
-      channel: isMe ? 'me' : isCompany ? 'company' : 'kitchenco',
+      channel: isPersonal ? 'me' : isCompany ? 'company' : 'kitchenco',
     };
   });
 }
@@ -932,7 +941,10 @@ export async function adminAddCompanyToDb(
   locations: string[],
   distanceKm: number = 8.0,
   discountType: 'percentage' | 'fixed_zar' = 'percentage',
-  discountValue: number = 0
+  discountValue: number = 0,
+  billingEmail?: string,
+  deliveryFeeMode: 'free' | 'flat' | 'distance' = 'distance',
+  flatFeeAmount: number = 20.0
 ): Promise<string | null> {
   if (!isSupabaseConfigured()) return null;
 
@@ -942,22 +954,54 @@ export async function adminAddCompanyToDb(
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
 
-  const { data: compData, error: compErr } = await supabase
+  const primaryAddress = locations[0] || `${name.trim()} Head Office, Sandton`;
+
+  // Try inserting with extended columns first, then fallback to base schema columns if migration v5 isn't applied yet
+  let compData: { id: string } | null = null;
+  const fullPayload: Record<string, any> = {
+    name: name.trim(),
+    slug: `${slug}-${Date.now().toString().slice(-4)}`,
+    street_address: primaryAddress,
+    city: 'Johannesburg',
+    postal_code: '2196',
+    distance_km: distanceKm,
+    discount_type: discountType,
+    discount_value: discountValue,
+    billing_email: billingEmail || `accounts@${domain || `${slug}.co.za`}`,
+    delivery_fee_mode: deliveryFeeMode,
+    flat_fee_amount: flatFeeAmount,
+    is_active: true,
+  };
+
+  const { data: firstTry, error: firstErr } = await supabase
     .from('companies')
-    .insert({
+    .insert(fullPayload)
+    .select('id')
+    .single();
+
+  if (!firstErr && firstTry) {
+    compData = firstTry;
+  } else {
+    const fallbackPayload: Record<string, any> = {
       name: name.trim(),
       slug: `${slug}-${Date.now().toString().slice(-4)}`,
+      street_address: primaryAddress,
       distance_km: distanceKm,
       discount_type: discountType,
       discount_value: discountValue,
       is_active: true,
-    })
-    .select('id')
-    .single();
+    };
+    const { data: secondTry, error: secondErr } = await supabase
+      .from('companies')
+      .insert(fallbackPayload)
+      .select('id')
+      .single();
 
-  if (compErr || !compData) {
-    console.warn('Error inserting company into Supabase:', compErr);
-    return null;
+    if (secondErr || !secondTry) {
+      console.warn('Error inserting company into Supabase:', secondErr || firstErr);
+      return null;
+    }
+    compData = secondTry;
   }
 
   const companyId = compData.id;
@@ -971,16 +1015,55 @@ export async function adminAddCompanyToDb(
   }
 
   if (locations.length > 0) {
-    const locRows = locations.map((loc) => ({
-      company_id: companyId,
-      location_name: loc,
-      building_name: 'Main Campus',
-      is_active: true,
-    }));
-    await supabase.from('delivery_locations').insert(locRows);
+    await adminSyncCompanyLocationsInDb(companyId, locations);
   }
 
   return companyId;
+}
+
+export async function adminSyncCompanyLocationsInDb(
+  companyId: string,
+  locations: string[]
+): Promise<boolean> {
+  if (!isSupabaseConfigured() || !companyId) return false;
+
+  const cleanLocations = locations.map((l) => l.trim()).filter(Boolean);
+  if (cleanLocations.length === 0) return false;
+
+  // Replace existing delivery_locations for this company with the updated list
+  await supabase.from('delivery_locations').delete().eq('company_id', companyId);
+
+  const locRows = cleanLocations.map((loc, idx) => ({
+    company_id: companyId,
+    location_name: loc,
+    building_name: idx === 0 ? 'Primary Office' : `Office Branch ${idx + 1}`,
+    street_address: loc,
+    city: 'Johannesburg',
+    postal_code: '2196',
+  }));
+
+  const { data: insertedLocs, error } = await supabase
+    .from('delivery_locations')
+    .insert(locRows)
+    .select('id, location_name');
+
+  if (error) {
+    console.warn('Error syncing company delivery locations in Supabase:', error);
+    return false;
+  }
+
+  // Also seed a default dropoff_floors entry for each location so floor pickers work seamlessly
+  if (insertedLocs && insertedLocs.length > 0) {
+    const floorRows = insertedLocs.map((l: any, idx: number) => ({
+      location_id: l.id,
+      floor_label: l.location_name,
+      description: 'Designated corporate delivery point',
+      is_default: idx === 0,
+    }));
+    await supabase.from('dropoff_floors').insert(floorRows);
+  }
+
+  return true;
 }
 
 export async function adminUpdateCompanyInDb(
@@ -990,18 +1073,39 @@ export async function adminUpdateCompanyInDb(
     discountType?: 'percentage' | 'fixed_zar';
     discountValue?: number;
     isActive?: boolean;
+    billingEmail?: string;
+    mealSubsidyAmount?: number;
+    deliveryFeeMode?: 'free' | 'flat' | 'distance';
+    flatFeeAmount?: number;
+    locations?: string[];
   }
 ): Promise<boolean> {
   if (!isSupabaseConfigured() || !companyId) return false;
 
-  const dbUpdates: Record<string, any> = { updated_at: new Date().toISOString() };
-  if (updates.distanceKm !== undefined) dbUpdates.distance_km = updates.distanceKm;
-  if (updates.discountType !== undefined) dbUpdates.discount_type = updates.discountType;
-  if (updates.discountValue !== undefined) dbUpdates.discount_value = updates.discountValue;
-  if (updates.isActive !== undefined) dbUpdates.is_active = updates.isActive;
+  if (updates.locations && updates.locations.length > 0) {
+    await adminSyncCompanyLocationsInDb(companyId, updates.locations);
+  }
 
-  const { error } = await supabase.from('companies').update(dbUpdates).eq('id', companyId);
-  return !error;
+  const baseUpdates: Record<string, any> = { updated_at: new Date().toISOString() };
+  if (updates.distanceKm !== undefined) baseUpdates.distance_km = updates.distanceKm;
+  if (updates.discountType !== undefined) baseUpdates.discount_type = updates.discountType;
+  if (updates.discountValue !== undefined) baseUpdates.discount_value = updates.discountValue;
+  if (updates.isActive !== undefined) baseUpdates.is_active = updates.isActive;
+  if (updates.locations && updates.locations[0]) baseUpdates.street_address = updates.locations[0];
+
+  const extendedUpdates: Record<string, any> = { ...baseUpdates };
+  if (updates.billingEmail !== undefined) extendedUpdates.billing_email = updates.billingEmail;
+  if (updates.mealSubsidyAmount !== undefined) extendedUpdates.meal_subsidy_amount = updates.mealSubsidyAmount;
+  if (updates.deliveryFeeMode !== undefined) extendedUpdates.delivery_fee_mode = updates.deliveryFeeMode;
+  if (updates.flatFeeAmount !== undefined) extendedUpdates.flat_fee_amount = updates.flatFeeAmount;
+
+  const { error } = await supabase.from('companies').update(extendedUpdates).eq('id', companyId);
+  if (error) {
+    // Fallback to base columns if extended columns are not yet migrated
+    const { error: fallbackErr } = await supabase.from('companies').update(baseUpdates).eq('id', companyId);
+    return !fallbackErr;
+  }
+  return true;
 }
 
 export async function adminAddDomainToCompanyInDb(
@@ -1017,4 +1121,47 @@ export async function adminAddDomainToCompanyInDb(
   });
 
   return !error;
+}
+
+// ============================================================================
+// 10. PLATFORM SETTINGS & EMAIL ROUTING DIRECTORY (Live DB + Local Fallback)
+// ============================================================================
+
+export async function fetchEmailRoutingDirectoryFromDb(): Promise<EmailRoutingDirectory | null> {
+  if (!isSupabaseConfigured()) return null;
+
+  try {
+    const { data, error } = await supabase
+      .from('platform_settings')
+      .select('setting_value')
+      .eq('setting_key', 'email_routing_directory')
+      .maybeSingle();
+
+    if (error || !data?.setting_value) return null;
+    return data.setting_value as EmailRoutingDirectory;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveEmailRoutingDirectoryToDb(
+  directory: EmailRoutingDirectory
+): Promise<boolean> {
+  if (!isSupabaseConfigured()) return false;
+
+  try {
+    const { error } = await supabase
+      .from('platform_settings')
+      .upsert(
+        {
+          setting_key: 'email_routing_directory',
+          setting_value: directory,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'setting_key' }
+      );
+    return !error;
+  } catch {
+    return false;
+  }
 }

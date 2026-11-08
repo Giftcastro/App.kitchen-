@@ -96,6 +96,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   leftContent: {
+    flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
@@ -106,12 +108,15 @@ const styles = StyleSheet.create({
     borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   countText: {
     fontSize: 13,
     fontWeight: '900',
   },
   priceContainer: {
+    flex: 1,
+    minWidth: 0,
     justifyContent: 'center',
   },
   totalPrice: {

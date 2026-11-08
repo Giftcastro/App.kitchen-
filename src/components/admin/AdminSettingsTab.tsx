@@ -16,9 +16,32 @@ import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import { useTheme } from '../../theme/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
-import { BrandTheme } from '../../types';
+import { EmailRoutingDirectory } from '../../types';
+import {
+  fetchEmailRoutingDirectoryFromDb,
+  saveEmailRoutingDirectoryToDb,
+} from '../../services/supabaseDataService';
 
 const DISPATCH_EMAIL_STORAGE_KEY = '@kitchenco_dispatch_email';
+const EMAIL_DIRECTORY_STORAGE_KEY = '@kitchenco_email_routing_directory';
+
+const DEFAULT_EMAIL_DIRECTORY: EmailRoutingDirectory = {
+  helpSupport: 'iwantykc@csggroup.co.za',
+  billingInvoices: 'iwantykc@csggroup.co.za',
+  kitchen: 'iwantykc@csggroup.co.za',
+  appSender: 'iwantykc@csggroup.co.za',
+  adminBackup: 'iwantykc@csggroup.co.za',
+  platformMaster: 'techykc@csggroup.co.za',
+};
+
+const DIRECTORY_FIELDS: { key: keyof EmailRoutingDirectory; label: string }[] = [
+  { key: 'helpSupport', label: 'Help & support' },
+  { key: 'billingInvoices', label: 'Billing & invoices' },
+  { key: 'kitchen', label: 'Kitchen' },
+  { key: 'appSender', label: 'App sender' },
+  { key: 'adminBackup', label: 'Admin backup' },
+  { key: 'platformMaster', label: 'Platform master' },
+];
 
 export const AdminSettingsTab: React.FC = () => {
   const { theme, isDark, setThemeMode, brandTheme, setBrandTheme } = useTheme();
@@ -29,10 +52,33 @@ export const AdminSettingsTab: React.FC = () => {
   const [isSaved, setIsSaved] = useState(false);
   const [isSignOutModalOpen, setIsSignOutModalOpen] = useState(false);
 
+  // Editable Official YKC Email Routing Directory state
+  const [emailDirectory, setEmailDirectory] = useState<EmailRoutingDirectory>(DEFAULT_EMAIL_DIRECTORY);
+  const [isEditingDirectory, setIsEditingDirectory] = useState(false);
+  const [isDirectorySaved, setIsDirectorySaved] = useState(false);
+
   useEffect(() => {
     AsyncStorage.getItem(DISPATCH_EMAIL_STORAGE_KEY).then((stored) => {
       if (stored) setDispatchEmail(stored);
     });
+
+    const loadDirectory = async () => {
+      const localJson = await AsyncStorage.getItem(EMAIL_DIRECTORY_STORAGE_KEY);
+      if (localJson) {
+        try {
+          const parsed = JSON.parse(localJson);
+          setEmailDirectory({ ...DEFAULT_EMAIL_DIRECTORY, ...parsed });
+        } catch {
+          // ignore parse error
+        }
+      }
+      const dbDir = await fetchEmailRoutingDirectoryFromDb();
+      if (dbDir) {
+        setEmailDirectory(dbDir);
+        await AsyncStorage.setItem(EMAIL_DIRECTORY_STORAGE_KEY, JSON.stringify(dbDir));
+      }
+    };
+    loadDirectory();
   }, []);
 
   const handleSaveEmail = async () => {
@@ -43,7 +89,43 @@ export const AdminSettingsTab: React.FC = () => {
     await AsyncStorage.setItem(DISPATCH_EMAIL_STORAGE_KEY, dispatchEmail.trim());
     setIsSaved(true);
     setTimeout(() => setIsSaved(false), 2500);
-    Alert.alert('Configuration Saved ✓', `All order manifests, complaints, and notifications are now routed to ${dispatchEmail.trim()}.`);
+    Alert.alert(
+      'Configuration Saved ✓',
+      `All order manifests, complaints, and notifications are now routed to ${dispatchEmail.trim()}.`
+    );
+  };
+
+  const handleSaveDirectory = async () => {
+    // Validate that all entries are non-empty email addresses
+    for (const field of DIRECTORY_FIELDS) {
+      const val = (emailDirectory[field.key] || '').trim();
+      if (!val || !val.includes('@')) {
+        Alert.alert('Invalid Routing Email', `Please enter a valid email address for "${field.label}".`);
+        return;
+      }
+    }
+
+    const cleaned: EmailRoutingDirectory = {
+      helpSupport: emailDirectory.helpSupport.trim(),
+      billingInvoices: emailDirectory.billingInvoices.trim(),
+      kitchen: emailDirectory.kitchen.trim(),
+      appSender: emailDirectory.appSender.trim(),
+      adminBackup: emailDirectory.adminBackup.trim(),
+      platformMaster: emailDirectory.platformMaster.trim(),
+    };
+
+    setEmailDirectory(cleaned);
+    await AsyncStorage.setItem(EMAIL_DIRECTORY_STORAGE_KEY, JSON.stringify(cleaned));
+    await saveEmailRoutingDirectoryToDb(cleaned);
+
+    setIsEditingDirectory(false);
+    setIsDirectorySaved(true);
+    setTimeout(() => setIsDirectorySaved(false), 2500);
+
+    Alert.alert(
+      'Routing Directory Updated ✓',
+      'Official YKC Email Routing Directory has been updated and saved.'
+    );
   };
 
   const handleSendTestPing = () => {
@@ -77,14 +159,14 @@ export const AdminSettingsTab: React.FC = () => {
                 .toUpperCase()}
             </Text>
           </View>
-          <View style={{ flex: 1, gap: 2 }}>
-            <Text style={[styles.accountName, { color: theme.textPrimary }]}>
+          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+            <Text style={[styles.accountName, { color: theme.textPrimary }]} numberOfLines={1}>
               {currentUser?.fullName || 'Kitchen Co Administrator'}
             </Text>
             <Text style={[styles.accountRole, { color: theme.brandGold }]}>
               Admin · System Administrator
             </Text>
-            <Text style={[styles.accountEmail, { color: theme.textSecondary }]}>
+            <Text style={[styles.accountEmail, { color: theme.textSecondary }]} numberOfLines={1}>
               {currentUser?.email || 'iwantykc@csggroup.co.za'}
             </Text>
           </View>
@@ -139,18 +221,108 @@ export const AdminSettingsTab: React.FC = () => {
           </TouchableOpacity>
         </View>
 
-        <View style={[styles.manifestScheduleBox, { backgroundColor: theme.chipBg }]}>
-          <Text style={[styles.manifestBoxTitle, { color: theme.textPrimary }]}>
-            📬 Official YKC Email Routing Directory
-          </Text>
-          <Text style={[styles.manifestBoxDesc, { color: theme.textSecondary }]}>
-            • Help &amp; support: iwantykc@csggroup.co.za{'\n'}
-            • Billing &amp; invoices: iwantykc@csggroup.co.za{'\n'}
-            • Kitchen: iwantykc@csggroup.co.za{'\n'}
-            • App sender: iwantykc@csggroup.co.za{'\n'}
-            • Admin backup: iwantykc@csggroup.co.za{'\n'}
-            • Platform master: techykc@csggroup.co.za
-          </Text>
+        {/* Editable Official YKC Email Routing Directory */}
+        <View style={[styles.manifestScheduleBox, { backgroundColor: theme.chipBg, borderColor: theme.surfaceBorder, borderWidth: 1 }]}>
+          <View style={styles.directoryHeaderRow}>
+            <Text style={[styles.manifestBoxTitle, { color: theme.textPrimary, flex: 1 }]}>
+              📬 Official YKC Email Routing Directory
+            </Text>
+            <TouchableOpacity
+              activeOpacity={0.8}
+              onPress={() => {
+                if (isEditingDirectory) {
+                  handleSaveDirectory();
+                } else {
+                  setIsEditingDirectory(true);
+                }
+              }}
+              style={[
+                styles.editDirectoryToggleBtn,
+                {
+                  backgroundColor: isEditingDirectory ? theme.primary : theme.surface,
+                  borderColor: isEditingDirectory ? theme.primary : theme.brandGold,
+                },
+              ]}
+            >
+              <Ionicons
+                name={isEditingDirectory ? 'checkmark-circle-outline' : 'create-outline'}
+                size={13}
+                color={isEditingDirectory ? theme.textInverse : theme.brandGold}
+              />
+              <Text
+                style={{
+                  fontSize: 11,
+                  fontWeight: '800',
+                  color: isEditingDirectory ? theme.textInverse : theme.brandGold,
+                }}
+              >
+                {isEditingDirectory ? 'Save All' : isDirectorySaved ? 'Saved ✓' : 'Edit Emails'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          <View style={{ gap: 8, marginTop: 4 }}>
+            {DIRECTORY_FIELDS.map((field) => (
+              <View key={field.key} style={styles.directoryFieldRow}>
+                <Text style={[styles.directoryFieldLabel, { color: theme.brandGold }]}>
+                  • {field.label}:
+                </Text>
+                {isEditingDirectory ? (
+                  <TextInput
+                    value={emailDirectory[field.key]}
+                    onChangeText={(txt) =>
+                      setEmailDirectory((prev) => ({ ...prev, [field.key]: txt }))
+                    }
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                    placeholder="email@csggroup.co.za"
+                    placeholderTextColor={theme.textMuted}
+                    style={[
+                      styles.directoryInput,
+                      {
+                        backgroundColor: theme.surface,
+                        borderColor: theme.surfaceBorder,
+                        color: theme.textPrimary,
+                      },
+                    ]}
+                  />
+                ) : (
+                  <TouchableOpacity
+                    activeOpacity={0.75}
+                    onPress={() => setIsEditingDirectory(true)}
+                    style={styles.directoryStaticValueWrap}
+                  >
+                    <Text style={[styles.directoryStaticValue, { color: theme.textPrimary }]} numberOfLines={1}>
+                      {emailDirectory[field.key]}
+                    </Text>
+                    <Ionicons name="pencil-outline" size={11} color={theme.textMuted} />
+                  </TouchableOpacity>
+                )}
+              </View>
+            ))}
+          </View>
+
+          {isEditingDirectory && (
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+              <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={() => setIsEditingDirectory(false)}
+                style={[styles.dirActionBtn, { borderColor: theme.surfaceBorder, backgroundColor: theme.surface }]}
+              >
+                <Text style={{ fontSize: 11, fontWeight: '700', color: theme.textSecondary }}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={handleSaveDirectory}
+                style={[styles.dirActionBtn, { borderColor: theme.primary, backgroundColor: theme.primary, flex: 1.5 }]}
+              >
+                <Ionicons name="save-outline" size={13} color={theme.textInverse} />
+                <Text style={{ fontSize: 11, fontWeight: '800', color: theme.textInverse }}>
+                  Save Routing Directory
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
         </View>
 
         <View style={[styles.manifestScheduleBox, { backgroundColor: theme.chipBg }]}>
@@ -352,6 +524,7 @@ const styles = StyleSheet.create({
   cardTitle: {
     fontSize: 15,
     fontWeight: '800',
+    flex: 1,
   },
   cardDesc: {
     fontSize: 12,
@@ -404,7 +577,59 @@ const styles = StyleSheet.create({
   manifestScheduleBox: {
     padding: 12,
     borderRadius: 10,
+    gap: 6,
+  },
+  directoryHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  editDirectoryToggleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  directoryFieldRow: {
+    gap: 4,
+  },
+  directoryFieldLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  directoryInput: {
+    height: 36,
+    borderRadius: 8,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    fontSize: 12,
+  },
+  directoryStaticValueWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingLeft: 10,
+    paddingVertical: 2,
+    gap: 6,
+  },
+  directoryStaticValue: {
+    fontSize: 12,
+    fontWeight: '600',
+    flex: 1,
+  },
+  dirActionBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 36,
+    borderRadius: 8,
+    borderWidth: 1,
   },
   manifestBoxTitle: {
     fontSize: 12,

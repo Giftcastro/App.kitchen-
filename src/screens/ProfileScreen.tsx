@@ -55,11 +55,15 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     broadcastMessages,
     unreadBroadcastCount,
     markBroadcastsAsRead,
+    refreshBroadcasts,
   } = useCart();
+
+  const isAdminOrStaff = currentUser?.role === 'admin' || currentUser?.role === 'chef';
 
   // Modals
   const [isAvatarModalOpen, setIsAvatarModalOpen] = useState<boolean>(false);
   const [isFloorPickerOpen, setIsFloorPickerOpen] = useState<boolean>(false);
+  const [isCompanySimulatorOpen, setIsCompanySimulatorOpen] = useState<boolean>(false);
   const [isPolicyOpen, setIsPolicyOpen] = useState<boolean>(false);
   const [isMessagesModalOpen, setIsMessagesModalOpen] = useState<boolean>(false);
   const [isComplaintModalOpen, setIsComplaintModalOpen] = useState<boolean>(false);
@@ -77,26 +81,65 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [complaintBody, setComplaintBody] = useState<string>('');
 
   // Dynamic corporate floor configuration
-  const userCompany = corporateAccounts.find(
-    (c) => c.id === currentUser?.companyId || c.domains.includes(currentUser?.email?.split('@')[1] || '')
-  ) || corporateAccounts[0];
+  const userCompany =
+    corporateAccounts.find(
+      (c) =>
+        c.id === currentUser?.companyId ||
+        (currentUser?.companyName && c.companyName === currentUser.companyName) ||
+        c.domains.includes(currentUser?.email?.split('@')[1] || '')
+    ) || corporateAccounts[0];
   const availableFloors = userCompany?.locations || [];
+
+  // Admin handler to simulate any enrolled Corporate Partner in Customer View
+  const handleSimulateCompany = async (companyId: string) => {
+    const targetComp = corporateAccounts.find((c) => c.id === companyId);
+    if (!targetComp) return;
+    const defaultLoc = targetComp.locations[0] || 'Head Office Reception';
+    await updateUserProfile({
+      companyId: targetComp.id,
+      companyName: targetComp.companyName,
+      locationName: defaultLoc,
+      buildingName: defaultLoc,
+      deliveryFloor: defaultLoc,
+    });
+    await refreshBroadcasts();
+    setIsCompanySimulatorOpen(false);
+  };
 
   // Filter messages dynamically from Supabase
   const filteredMessages = useMemo(() => {
     return broadcastMessages.filter((m) => {
+      const aud = (m.targetAudience || '').trim();
+      const audLower = aud.toLowerCase();
       if (messageChannel === 'kitchenco') {
-        return m.channel === 'kitchenco' || m.targetAudience === 'all' || m.targetAudience === 'All Customers';
+        return (
+          m.channel === 'kitchenco' ||
+          audLower === 'all' ||
+          audLower === 'all customers' ||
+          audLower === 'all companies'
+        );
       }
       if (messageChannel === 'company') {
-        return m.channel === 'company' || (userCompany?.companyName && m.targetAudience.includes(userCompany.companyName));
+        if (!userCompany?.companyName) return m.channel === 'company';
+        return (
+          audLower.includes(userCompany.companyName.toLowerCase()) ||
+          (m.channel === 'company' && audLower === userCompany.companyName.toLowerCase())
+        );
       }
       if (messageChannel === 'me') {
-        return m.channel === 'me' || m.targetAudience.startsWith('Active');
+        const userEmailLower = (currentUser?.email || '').toLowerCase();
+        const userNameLower = (currentUser?.fullName || '').toLowerCase();
+        return (
+          m.channel === 'me' ||
+          audLower.startsWith('active') ||
+          audLower.startsWith('user:') ||
+          (Boolean(userEmailLower) && audLower.includes(userEmailLower)) ||
+          (Boolean(userNameLower) && audLower.includes(userNameLower))
+        );
       }
       return true;
     });
-  }, [broadcastMessages, messageChannel, userCompany]);
+  }, [broadcastMessages, messageChannel, userCompany, currentUser]);
 
   // Avatar helper
   const selectedAvatar = AVATARS.find((a) => a.id === currentUser?.avatarId) || AVATARS[0];
@@ -212,16 +255,16 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             <View style={[styles.msgIconBadge, { backgroundColor: theme.primaryMuted }]}>
               <Ionicons name="chatbubbles-outline" size={20} color={theme.primary} />
             </View>
-            <View style={{ marginLeft: 12 }}>
+            <View style={{ marginLeft: 12, flex: 1, minWidth: 0 }}>
               <Text style={[styles.messagesBannerTitle, { color: theme.textPrimary }]}>
                 Kitchen Communications
               </Text>
               <Text style={[styles.messagesBannerSubtitle, { color: theme.textSecondary }]}>
-                Broadcasts, company catering updates & personal alerts
+                Broadcasts, company catering updates &amp; personal alerts
               </Text>
             </View>
           </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', flexShrink: 0, marginLeft: 8 }}>
             {unreadBroadcastCount > 0 ? (
               <View style={[styles.unreadBadge, { backgroundColor: theme.error, marginRight: 8 }]}>
                 <Text style={styles.unreadBadgeText}>{unreadBroadcastCount} New</Text>
@@ -232,20 +275,36 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         </TouchableOpacity>
 
         {/* 3. Designated Drop-off Point & Workplace Info */}
-        <Text style={[styles.sectionTitle, { color: theme.textSecondary }]}>DESIGNATED DROP-OFF POINT & WORKPLACE</Text>
+        <Text style={[styles.sectionTitle, { color: theme.textSecondary }]}>DESIGNATED DROP-OFF POINT &amp; WORKPLACE</Text>
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
-          {/* Company */}
-          <View style={styles.fieldRow}>
+          {/* Company (Interactive for Admin/Staff to simulate any company in Customer View) */}
+          <TouchableOpacity
+            activeOpacity={isAdminOrStaff ? 0.75 : 1}
+            disabled={!isAdminOrStaff}
+            onPress={() => {
+              if (isAdminOrStaff) setIsCompanySimulatorOpen(true);
+            }}
+            style={styles.fieldRow}
+          >
             <View style={styles.fieldLeft}>
               <Ionicons name="business-outline" size={18} color={theme.textPrimary} />
-              <View style={{ marginLeft: 10 }}>
-                <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Assigned Company</Text>
-                <Text style={[styles.fieldValue, { color: theme.textPrimary }]}>
+              <View style={{ marginLeft: 10, flex: 1, minWidth: 0 }}>
+                <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>
+                  {isAdminOrStaff ? 'Assigned Company (Admin Simulation)' : 'Assigned Company'}
+                </Text>
+                <Text style={[styles.fieldValue, { color: theme.textPrimary }]} numberOfLines={1}>
                   {userCompany?.companyName || currentUser?.companyName || 'Corporate Partner'}
                 </Text>
               </View>
             </View>
-          </View>
+            {isAdminOrStaff && (
+              <View style={[styles.smallActionBtn, { backgroundColor: theme.primaryMuted, borderColor: theme.primary, borderWidth: 1 }]}>
+                <Text style={[styles.smallActionBtnText, { color: theme.primary }]}>
+                  Simulate Company
+                </Text>
+              </View>
+            )}
+          </TouchableOpacity>
 
           <View style={[styles.cardDivider, { backgroundColor: theme.surfaceBorder }]} />
 
@@ -253,7 +312,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           <View style={styles.fieldRow}>
             <View style={styles.fieldLeft}>
               <Ionicons name="location-outline" size={18} color={theme.textPrimary} />
-              <View style={{ marginLeft: 10 }}>
+              <View style={{ marginLeft: 10, flex: 1, minWidth: 0 }}>
                 <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Drop-off Location</Text>
                 <Text style={[styles.fieldValue, { color: theme.textPrimary }]}>
                   {currentUser?.locationName || userCompany?.locations[0] || currentUser?.buildingName || 'Corporate Campus'}
@@ -268,10 +327,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           <View style={styles.fieldRow}>
             <View style={styles.fieldLeft}>
               <Ionicons name="pricetag-outline" size={18} color={theme.primary} />
-              <View style={{ marginLeft: 10 }}>
+              <View style={{ marginLeft: 10, flex: 1, minWidth: 0 }}>
                 <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Meal Subsidy Benefit</Text>
                 <Text style={[styles.fieldValue, { color: theme.primary, fontWeight: '700' }]}>
-                  R25.00 covered per meal by company
+                  {userCompany?.discountValue
+                    ? userCompany.discountType === 'fixed_zar'
+                      ? `R${userCompany.discountValue.toFixed(2)} off per order`
+                      : `${userCompany.discountValue}% corporate discount applied`
+                    : `R${(userCompany?.mealSubsidyAmount ?? 25).toFixed(2)} covered per meal by company`}
                 </Text>
               </View>
             </View>
@@ -283,10 +346,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           <View style={styles.fieldRow}>
             <View style={styles.fieldLeft}>
               <Ionicons name="layers-outline" size={18} color={theme.textPrimary} />
-              <View style={{ marginLeft: 10, flex: 1 }}>
+              <View style={{ marginLeft: 10, flex: 1, minWidth: 0 }}>
                 <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Pantry / Floor Drop-off Point</Text>
                 <Text style={[styles.fieldValue, { color: theme.textPrimary }]}>
-                  {currentUser?.deliveryFloor || 'Floor 3 (Reception Pantry)'}
+                  {currentUser?.deliveryFloor || userCompany?.locations[0] || 'Floor 3 (Reception Pantry)'}
                 </Text>
               </View>
             </View>
@@ -385,7 +448,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           >
             <View style={styles.fieldLeft}>
               <Ionicons name="document-text-outline" size={18} color="#D53220" />
-              <View style={{ marginLeft: 10 }}>
+              <View style={{ marginLeft: 10, flex: 1, minWidth: 0 }}>
                 <Text style={[styles.menuNavTitle, { color: theme.textPrimary }]}>File a Complaint / Report Issue</Text>
                 <Text style={[styles.menuNavSubtitle, { color: theme.textSecondary }]}>
                   Order not arrived, missing meal, or delivery inquiry
@@ -404,7 +467,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           >
             <View style={styles.fieldLeft}>
               <Ionicons name="shield-checkmark-outline" size={18} color={theme.textPrimary} />
-              <View style={{ marginLeft: 10 }}>
+              <View style={{ marginLeft: 10, flex: 1, minWidth: 0 }}>
                 <Text style={[styles.menuNavTitle, { color: theme.textPrimary }]}>Cancellation &amp; Cutoff Policy</Text>
                 <Text style={[styles.menuNavSubtitle, { color: theme.textSecondary }]}>
                   48-hour 9:00 AM SAST fresh-prep rule
@@ -423,7 +486,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           >
             <View style={styles.fieldLeft}>
               <Ionicons name="help-buoy-outline" size={18} color={theme.textPrimary} />
-              <View style={{ marginLeft: 10 }}>
+              <View style={{ marginLeft: 10, flex: 1, minWidth: 0 }}>
                 <Text style={[styles.menuNavTitle, { color: theme.textPrimary }]}>Contact Kitchen Desk</Text>
                 <Text style={[styles.menuNavSubtitle, { color: theme.textSecondary }]}>
                   orders@yourkitchenco.co.za • +27 11 883 0000
@@ -539,6 +602,44 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 </Text>
               </TouchableOpacity>
             </View>
+
+            {/* Admin-Only Company Simulation Bar inside Messages Modal */}
+            {isAdminOrStaff && messageChannel === 'company' && (
+              <View style={{ marginTop: 10, gap: 4 }}>
+                <Text style={{ fontSize: 10, fontWeight: '700', color: theme.brandGold }}>
+                  ADMIN PREVIEW — SIMULATE COMPANY INBOX:
+                </Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+                  {corporateAccounts.map((comp) => {
+                    const active = userCompany?.id === comp.id;
+                    return (
+                      <TouchableOpacity
+                        key={comp.id}
+                        onPress={() => handleSimulateCompany(comp.id)}
+                        style={{
+                          paddingHorizontal: 10,
+                          paddingVertical: 5,
+                          borderRadius: 12,
+                          borderWidth: 1,
+                          backgroundColor: active ? theme.primary : theme.chipBg,
+                          borderColor: active ? theme.primary : theme.surfaceBorder,
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 11,
+                            fontWeight: '700',
+                            color: active ? theme.textInverse : theme.textSecondary,
+                          }}
+                        >
+                          {comp.companyName}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+            )}
 
             {/* Messages Feed */}
             <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 380, marginTop: 12 }}>
@@ -682,6 +783,76 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         visible={isPolicyOpen}
         onClose={() => setIsPolicyOpen(false)}
       />
+
+      {/* ═══════════════════════════════════════════════
+          MODAL 3B: ADMIN COMPANY SIMULATOR MODAL (ADMIN ONLY)
+         ═══════════════════════════════════════════════ */}
+      <Modal
+        visible={isCompanySimulatorOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setIsCompanySimulatorOpen(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalCard, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder, maxWidth: 400 }]}>
+            <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>
+              Simulate Corporate Partner
+            </Text>
+            <Text style={[styles.modalSubtitle, { color: theme.textSecondary }]}>
+              Admin Preview: Select which company you want to simulate in Customer View (updates broadcasts, drop-off locations, discounts &amp; delivery fees).
+            </Text>
+
+            <ScrollView style={{ width: '100%', maxHeight: 300, marginBottom: 14 }} contentContainerStyle={{ gap: 8 }}>
+              {corporateAccounts.map((comp) => {
+                const isSelected = userCompany?.id === comp.id;
+                return (
+                  <TouchableOpacity
+                    key={comp.id}
+                    activeOpacity={0.8}
+                    onPress={() => handleSimulateCompany(comp.id)}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: 12,
+                      borderRadius: 12,
+                      borderWidth: 1,
+                      backgroundColor: isSelected ? theme.primaryMuted : theme.surface,
+                      borderColor: isSelected ? theme.primary : theme.surfaceBorder,
+                      gap: 10,
+                    }}
+                  >
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text
+                        style={{
+                          fontSize: 13,
+                          fontWeight: '700',
+                          color: isSelected ? theme.primary : theme.textPrimary,
+                        }}
+                        numberOfLines={1}
+                      >
+                        🏢 {comp.companyName}
+                      </Text>
+                      <Text style={{ fontSize: 11, color: theme.textSecondary }} numberOfLines={1}>
+                        📍 {comp.locations.length} {comp.locations.length === 1 ? 'location' : 'locations'} •{' '}
+                        {comp.discountValue ? `${comp.discountValue}% Off` : 'Standard'}
+                      </Text>
+                    </View>
+                    {isSelected && <Ionicons name="checkmark-circle" size={18} color={theme.primary} />}
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+
+            <TouchableOpacity
+              onPress={() => setIsCompanySimulatorOpen(false)}
+              style={[styles.modalCloseBtn, { backgroundColor: theme.chipBg, borderWidth: 1, borderColor: theme.surfaceBorder }]}
+            >
+              <Text style={[styles.modalCloseBtnText, { color: theme.textPrimary }]}>Close</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
 
       {/* ═══════════════════════════════════════════════
           MODAL 4: SIGN OUT CONFIRMATION (WEB & NATIVE)

@@ -130,13 +130,20 @@ interface CartContextType {
     locations: string[],
     distanceKm?: number,
     discountType?: 'percentage' | 'fixed_zar',
-    discountValue?: number
+    discountValue?: number,
+    billingEmail?: string,
+    deliveryFeeMode?: 'free' | 'flat' | 'distance',
+    flatFeeAmount?: number
   ) => Promise<CorporateAccount>;
   updateCorporateAccountDistance: (accountId: string, distanceKm: number) => Promise<void>;
   updateCorporateAccountDiscount: (
     accountId: string,
     discountType: 'percentage' | 'fixed_zar',
     discountValue: number
+  ) => Promise<void>;
+  updateCorporateAccountDetails: (
+    accountId: string,
+    updates: Partial<CorporateAccount>
   ) => Promise<void>;
   addDomainToAccount: (accountId: string, domain: string) => Promise<void>;
   updateCycleDayPlan: (weekNumber: number, dayName: string, updates: Partial<CycleDayPlan>) => Promise<void>;
@@ -268,9 +275,12 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const allMsgs = await fetchBroadcastMessagesFromDb();
       const relevant = allMsgs.filter((msg) => {
         if (currentUser?.role === 'admin' || currentUser?.role === 'chef') return true;
-        if (!msg.targetAudience || msg.targetAudience === 'all' || msg.targetAudience === 'All Customers') return true;
-        if (currentUser?.companyName && msg.targetAudience.includes(currentUser.companyName)) return true;
-        if (msg.targetAudience.startsWith('Active')) return true;
+        const aud = String(msg.targetAudience || 'all');
+        if (!aud || aud === 'all' || aud === 'All Customers' || aud === 'All Companies') return true;
+        if (currentUser?.companyName && aud.toLowerCase().includes(currentUser.companyName.toLowerCase())) return true;
+        if (currentUser?.email && aud.toLowerCase().includes(currentUser.email.toLowerCase())) return true;
+        if (currentUser?.fullName && aud.toLowerCase().includes(currentUser.fullName.toLowerCase())) return true;
+        if (aud.startsWith('Active')) return true;
         return false;
       });
       setBroadcastMessages(relevant);
@@ -470,12 +480,21 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const itemCount = items.reduce((sum, item) => sum + item.quantity, 0);
     const subtotalZar = items.reduce((sum, item) => sum + item.totalPrice, 0);
 
-    // Calculate delivery fee based on corporate partner distance (Intellect Design is 8.0km -> R100.00)
+    // Calculate delivery fee based on corporate partner deliveryFeeMode ('free' | 'flat' | 'distance')
     const userCompany = corporateAccounts.find(
-      (c) => c.id === currentUser?.companyId || c.domains.includes(currentUser?.email?.split('@')[1] || '')
+      (c) => c.id === currentUser?.companyId || c.companyName === currentUser?.companyName || c.domains.includes(currentUser?.email?.split('@')[1] || '')
     ) || corporateAccounts[0];
     const distanceKm = userCompany?.distanceKm !== undefined ? userCompany.distanceKm : 8.0;
-    const deliveryFee = itemCount > 0 ? getDeliveryFeeForDistance(distanceKm) : 0.0;
+    let deliveryFee = 0.0;
+    if (itemCount > 0) {
+      if (userCompany?.deliveryFeeMode === 'free') {
+        deliveryFee = 0.0;
+      } else if (userCompany?.deliveryFeeMode === 'flat') {
+        deliveryFee = userCompany.flatFeeAmount !== undefined ? userCompany.flatFeeAmount : 20.0;
+      } else {
+        deliveryFee = getDeliveryFeeForDistance(distanceKm);
+      }
+    }
 
     // Corporate discount per company (Percentage or Fixed Rands)
     const discountType = userCompany?.discountType || 'percentage';
@@ -914,21 +933,30 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     locations: string[],
     distanceKm: number = 8.0,
     discountType: 'percentage' | 'fixed_zar' = 'percentage',
-    discountValue: number = 0
+    discountValue: number = 0,
+    billingEmail?: string,
+    deliveryFeeMode: 'free' | 'flat' | 'distance' = 'distance',
+    flatFeeAmount: number = 20.0
   ): Promise<CorporateAccount> => {
     const cleanValue = discountType === 'percentage'
       ? Math.max(0, Math.min(100, discountValue))
       : Math.max(0, discountValue);
+
+    const cleanLocations = locations.map((l) => l.trim()).filter(Boolean);
+    const resolvedLocations = cleanLocations.length > 0 ? cleanLocations : ['Head Office Reception'];
 
     let dbId: string | null = null;
     if (isSupabaseConfigured()) {
       dbId = await adminAddCompanyToDb(
         name,
         domain,
-        locations,
+        resolvedLocations,
         distanceKm,
         discountType,
-        cleanValue
+        cleanValue,
+        billingEmail,
+        deliveryFeeMode,
+        flatFeeAmount
       );
     }
 
@@ -937,17 +965,53 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       companyName: name,
       domains: [domain],
       activeUsersCount: 1,
-      locations,
+      locations: resolvedLocations,
       distanceKm,
       discountType,
       discountValue: cleanValue,
       discountPercentage: discountType === 'percentage' ? cleanValue : 0,
+      billingEmail: billingEmail || `accounts@${domain}`,
+      mealSubsidyAmount: 0,
+      deliveryFeeMode,
+      flatFeeAmount,
+      isActive: true,
       createdAt: new Date().toISOString(),
     };
     const updated = [...corporateAccounts, newAccount];
     setCorporateAccounts(updated);
     await AsyncStorage.setItem(CORPORATE_STORAGE_KEY, JSON.stringify(updated));
     return newAccount;
+  };
+
+  const updateCorporateAccountDetails = async (
+    accountId: string,
+    updates: Partial<CorporateAccount>
+  ) => {
+    if (isSupabaseConfigured()) {
+      adminUpdateCompanyInDb(accountId, {
+        distanceKm: updates.distanceKm,
+        discountType: updates.discountType,
+        discountValue: updates.discountValue,
+        isActive: updates.isActive,
+        billingEmail: updates.billingEmail,
+        mealSubsidyAmount: updates.mealSubsidyAmount,
+        deliveryFeeMode: updates.deliveryFeeMode,
+        flatFeeAmount: updates.flatFeeAmount,
+        locations: updates.locations,
+      }).catch((err) => console.warn('Supabase updateCorporateAccountDetails error:', err));
+    }
+
+    const updated = corporateAccounts.map((acc) => {
+      if (acc.id === accountId) {
+        return {
+          ...acc,
+          ...updates,
+        };
+      }
+      return acc;
+    });
+    setCorporateAccounts(updated);
+    await AsyncStorage.setItem(CORPORATE_STORAGE_KEY, JSON.stringify(updated));
   };
 
   const updateCorporateAccountDistance = async (accountId: string, distanceKm: number) => {
@@ -1096,6 +1160,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         addCorporateAccount,
         updateCorporateAccountDistance,
         updateCorporateAccountDiscount,
+        updateCorporateAccountDetails,
         addDomainToAccount,
         updateCycleDayPlan,
         updateCycleRotation,
