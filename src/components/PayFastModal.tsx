@@ -15,33 +15,60 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import { DeliveryDateOption } from '../types';
+import {
+  CheckoutCartPayload,
+  createPayFastCheckout,
+  fetchPaymentIntentStatus,
+  PaymentIntentStatus,
+} from '../services/supabaseDataService';
+import { reportError } from '../services/errorReporting';
 
 interface PayFastModalProps {
   visible: boolean;
   onClose: () => void;
-  totalZar?: number;
-  totalZarAmount?: number;
   totalZarFormatted: string;
   itemCount: number;
   selectedDateOption?: DeliveryDateOption;
   userLocation?: string;
   userEmail?: string;
-  onPaymentSuccess: (paymentMethod: 'Instant EFT' | 'Credit/Debit Card' | 'Masterpass' | 'PayFast Sandbox', paymentRef: string) => void | Promise<void>;
+  checkoutPayload: CheckoutCartPayload;
+  onPaymentConfirmed: () => void | Promise<void>;
 }
 
 type PaymentMethodKey = 'eft' | 'card' | 'masterpass';
 
+const POLL_INTERVAL_MS = 3000;
+const MAX_WAIT_MS = 15 * 60 * 1000;
+const GRACE_AFTER_BROWSER_CLOSE_MS = 20000;
+const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Payment is settled by PayFast's notification to our server. The browser
+// closing, however it closes, says nothing about whether money moved.
+async function waitForPaymentResult(
+  intentId: string,
+  browserClosedAt: () => number | null
+): Promise<PaymentIntentStatus> {
+  const started = Date.now();
+  while (Date.now() - started < MAX_WAIT_MS) {
+    const status = await fetchPaymentIntentStatus(intentId);
+    if (status && status !== 'pending') return status;
+    const closedAt = browserClosedAt();
+    if (closedAt && Date.now() - closedAt > GRACE_AFTER_BROWSER_CLOSE_MS) return 'pending';
+    await delay(POLL_INTERVAL_MS);
+  }
+  return 'pending';
+}
+
 export const PayFastModal: React.FC<PayFastModalProps> = ({
   visible,
   onClose,
-  totalZar,
-  totalZarAmount,
   totalZarFormatted,
   itemCount,
   selectedDateOption,
   userLocation: customUserLocation,
   userEmail,
-  onPaymentSuccess,
+  checkoutPayload,
+  onPaymentConfirmed,
 }) => {
   const { theme, isDark } = useTheme();
   const { currentUser } = useAuth();
@@ -57,43 +84,38 @@ export const PayFastModal: React.FC<PayFastModalProps> = ({
     setIsProcessing(true);
 
     try {
-      // Build PayFast Sandbox payment URL with return_url & cancel_url
-      const paymentRef = `PF-${Date.now().toString().slice(-7)}`;
-      const amount = (totalZar !== undefined ? totalZar : totalZarAmount !== undefined ? totalZarAmount : 0).toFixed(2);
+      const checkout = await createPayFastCheckout(checkoutPayload);
       const returnUrl = 'kitchenco://payment-success';
-      const cancelUrl = 'kitchenco://payment-cancel';
-      const sandboxUrl =
-        `https://sandbox.payfast.co.za/eng/process?cmd=_paynow&receiver=10000100` +
-        `&amount=${amount}` +
-        `&item_name=${encodeURIComponent('KitchenCo Lunch Schedule')}` +
-        `&custom_str1=${encodeURIComponent(userLocation)}` +
-        `&return_url=${encodeURIComponent(returnUrl)}` +
-        `&cancel_url=${encodeURIComponent(cancelUrl)}`;
 
-      // Open secure PayFast Gateway via in-app browser
-      const result = await WebBrowser.openAuthSessionAsync(sandboxUrl, returnUrl);
+      let closedAt: number | null = null;
+      WebBrowser.openAuthSessionAsync(checkout.redirectUrl, returnUrl)
+        .catch((err) => reportError('payfast_browser', err))
+        .finally(() => {
+          closedAt = Date.now();
+        });
 
-      setIsProcessing(false);
+      const status = await waitForPaymentResult(checkout.intentId, () => closedAt);
+      try {
+        WebBrowser.dismissAuthSession();
+      } catch {
+        // Already closed.
+      }
 
-      const wasExplicitlyCancelledUrl =
-        result.type === 'success' && typeof result.url === 'string' && result.url.includes('payment-cancel');
-
-      // On iOS/Android/Web sandbox testing, returning from the PayFast/PayShap WebView resolves with 'success', 'dismiss', or 'cancel'
-      if (!wasExplicitlyCancelledUrl && (result.type === 'success' || result.type === 'dismiss' || result.type === 'cancel')) {
-        const methodMap: Record<PaymentMethodKey, 'Instant EFT' | 'Credit/Debit Card' | 'Masterpass'> = {
-          eft: 'Instant EFT',
-          card: 'Credit/Debit Card',
-          masterpass: 'Masterpass',
-        };
-
-        await onPaymentSuccess(methodMap[selectedMethod], paymentRef);
+      if (status === 'paid') {
+        await onPaymentConfirmed();
+      } else if (status === 'pending') {
+        Alert.alert(
+          'Payment Not Confirmed Yet',
+          'We have not received confirmation from PayFast. If you completed payment, your order will appear in Orders shortly. Your cart has been kept.'
+        );
+      } else {
+        Alert.alert('Payment Not Completed', 'Your payment did not go through, so no order was placed.');
       }
     } catch (err: any) {
+      reportError('payfast_checkout', err);
+      Alert.alert('Checkout Error', err.message || 'Unable to start PayFast checkout. Please try again.');
+    } finally {
       setIsProcessing(false);
-      Alert.alert(
-        'PayFast Gateway Error',
-        err.message || 'Unable to initialize secure PayFast gateway redirect. Please try again.'
-      );
     }
   };
 

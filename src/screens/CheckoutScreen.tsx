@@ -42,7 +42,7 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
     removeItem,
     clearCartForDate,
     getActiveDateTotals,
-    placeOrderForDate,
+    completePaidCheckout,
   } = useCart();
   const { deliveryDates, selectedDate, selectedDateOption, isOrderable } = useDeliveryCalendar();
 
@@ -98,6 +98,28 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
     return displayItems.reduce((sum: number, item: CartItem) => sum + item.totalPrice, 0);
   }, [displayItems]);
   const formattedSubtotal = `R ${subtotalDisplay.toFixed(2)}`;
+
+  // Includes each date's delivery fee and discount. The server has the final say.
+  const formattedAmountDue = `R ${distinctDates
+    .reduce((sum, d) => sum + getActiveDateTotals(d).totalZar, 0)
+    .toFixed(2)}`;
+
+  const checkoutPayload = useMemo(
+    () => ({
+      floor: selectedOrderFloor,
+      dates: distinctDates.map((date) => ({
+        date,
+        items: groupedCartByDate[date].map((item) => ({
+          menuItemId: item.menuItem.id,
+          size: (item.size || 'standard') as 'standard' | 'large',
+          quantity: item.quantity,
+          addOns: (item.selectedAddOns || []).map((a) => a.name),
+          allergyNotes: item.allergyNotes,
+        })),
+      })),
+    }),
+    [groupedCartByDate, selectedOrderFloor]
+  );
   const totalItemCount = displayItems.reduce((sum: number, item: CartItem) => sum + item.quantity, 0);
 
   const formattedDateLabel = selectedDateOption
@@ -113,22 +135,10 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
     setIsPayFastOpen(true);
   };
 
-  const handlePaymentSuccess = async (
-    method: 'Instant EFT' | 'Credit/Debit Card' | 'Masterpass' | 'PayFast Sandbox',
-    paymentRef: string
-  ) => {
+  const handlePaymentConfirmed = async () => {
     setIsPayFastOpen(false);
 
-    let lastPlaced: OrderHistoryItem | null = null;
-    for (const d of distinctDates) {
-      lastPlaced = await placeOrderForDate(
-        d,
-        formatIsoDateLabel(d),
-        method,
-        paymentRef,
-        selectedOrderFloor
-      );
-    }
+    const lastPlaced = await completePaidCheckout();
 
     if (lastPlaced) {
       setConfirmedOrder(lastPlaced);
@@ -380,14 +390,14 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
       {/* PayFast Modal */}
       <PayFastModal
         visible={isPayFastOpen}
-        totalZarFormatted={formattedSubtotal}
-        totalZarAmount={subtotalDisplay}
+        totalZarFormatted={formattedAmountDue}
+        checkoutPayload={checkoutPayload}
         itemCount={totalItemCount}
         selectedDateOption={selectedDateOption}
         userLocation={`${currentUser?.companyName || 'Corporate Partner'} • ${currentUser?.deliveryFloor || 'Drop-off Floor'}`}
         userEmail={currentUser?.email || ''}
         onClose={() => setIsPayFastOpen(false)}
-        onPaymentSuccess={handlePaymentSuccess}
+        onPaymentConfirmed={handlePaymentConfirmed}
       />
 
       {/* Order Confirmation Modal */}

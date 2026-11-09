@@ -335,6 +335,7 @@ export async function fetchUserOrdersFromDb(userId: string): Promise<OrderHistor
         )
       `)
       .eq('user_id', userId)
+      .neq('status', 'pending_payment')
       .order('created_at', { ascending: false }),
     supabase
       .from('profiles')
@@ -371,6 +372,7 @@ export async function fetchAllOrdersFromDb(): Promise<OrderHistoryItem[]> {
           allergy_notes
         )
       `)
+      .neq('status', 'pending_payment')
       .order('created_at', { ascending: false }),
     supabase
       .from('profiles')
@@ -413,7 +415,8 @@ export async function fetchAllOrdersForDateFromDb(targetDate: string): Promise<O
           allergy_notes
         )
       `)
-      .eq('target_delivery_date', targetDate),
+      .eq('target_delivery_date', targetDate)
+      .neq('status', 'pending_payment'),
     supabase
       .from('profiles')
       .select('id, full_name, email, location_name, building_name, delivery_floor, companies(id, name)'),
@@ -434,70 +437,47 @@ export async function fetchAllOrdersForDateFromDb(targetDate: string): Promise<O
   });
 }
 
-export async function createOrderInDb(
-  order: OrderHistoryItem,
-  userId: string
-): Promise<string | null> {
-  if (!isSupabaseConfigured() || !userId) return null;
+export interface CheckoutCartPayload {
+  floor?: string;
+  dates: {
+    date: string;
+    items: {
+      menuItemId: string;
+      size: 'standard' | 'large';
+      quantity: number;
+      addOns: string[];
+      allergyNotes?: string;
+    }[];
+  }[];
+}
 
-  const { data: orderData, error: orderError } = await supabase
-    .from('orders')
-    .insert({
-      user_id: userId,
-      order_number: order.orderNumber,
-      target_delivery_date: order.targetDeliveryDate,
-      delivery_date_formatted: order.deliveryDateFormatted,
-      delivery_slot: order.deliverySlot,
-      delivery_floor: order.deliveryFloor,
-      company_location: order.companyLocation,
-      item_subtotal: order.itemSubtotal,
-      discount_type: order.discountType,
-      discount_value: order.discountValue,
-      discount_zar: order.discountZar,
-      delivery_fee: order.deliveryFee,
-      vat_amount: order.vatAmount,
-      total_amount: order.totalPaid,
-      status: order.status,
-      stage: order.stage,
-      payment_method: order.paymentMethod,
-      payment_reference: order.paymentReference,
-      tax_invoice_number: order.taxInvoiceNumber,
-    })
-    .select('id')
-    .single();
+export interface PayFastCheckout {
+  intentId: string;
+  amount: number;
+  orderNumbers: string[];
+  redirectUrl: string;
+}
 
-  if (orderError || !orderData) {
-    console.warn('Error inserting order into Supabase:', orderError);
-    return null;
+/** The server prices the cart, creates pending orders and signs the PayFast request. */
+export async function createPayFastCheckout(cart: CheckoutCartPayload): Promise<PayFastCheckout> {
+  const { data, error } = await supabase.functions.invoke('payfast-create-payment', { body: cart });
+  if (error) {
+    // Validation failures come back as JSON with a customer-readable message.
+    const body = await (error as any).context?.json?.().catch(() => null);
+    throw new Error(body?.error || 'Unable to start checkout. Please try again.');
   }
+  return data as PayFastCheckout;
+}
 
-  const orderId = orderData.id;
+export type PaymentIntentStatus = 'pending' | 'paid' | 'failed' | 'cancelled' | 'amount_mismatch';
 
-  // Insert line items
-  const itemsToInsert = order.items.map((item) => ({
-    order_id: orderId,
-    menu_item_id:
-      item.menuItem.id.startsWith('dish_') ||
-      item.menuItem.id.startsWith('chef_') ||
-      item.menuItem.menuType === 'chefs_choice'
-        ? null
-        : item.menuItem.id,
-    dish_name: item.menuItem.name,
-    quantity: item.quantity,
-    unit_price: item.unitPrice,
-    total_price: item.totalPrice,
-    size: item.size || 'standard',
-    selected_add_ons: item.selectedAddOns || [],
-    allergy_notes: item.allergyNotes || null,
-  }));
-
-  const { error: itemsError } = await supabase.from('order_items').insert(itemsToInsert);
-
-  if (itemsError) {
-    console.warn('Error inserting order items into Supabase:', itemsError);
-  }
-
-  return orderId;
+export async function fetchPaymentIntentStatus(intentId: string): Promise<PaymentIntentStatus | null> {
+  const { data, error } = await supabase
+    .from('payment_intents')
+    .select('status')
+    .eq('id', intentId)
+    .maybeSingle();
+  return error || !data ? null : (data.status as PaymentIntentStatus);
 }
 
 export async function updateOrderStatusInDb(
@@ -550,7 +530,7 @@ export async function submitOrderRatingInDb(
     .update({
       rating_score: rating,
       rating_feedback: feedback?.trim() || null,
-      rating_submitted_at: new Date().toISOString(),
+      rated_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     })
     .eq('id', orderId);
@@ -569,6 +549,7 @@ export async function reportOrderDisputeInDb(
     .from('orders')
     .update({
       status: 'unfulfilled',
+      is_disputed: true,
       dispute_reason: reason,
       dispute_ticket_ref: supportTicketRef,
       dispute_reported_at: new Date().toISOString(),

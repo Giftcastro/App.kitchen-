@@ -9,4 +9,7 @@ ios
 generated_docs_foramt
 *.log
 *.md
-!test.md
+
+.env
+.env.*
+supabase/functions/.env

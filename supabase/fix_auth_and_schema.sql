@@ -32,13 +32,13 @@ BEGIN
     reauthentication_token, is_super_admin, is_sso_user, is_anonymous, email_change_confirm_status
   ) VALUES (
     '00000000-0000-0000-0000-000000000000', v_ingrid_id, 'authenticated', 'authenticated',
-    'ingrid@kyc.com', crypt('REMOVED', gen_salt('bf')), NOW(), NOW(), NOW(),
+    'ingrid@kyc.com', crypt(gen_random_uuid()::text, gen_salt('bf')), NOW(), NOW(), NOW(),
     '{"provider":"email","providers":["email"]}'::jsonb,
     '{"full_name": "Ingrid van der Merwe", "role": "admin", "sub": "a0000000-0000-0000-0000-000000000001", "email": "ingrid@kyc.com", "email_verified": true}'::jsonb,
     NOW(), NOW(), '', '', '', '', '', NULL, '', '', '', false, false, false, 0
   ) ON CONFLICT (id) DO UPDATE SET
     email = 'ingrid@kyc.com',
-    encrypted_password = crypt('REMOVED', gen_salt('bf')),
+    encrypted_password = crypt(gen_random_uuid()::text, gen_salt('bf')),
     email_confirmed_at = NOW(),
     confirmation_token = '',
     recovery_token = '',
@@ -62,13 +62,13 @@ BEGIN
     reauthentication_token, is_super_admin, is_sso_user, is_anonymous, email_change_confirm_status
   ) VALUES (
     '00000000-0000-0000-0000-000000000000', v_ahmed_id, 'authenticated', 'authenticated',
-    'ahmed.maseko@ecogra.org', crypt('REMOVED', gen_salt('bf')), NOW(), NOW(), NOW(),
+    'ahmed.maseko@ecogra.org', crypt(gen_random_uuid()::text, gen_salt('bf')), NOW(), NOW(), NOW(),
     '{"provider":"email","providers":["email"]}'::jsonb,
     '{"full_name": "Ahmed Maseko", "role": "user", "sub": "a0000000-0000-0000-0000-000000000002", "email": "ahmed.maseko@ecogra.org", "email_verified": true}'::jsonb,
     NOW(), NOW(), '', '', '', '', '', NULL, '', '', '', false, false, false, 0
   ) ON CONFLICT (id) DO UPDATE SET
     email = 'ahmed.maseko@ecogra.org',
-    encrypted_password = crypt('REMOVED', gen_salt('bf')),
+    encrypted_password = crypt(gen_random_uuid()::text, gen_salt('bf')),
     email_confirmed_at = NOW(),
     confirmation_token = '',
     recovery_token = '',
@@ -92,13 +92,13 @@ BEGIN
     reauthentication_token, is_super_admin, is_sso_user, is_anonymous, email_change_confirm_status
   ) VALUES (
     '00000000-0000-0000-0000-000000000000', v_anele_id, 'authenticated', 'authenticated',
-    'anele.mthembu@rclfoods.com', crypt('REMOVED', gen_salt('bf')), NOW(), NOW(), NOW(),
+    'anele.mthembu@rclfoods.com', crypt(gen_random_uuid()::text, gen_salt('bf')), NOW(), NOW(), NOW(),
     '{"provider":"email","providers":["email"]}'::jsonb,
     '{"full_name": "Anele Mthembu", "role": "user", "sub": "a0000000-0000-0000-0000-000000000003", "email": "anele.mthembu@rclfoods.com", "email_verified": true}'::jsonb,
     NOW(), NOW(), '', '', '', '', '', NULL, '', '', '', false, false, false, 0
   ) ON CONFLICT (id) DO UPDATE SET
     email = 'anele.mthembu@rclfoods.com',
-    encrypted_password = crypt('REMOVED', gen_salt('bf')),
+    encrypted_password = crypt(gen_random_uuid()::text, gen_salt('bf')),
     email_confirmed_at = NOW(),
     confirmation_token = '',
     recovery_token = '',
@@ -122,13 +122,13 @@ BEGIN
     reauthentication_token, is_super_admin, is_sso_user, is_anonymous, email_change_confirm_status
   ) VALUES (
     '00000000-0000-0000-0000-000000000000', v_tamryn_id, 'authenticated', 'authenticated',
-    'tamryn.louw@tataafrica.com', crypt('REMOVED', gen_salt('bf')), NOW(), NOW(), NOW(),
+    'tamryn.louw@tataafrica.com', crypt(gen_random_uuid()::text, gen_salt('bf')), NOW(), NOW(), NOW(),
     '{"provider":"email","providers":["email"]}'::jsonb,
     '{"full_name": "Tamryn Louw", "role": "user", "sub": "a0000000-0000-0000-0000-000000000004", "email": "tamryn.louw@tataafrica.com", "email_verified": true}'::jsonb,
     NOW(), NOW(), '', '', '', '', '', NULL, '', '', '', false, false, false, 0
   ) ON CONFLICT (id) DO UPDATE SET
     email = 'tamryn.louw@tataafrica.com',
-    encrypted_password = crypt('REMOVED', gen_salt('bf')),
+    encrypted_password = crypt(gen_random_uuid()::text, gen_salt('bf')),
     email_confirmed_at = NOW(),
     confirmation_token = '',
     recovery_token = '',
@@ -152,13 +152,13 @@ BEGIN
     reauthentication_token, is_super_admin, is_sso_user, is_anonymous, email_change_confirm_status
   ) VALUES (
     '00000000-0000-0000-0000-000000000000', v_chef_id, 'authenticated', 'authenticated',
-    'chef@kitchenco.co.za', crypt('REMOVED', gen_salt('bf')), NOW(), NOW(), NOW(),
+    'chef@kitchenco.co.za', crypt(gen_random_uuid()::text, gen_salt('bf')), NOW(), NOW(), NOW(),
     '{"provider":"email","providers":["email"]}'::jsonb,
     '{"full_name": "Executive Chef Marco", "role": "chef", "sub": "a0000000-0000-0000-0000-000000000005", "email": "chef@kitchenco.co.za", "email_verified": true}'::jsonb,
     NOW(), NOW(), '', '', '', '', '', NULL, '', '', '', false, false, false, 0
   ) ON CONFLICT (id) DO UPDATE SET
     email = 'chef@kitchenco.co.za',
-    encrypted_password = crypt('REMOVED', gen_salt('bf')),
+    encrypted_password = crypt(gen_random_uuid()::text, gen_salt('bf')),
     email_confirmed_at = NOW(),
     confirmation_token = '',
     recovery_token = '',

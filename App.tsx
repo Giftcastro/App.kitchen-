@@ -9,6 +9,7 @@ import {
   RobotoCondensed_700Bold,
 } from '@expo-google-fonts/roboto-condensed';
 import { ThemeProvider, useTheme } from './src/theme/ThemeContext';
+import { installGlobalErrorReporting } from './src/services/errorReporting';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { CartProvider, useCart } from './src/context/CartContext';
 import { AuthScreen } from './src/screens/AuthScreen';
@@ -237,6 +238,8 @@ const MainNavigator: React.FC = () => {
     </View>
   );
 };
+
+installGlobalErrorReporting();
 
 export default function App() {
   return (

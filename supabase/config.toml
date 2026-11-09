@@ -1,0 +1,8 @@
+project_id = "hazlxumtnlgdvuyluxfp"
+
+[functions.payfast-create-payment]
+verify_jwt = true
+
+[functions.payfast-itn]
+# PayFast cannot send a Supabase JWT. The function verifies each request itself.
+verify_jwt = false

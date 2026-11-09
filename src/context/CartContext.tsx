@@ -29,7 +29,6 @@ import {
   fetchUserOrdersFromDb,
   fetchAllOrdersFromDb,
   fetchCorporateAccountsFromDb,
-  createOrderInDb,
   updateOrderStatusInDb,
   updateBatchOrderStatusesInDb,
   submitOrderRatingInDb,
@@ -101,13 +100,7 @@ interface CartContextType {
     formattedDiscountLabel: string;
     formattedVatZar: string;
   };
-  placeOrderForDate: (
-    deliveryDate: string,
-    deliveryDateFormatted: string,
-    paymentMethod: 'Instant EFT' | 'Credit/Debit Card' | 'Masterpass' | 'PayFast Sandbox',
-    paymentRef: string,
-    selectedFloor?: string
-  ) => Promise<OrderHistoryItem>;
+  completePaidCheckout: () => Promise<OrderHistoryItem | null>;
   submitOrderRating: (orderId: string, rating: number, feedback?: string) => Promise<void>;
   reportOrderNonDelivery: (orderId: string, reason?: string) => Promise<void>;
   advanceTrackerStage: (orderId: string, stage: 1 | 2 | 3 | 4) => Promise<void>;
@@ -536,65 +529,17 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   };
 
-  const placeOrderForDate = async (
-    deliveryDate: string,
-    deliveryDateFormatted: string,
-    paymentMethod: 'Instant EFT' | 'Credit/Debit Card' | 'Masterpass' | 'PayFast Sandbox',
-    paymentRef: string,
-    selectedFloor?: string
-  ): Promise<OrderHistoryItem> => {
-    const items = activeDateCartItems(deliveryDate);
-    const totals = getActiveDateTotals(deliveryDate);
-    const randomSuffix = Math.floor(1000 + Math.random() * 9000);
-    const orderNumber = `ORD-2026-${randomSuffix}-KCO`;
-    const invoiceNumber = `INV-KC-2608-${randomSuffix}`;
-
-    const newOrder: OrderHistoryItem = {
-      id: `ord_${Date.now()}`,
-      orderNumber,
-      targetDeliveryDate: deliveryDate,
-      deliveryDateFormatted,
-      deliverySlot: '12:00 PM Sharp',
-      deliveryFloor: selectedFloor || currentUser?.deliveryFloor || 'Floor 3 (Reception Pantry)',
-      customerName: currentUser?.fullName,
-      customerEmail: currentUser?.email,
-      companyName: currentUser?.companyName,
-      companyLocation: currentUser?.locationName || (currentUser?.companyName ? `${currentUser.companyName} Campus` : 'Corporate Campus'),
-      items: [...items],
-      itemSubtotal: totals.subtotalZar,
-      discountType: totals.discountType,
-      discountValue: totals.discountValue,
-      discountZar: totals.discountZar,
-      discountPercentage: totals.discountPercentage,
-      deliveryFee: totals.deliveryFee,
-      vatAmount: 0.0,
-      totalPaid: totals.totalZar,
-      paymentMethod,
-      paymentReference: paymentRef,
-      status: 'paid_scheduled',
-      stage: 1,
-      createdAt: new Date().toISOString(),
-      itnVerifiedAt: new Date().toISOString(),
-      taxInvoiceNumber: invoiceNumber,
-    };
-
-    // Sync order to Supabase and await its canonical database UUID
-    if (isSupabaseConfigured() && currentUser?.id) {
-      try {
-        const dbId = await createOrderInDb(newOrder, currentUser.id);
-        if (dbId) newOrder.id = dbId;
-      } catch (err) {
-        console.warn('Background Supabase order sync failed:', err);
-      }
-    }
-
-    const updatedHistory = [newOrder, ...orderHistory];
-    setOrderHistory(updatedHistory);
-    setLatestPlacedOrder(newOrder);
-    await AsyncStorage.setItem(ORDER_HISTORY_STORAGE_KEY, JSON.stringify(updatedHistory));
-
-    clearCartForDate(deliveryDate);
-    return newOrder;
+  // Orders are created and marked paid on the server. Once PayFast has
+  // confirmed payment, this only reloads them and empties the cart.
+  const completePaidCheckout = async (): Promise<OrderHistoryItem | null> => {
+    if (!currentUser?.id) return null;
+    const dbOrders = await fetchUserOrdersFromDb(currentUser.id);
+    const latest = dbOrders[0] || null;
+    setOrderHistory(dbOrders);
+    setLatestPlacedOrder(latest);
+    await AsyncStorage.setItem(ORDER_HISTORY_STORAGE_KEY, JSON.stringify(dbOrders));
+    clearAllCart();
+    return latest;
   };
 
   const submitOrderRating = async (orderId: string, rating: number, feedback?: string) => {
@@ -1142,7 +1087,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         openCartModal,
         closeCartModal,
         getActiveDateTotals,
-        placeOrderForDate,
+        completePaidCheckout,
         submitOrderRating,
         reportOrderNonDelivery,
         advanceTrackerStage,

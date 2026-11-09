@@ -48,7 +48,7 @@ BEGIN
     WHERE tablename = 'platform_settings' AND policyname = 'Allow public read platform_settings'
   ) THEN
     CREATE POLICY "Allow public read platform_settings"
-      ON public.platform_settings FOR SELECT
+      ON public.platform_settings FOR SELECT TO authenticated
       USING (true);
   END IF;
 
@@ -57,9 +57,9 @@ BEGIN
     WHERE tablename = 'platform_settings' AND policyname = 'Allow admin write platform_settings'
   ) THEN
     CREATE POLICY "Allow admin write platform_settings"
-      ON public.platform_settings FOR ALL
-      USING (true)
-      WITH CHECK (true);
+      ON public.platform_settings FOR ALL TO authenticated
+      USING (EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role = 'admin'))
+      WITH CHECK (EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role = 'admin'));
   END IF;
 END$$;
 
