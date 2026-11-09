@@ -105,7 +105,8 @@ export const AuthScreen: React.FC = () => {
   const [showRegPassword, setShowRegPassword] = useState<boolean>(false);
   const [selectedCompany, setSelectedCompany] = useState<CorporateAccount>(availableCompanies[0]);
   const [selectedLocation, setSelectedLocation] = useState<string>(availableCompanies[0]?.locations[0] || 'Rosebank Office Park');
-  const [deliveryFloor, setDeliveryFloor] = useState<string>('Floor 3 (Reception Pantry)');
+  const [deliveryFloor] = useState<string>('');
+  const [phoneNumber, setPhoneNumber] = useState<string>('');
 
   // Automatically switch to 'reset_password' mode when redirected from email recovery link
   useEffect(() => {
@@ -377,6 +378,11 @@ export const AuthScreen: React.FC = () => {
       Alert.alert('Full Name Required', 'Please enter your full name (at least 3 characters).');
       return;
     }
+    const phoneDigits = phoneNumber.replace(/\D/g, '').length;
+    if (phoneDigits < 9 || phoneDigits > 15) {
+      Alert.alert('Phone Number Required', 'Please enter a valid phone number.');
+      return;
+    }
     if (!passwordCriteria.isStrong) {
       Alert.alert('Strong Password Required', 'Please ensure your password satisfies all 5 security requirements.');
       return;
@@ -405,6 +411,7 @@ export const AuthScreen: React.FC = () => {
         companyName: selectedCompany.companyName,
         locationName: selectedLocation,
         deliveryFloor: deliveryFloor.trim(),
+        phoneNumber: phoneNumber.trim(),
         email: registerEmail.trim().toLowerCase(),
       });
     } catch (err: any) {
@@ -1001,6 +1008,23 @@ export const AuthScreen: React.FC = () => {
                         onChangeText={setFullName}
                         placeholder="e.g. Alex Van Der Berg"
                         placeholderTextColor={theme.textMuted}
+                        style={[styles.textInput, { color: theme.textPrimary }]}
+                      />
+                    </View>
+                  </View>
+
+                  {/* Phone Number */}
+                  <View style={styles.inputGroup}>
+                    <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Phone Number *</Text>
+                    <View style={[styles.inputWrapper, { backgroundColor: theme.inputBackground, borderColor: theme.inputBorder }]}>
+                      <Ionicons name="call-outline" size={18} color={theme.textMuted} style={styles.inputIcon} />
+                      <TextInput
+                        value={phoneNumber}
+                        onChangeText={setPhoneNumber}
+                        placeholder="Your mobile number"
+                        placeholderTextColor={theme.textMuted}
+                        keyboardType="phone-pad"
+                        autoComplete="tel"
                         style={[styles.textInput, { color: theme.textPrimary }]}
                       />
                     </View>

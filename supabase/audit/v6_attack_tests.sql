@@ -33,8 +33,8 @@ BEGIN
   RETURNING id INTO v_order;
 
   -- Sign-up cannot grant admin through email text or metadata.
-  INSERT INTO auth.users (id, email, raw_user_meta_data)
-  VALUES (v_probe, 'admin-attack-' || v_probe || '@example.com', '{"role":"admin"}'::jsonb);
+  INSERT INTO auth.users (id, email, raw_user_meta_data, email_confirmed_at)
+  VALUES (v_probe, 'admin-attack-' || v_probe || '@example.com', '{"role":"admin"}'::jsonb, NOW());
   SELECT role::TEXT INTO v_role FROM public.profiles WHERE id = v_probe;
   v_report := v_report || format(E'%s sign-up with admin email and metadata gets role user (got %s)
 ',

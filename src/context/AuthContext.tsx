@@ -6,6 +6,13 @@ import { UserProfile, UserRole } from '../types';
 import { WHITELISTED_COMPANY_DOMAINS, MOCK_USER_PROFILE } from '../data/mockData';
 import { supabase, isSupabaseConfigured } from '../config/supabase';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { reportError } from '../services/errorReporting';
+
+const INCOMPLETE_REGISTRATION_MESSAGE =
+  'Your registration is not finished. Please sign up with this email to complete it.';
+
+const hasCompletedRegistration = (profile: any): boolean =>
+  Boolean(profile && (profile.company_id || profile.role === 'admin' || profile.role === 'chef'));
 
 const AUTH_STORAGE_KEY = '@kitchen_co_user_profile';
 
@@ -32,6 +39,7 @@ interface AuthContextType {
     locationName: string;
     buildingName?: string;
     deliveryFloor?: string;
+    phoneNumber: string;
     email: string;
   }) => Promise<UserProfile>;
   signInWithPassword: (email: string, password: string) => Promise<boolean>;
@@ -147,7 +155,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           (c) => c.domain.toLowerCase() === domain.toLowerCase() && c.isActive
         ) || WHITELISTED_COMPANY_DOMAINS[0];
 
-      const { data: profileData } = await supabase
+      const { data: profileData, error: profileErr } = await supabase
         .from('profiles')
         .select('*, companies(name)')
         .eq('id', sbUser.id)
@@ -160,12 +168,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           : undefined);
 
       const isOAuthAccount = provider === 'google' || provider === 'apple' || isFromOAuthOrCallback;
-      const hasCompletedProfile = Boolean(
-        profileData &&
-          (profileData.company_id ||
-            profileData.role === 'admin' ||
-            profileData.role === 'chef')
-      );
+      const hasCompletedProfile = hasCompletedRegistration(profileData);
 
       if (hasCompletedProfile) {
         const companyName = profileData?.companies?.name || matchedCompany.companyName;
@@ -179,7 +182,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           id: sbUser.id,
           email: cleanEmail,
           fullName: extractedName,
-          phoneNumber: profileData?.phone_number || '+27 82 555 0192',
+          phoneNumber: profileData?.phone_number || '',
           role: (profileData?.role as UserRole) || 'user',
           companyId: profileData?.company_id || matchedCompany.id,
           companyName,
@@ -212,6 +215,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           fullName: extractedFullName,
           provider: provider || 'google',
         });
+      } else if (!profileErr) {
+        // Drops a profile cached by an older build whose registration never saved.
+        setCurrentUser(null);
+        await AsyncStorage.removeItem(AUTH_STORAGE_KEY);
       }
     },
     []
@@ -519,6 +526,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     locationName: string;
     buildingName?: string;
     deliveryFloor?: string;
+    phoneNumber: string;
     email: string;
   }): Promise<UserProfile> => {
     clearErrors();
@@ -526,61 +534,61 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     try {
       const cleanEmail = (data.email || pendingOAuthUser?.email || '').trim().toLowerCase();
-      let resolvedUserId = pendingOAuthUser?.id || `usr_${Date.now()}`;
       const isUuid = (val?: string) =>
         Boolean(val && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val));
 
-      if (isSupabaseConfigured()) {
-        try {
-          const { data: updatedAuth, error: updateErr } = await supabase.auth.updateUser({
-            password: data.password,
-            data: {
-              full_name: data.fullName.trim(),
-              company_id: data.companyId,
-              company_name: data.companyName,
-              location_name: data.locationName,
-              delivery_floor: data.deliveryFloor || 'Floor 3 (Reception Pantry)',
-            },
-          });
+      if (!isSupabaseConfigured()) {
+        throw new Error('Authentication service is not configured.');
+      }
+      if (!isUuid(data.companyId)) {
+        throw new Error('Your company could not be confirmed. Please go back and choose it again.');
+      }
 
-          if (updatedAuth?.user?.id) {
-            resolvedUserId = updatedAuth.user.id;
-          } else if (updateErr && !isUuid(resolvedUserId)) {
-            const { data: signUpData } = await supabase.auth.signUp({
-              email: cleanEmail,
-              password: data.password,
-              options: {
-                data: {
-                  full_name: data.fullName.trim(),
-                  company_id: data.companyId,
-                  company_name: data.companyName,
-                },
-              },
-            });
-            if (signUpData?.user?.id) {
-              resolvedUserId = signUpData.user.id;
-            }
-          }
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      const resolvedUserId = session?.user?.id;
+      if (!resolvedUserId) {
+        throw new Error('Your verification has expired. Please sign up again.');
+      }
 
-          // Persist user profile directly into public.profiles table in PostgreSQL
-          if (isUuid(resolvedUserId)) {
-            await supabase.from('profiles').upsert(
-              {
-                id: resolvedUserId,
-                email: cleanEmail,
-                full_name: data.fullName.trim(),
-                role: 'user',
-                company_id: isUuid(data.companyId) ? data.companyId : null,
-                location_name: data.locationName,
-                building_name: data.buildingName || data.locationName,
-                delivery_floor: data.deliveryFloor || 'Floor 3 (Reception Pantry)',
-              },
-              { onConflict: 'id' }
-            );
-          }
-        } catch (e) {
-          console.warn('Supabase completeRegistration DB sync notice:', e);
-        }
+      const { error: updateErr } = await supabase.auth.updateUser({
+        password: data.password,
+        data: {
+          full_name: data.fullName.trim(),
+          company_id: data.companyId,
+          company_name: data.companyName,
+          location_name: data.locationName,
+          delivery_floor: data.deliveryFloor || null,
+          phone_number: data.phoneNumber,
+        },
+      });
+
+      // Retrying after a failed save sends the same password, which Supabase rejects.
+      const isSamePassword =
+        updateErr?.code === 'same_password' || /different from the old password/i.test(updateErr?.message || '');
+      if (updateErr && !isSamePassword) {
+        throw new Error(updateErr.message);
+      }
+
+      // Nobody enters the app unless this save succeeds.
+      const { error: saveErr } = await supabase.from('profiles').upsert(
+        {
+          id: resolvedUserId,
+          email: cleanEmail,
+          full_name: data.fullName.trim(),
+          role: 'user',
+          company_id: data.companyId,
+          location_name: data.locationName,
+          building_name: data.buildingName || data.locationName,
+          // Empty means the database picks the site's default drop-off.
+          delivery_floor: data.deliveryFloor || null,
+          phone_number: data.phoneNumber,
+        },
+        { onConflict: 'id' }
+      );
+      if (saveErr) {
+        throw new Error(saveErr.message);
       }
 
       const newProfile: UserProfile = {
@@ -588,13 +596,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         id: resolvedUserId,
         email: cleanEmail,
         fullName: data.fullName.trim(),
-        phoneNumber: '+27 82 555 0192',
+        phoneNumber: data.phoneNumber,
         role: 'user',
         companyId: data.companyId,
         companyName: data.companyName,
         locationName: data.locationName,
         buildingName: data.buildingName || data.locationName,
-        deliveryFloor: data.deliveryFloor || 'Floor 3 (Reception Pantry)',
+        deliveryFloor: data.deliveryFloor || '',
         createdAt: new Date().toISOString(),
       };
 
@@ -604,6 +612,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setIsLoading(false);
       return newProfile;
     } catch (err: any) {
+      reportError('complete_registration', err);
       setIsLoading(false);
       throw new Error(err.message || 'Could not finalize profile registration.');
     }
@@ -715,13 +724,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             .eq('id', data.user.id)
             .single();
 
+          if (!hasCompletedRegistration(profileData)) {
+            await supabase.auth.signOut();
+            setError(INCOMPLETE_REGISTRATION_MESSAGE);
+            setIsLoading(false);
+            return false;
+          }
+
           const companyName = profileData?.companies?.name || matchedCompany.companyName;
 
           const userProfile: UserProfile = {
             id: data.user.id,
             email: cleanEmail,
             fullName: profileData?.full_name || data.user.user_metadata?.full_name || cleanEmail.split('@')[0].replace('.', ' '),
-            phoneNumber: profileData?.phone_number || '+27 82 555 0192',
+            phoneNumber: profileData?.phone_number || '',
             role: (profileData?.role as UserRole) || 'user',
             companyId: profileData?.company_id || matchedCompany.id,
             companyName: companyName,
@@ -764,7 +780,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       const email = pendingOtpData?.email || otpSentEmail || MOCK_USER_PROFILE.email;
-      const phone = phoneNumber || pendingOtpData?.phone || MOCK_USER_PROFILE.phoneNumber;
+      const phone = phoneNumber || pendingOtpData?.phone || '';
       const domain = extractDomain(email);
       const matchedCompany = checkDomainWhitelist(domain) || WHITELISTED_COMPANY_DOMAINS[0];
 
@@ -975,13 +991,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             .eq('id', data.user.id)
             .single();
 
+          if (!hasCompletedRegistration(profileData)) {
+            await supabase.auth.signOut();
+            setIsPasswordRecoveryMode(false);
+            setError(INCOMPLETE_REGISTRATION_MESSAGE);
+            setIsLoading(false);
+            return false;
+          }
+
           const companyName = profileData?.companies?.name || matchedCompany.companyName;
 
           const userProfile: UserProfile = {
             id: data.user.id,
             email: cleanEmail,
             fullName: profileData?.full_name || data.user.user_metadata?.full_name || cleanEmail.split('@')[0].replace('.', ' '),
-            phoneNumber: profileData?.phone_number || '+27 82 555 0192',
+            phoneNumber: profileData?.phone_number || '',
             role: (profileData?.role as UserRole) || 'user',
             companyId: profileData?.company_id || matchedCompany.id,
             companyName,
