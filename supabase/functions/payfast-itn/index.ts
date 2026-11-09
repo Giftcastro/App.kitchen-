@@ -32,7 +32,18 @@ Deno.serve(async (req) => {
     return text('Invalid merchant', 400);
   }
 
-  // Check 3: PayFast itself confirms it sent this exact notification.
+  // Check 3: the request came from one of PayFast's published hosts.
+  const hosts = sandbox
+    ? ['sandbox.payfast.co.za']
+    : ['www.payfast.co.za', 'w1w.payfast.co.za', 'w2w.payfast.co.za'];
+  const caller = (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim();
+  const allowed = (await Promise.all(hosts.map((h) => Deno.resolveDns(h, 'A').catch(() => [] as string[])))).flat();
+  if (!caller || !allowed.includes(caller)) {
+    console.error('ITN rejected: unexpected source address');
+    return text('Invalid source', 400);
+  }
+
+  // Check 4: PayFast itself confirms it sent this exact notification.
   const validation = await fetch(`https://${payfastHost(sandbox)}/eng/query/validate`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -47,7 +58,7 @@ Deno.serve(async (req) => {
     auth: { persistSession: false },
   });
 
-  // Check 4: the database compares the amount with the one it calculated.
+  // Check 5: the database compares the amount with the one it calculated.
   const { data: outcome, error } = await supabase.rpc('confirm_payfast_payment', {
     p_intent: data.m_payment_id,
     p_pf_payment_id: data.pf_payment_id,

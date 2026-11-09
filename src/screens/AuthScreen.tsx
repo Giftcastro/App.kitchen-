@@ -147,12 +147,12 @@ export const AuthScreen: React.FC = () => {
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
-  // Load corporate accounts from DB only when entering Sign Up flow (avoids network requests on Sign In page)
+  // The company list needs a verified session, so it loads at the profile stage.
   useEffect(() => {
-    if (mode === 'sign_up') {
-      ensureCorporateAccountsLoaded();
+    if (mode === 'sign_up' && signUpStage === 'profile') {
+      ensureCorporateAccountsLoaded(true);
     }
-  }, [mode, ensureCorporateAccountsLoaded]);
+  }, [mode, signUpStage]);
 
   // Sync selected company when live corporate accounts load from DB
   useEffect(() => {

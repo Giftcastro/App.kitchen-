@@ -26,6 +26,17 @@ BEGIN
   END IF;
 END$$;
 
+-- Production was created with differently named columns: carry their values across.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'companies' AND column_name = 'flat_fee_zar') THEN
+    UPDATE public.companies SET flat_fee_amount = COALESCE(flat_fee_zar, flat_fee_amount);
+  END IF;
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'companies' AND column_name = 'meal_subsidy_zar') THEN
+    UPDATE public.companies SET meal_subsidy_amount = COALESCE(meal_subsidy_zar, meal_subsidy_amount);
+  END IF;
+END$$;
+
 -- 2. Ensure public.delivery_locations has safe defaults for multi-location enrollment
 ALTER TABLE public.delivery_locations
   ALTER COLUMN building_name SET DEFAULT 'Main Office',

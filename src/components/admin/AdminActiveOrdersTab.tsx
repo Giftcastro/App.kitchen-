@@ -13,6 +13,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import { useTheme } from '../../theme/ThemeContext';
+import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
 import { OrderHistoryItem, OrderStatus, ActiveOrderStatusFilter } from '../../types';
 import {
@@ -124,6 +125,9 @@ export const AdminActiveOrdersTab: React.FC<AdminActiveOrdersTabProps> = ({
   useEffect(() => {
     setSelectedStatusFilter(initialStatusFilter);
   }, [initialStatusFilter]);
+
+  const { currentUser } = useAuth();
+  const isChefReadOnly = currentUser?.role === 'chef';
 
   const handleStatusFilterSelect = (filter: ActiveOrderStatusFilter) => {
     setSelectedStatusFilter(filter);
@@ -298,6 +302,10 @@ export const AdminActiveOrdersTab: React.FC<AdminActiveOrdersTabProps> = ({
 
   // Handle single order delivery
   const handleMarkDeliveredPress = (row: AdminActiveOrderRow) => {
+    if (isChefReadOnly) {
+      Alert.alert('View Only', 'Chef accounts can view orders and export kitchen documents. An admin must update deliveries.');
+      return;
+    }
     setPendingDeliveryOrder(row);
     setIsConfirmDeliveryOpen(true);
   };
@@ -322,6 +330,10 @@ export const AdminActiveOrdersTab: React.FC<AdminActiveOrdersTabProps> = ({
 
   // Handle bulk delivery
   const handleConfirmBulkDelivery = async () => {
+    if (isChefReadOnly) {
+      Alert.alert('View Only', 'Chef accounts can view orders and export kitchen documents. An admin must update deliveries.');
+      return;
+    }
     const targetLabel = selectedCompany !== ALL_COMPANIES ? selectedCompany : 'all filtered companies';
     const targetDateLabel = selectedDate !== ALL_DATES ? `on ${selectedDate}` : '';
 

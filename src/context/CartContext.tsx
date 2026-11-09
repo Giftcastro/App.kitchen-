@@ -145,7 +145,7 @@ interface CartContextType {
   unreadBroadcastCount: number;
   markBroadcastsAsRead: () => Promise<void>;
   refreshBroadcasts: () => Promise<void>;
-  ensureCorporateAccountsLoaded: () => Promise<void>;
+  ensureCorporateAccountsLoaded: (force?: boolean) => Promise<void>;
 }
 
 const CartContext = createContext<CartContextType | undefined>(undefined);
@@ -166,8 +166,8 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [broadcastMessages, setBroadcastMessages] = useState<BroadcastNotification[]>([]);
   const [unreadBroadcastCount, setUnreadBroadcastCount] = useState<number>(0);
 
-  const ensureCorporateAccountsLoaded = async () => {
-    if (corporateAccounts.length > 0 || !isSupabaseConfigured()) return;
+  const ensureCorporateAccountsLoaded = async (force = false) => {
+    if ((corporateAccounts.length > 0 && !force) || !isSupabaseConfigured()) return;
     try {
       const dbCorps = await fetchCorporateAccountsFromDb();
       if (dbCorps.length > 0) {

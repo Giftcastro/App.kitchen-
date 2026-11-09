@@ -85,6 +85,10 @@ export const PayFastModal: React.FC<PayFastModalProps> = ({
 
     try {
       const checkout = await createPayFastCheckout(checkoutPayload);
+      // Refuse to open anything except PayFast, whatever the response says.
+      if (!/^https:\/\/(www|sandbox)\.payfast\.co\.za\/eng\/process\?/.test(checkout.redirectUrl)) {
+        throw new Error('Secure checkout could not be verified. Please try again.');
+      }
       const returnUrl = 'kitchenco://payment-success';
 
       let closedAt: number | null = null;

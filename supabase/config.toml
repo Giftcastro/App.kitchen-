@@ -6,3 +6,7 @@ verify_jwt = true
 [functions.payfast-itn]
 # PayFast cannot send a Supabase JWT. The function verifies each request itself.
 verify_jwt = false
+
+[functions.payfast-return]
+# Browser redirect only. It carries no payment data and changes nothing.
+verify_jwt = false

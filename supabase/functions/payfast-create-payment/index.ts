@@ -51,8 +51,8 @@ Deno.serve(async (req) => {
   const pairs: Pair[] = [
     ['merchant_id', merchantId],
     ['merchant_key', merchantKey],
-    ['return_url', Deno.env.get('PAYFAST_RETURN_URL') ?? 'kitchenco://payment-success'],
-    ['cancel_url', Deno.env.get('PAYFAST_CANCEL_URL') ?? 'kitchenco://payment-cancel'],
+    ['return_url', `${supabaseUrl}/functions/v1/payfast-return?result=success`],
+    ['cancel_url', `${supabaseUrl}/functions/v1/payfast-return?result=cancel`],
     ['notify_url', `${supabaseUrl}/functions/v1/payfast-itn`],
     ['email_address', data.email ?? ''],
     ['m_payment_id', data.intentId],

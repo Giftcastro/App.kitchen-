@@ -18,6 +18,7 @@ export type AdminRoute =
 interface AdminNavStripProps {
   activeRoute: AdminRoute;
   onRouteChange: (route: AdminRoute) => void;
+  allowedRoutes?: AdminRoute[];
   onEnterCustomerView?: () => void;
   onLogout?: () => void;
 }
@@ -36,6 +37,7 @@ const TABS: { route: AdminRoute; label: string; title: string; icon: keyof typeo
 export const AdminNavStrip: React.FC<AdminNavStripProps> = ({
   activeRoute,
   onRouteChange,
+  allowedRoutes,
   onEnterCustomerView,
   onLogout,
 }) => {
@@ -94,7 +96,7 @@ export const AdminNavStrip: React.FC<AdminNavStripProps> = ({
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.pillsScroll}
       >
-        {TABS.map((tab) => {
+        {TABS.filter((tab) => !allowedRoutes || allowedRoutes.includes(tab.route)).map((tab) => {
           const isActive = tab.route === activeRoute;
           return (
             <TouchableOpacity

@@ -19,12 +19,16 @@ export interface AdminPortalScreenProps {
   onNavigateToMenu?: () => void;
 }
 
+const CHEF_ROUTES: AdminRoute[] = ['overview', 'active-orders', 'reports'];
+
 export const AdminPortalScreen: React.FC<AdminPortalScreenProps> = ({
   onEnterCustomerView,
   onNavigateToMenu,
 }) => {
   const { theme } = useTheme();
-  const { signOut } = useAuth();
+  const { signOut, currentUser } = useAuth();
+  // Chefs view orders and reports and export kitchen documents. The database enforces this too.
+  const isChef = currentUser?.role === 'chef';
   const [activeRoute, setActiveRoute] = useState<AdminRoute>('overview');
   const [statusFilter, setStatusFilter] = useState<ActiveOrderStatusFilter>('all');
 
@@ -38,6 +42,7 @@ export const AdminPortalScreen: React.FC<AdminPortalScreenProps> = ({
       {/* 1. Apple Glass Central Command Admin Nav Strip with Live Clock & 8 Section Pills */}
       <AdminNavStrip
         activeRoute={activeRoute}
+        allowedRoutes={isChef ? CHEF_ROUTES : undefined}
         onRouteChange={(route) => {
           if (route === 'active-orders' && activeRoute !== 'active-orders') {
             setStatusFilter('all');
@@ -59,12 +64,12 @@ export const AdminPortalScreen: React.FC<AdminPortalScreenProps> = ({
             onStatusFilterChange={setStatusFilter}
           />
         )}
-        {activeRoute === 'companies' && <AdminCompaniesTab />}
-        {activeRoute === 'notifications' && <AdminNotificationsTab />}
-        {activeRoute === 'menu' && <AdminMenuTab />}
-        {activeRoute === 'users' && <AdminUsersTab />}
+        {!isChef && activeRoute === 'companies' && <AdminCompaniesTab />}
+        {!isChef && activeRoute === 'notifications' && <AdminNotificationsTab />}
+        {!isChef && activeRoute === 'menu' && <AdminMenuTab />}
+        {!isChef && activeRoute === 'users' && <AdminUsersTab />}
         {activeRoute === 'reports' && <AdminReportsTab />}
-        {activeRoute === 'settings' && <AdminSettingsTab />}
+        {!isChef && activeRoute === 'settings' && <AdminSettingsTab />}
       </View>
     </SafeAreaView>
   );

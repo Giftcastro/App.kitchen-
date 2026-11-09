@@ -106,6 +106,33 @@ BEGIN
 END;
 $$;
 
+-- Accepts the labels the app shows: "Name" or "Name • Building".
+CREATE OR REPLACE FUNCTION public.company_location_id(p_company UUID, p_label TEXT)
+RETURNS UUID
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+  SELECT l.id FROM public.delivery_locations l
+  WHERE l.company_id = p_company
+    AND p_label IN (l.location_name, l.location_name || ' • ' || l.building_name)
+  ORDER BY l.created_at
+  LIMIT 1;
+$$;
+
+-- A drop-off is a branch label or a floor at one of the company's branches.
+CREATE OR REPLACE FUNCTION public.is_valid_company_dropoff(p_company UUID, p_label TEXT)
+RETURNS BOOLEAN
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+  SELECT public.company_location_id(p_company, p_label) IS NOT NULL
+    OR EXISTS (
+      SELECT 1 FROM public.dropoff_floors f
+      JOIN public.delivery_locations l ON l.id = f.location_id
+      WHERE l.company_id = p_company AND f.floor_label = p_label
+    );
+$$;
+
 CREATE OR REPLACE FUNCTION public.create_checkout(p_cart JSONB)
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -118,7 +145,6 @@ DECLARE
   v_profile public.profiles%ROWTYPE;
   v_company JSONB;
   v_company_id UUID;
-  v_domain_ok BOOLEAN;
   v_now_sast TIMESTAMP := NOW() AT TIME ZONE 'Africa/Johannesburg';
   v_floor TEXT;
   v_intent UUID;
@@ -169,19 +195,22 @@ BEGIN
   END IF;
   v_company_id := v_profile.company_id;
 
-  -- Anyone may use a company drop-off, but its discount needs a verified domain.
-  SELECT EXISTS (
-    SELECT 1 FROM public.company_domains d
-    WHERE d.company_id = v_company_id AND d.is_active
-      AND LOWER(d.domain) = LOWER(split_part(v_profile.email, '@', 2))
-  ) INTO v_domain_ok;
-
   IF jsonb_typeof(p_cart -> 'dates') <> 'array'
      OR jsonb_array_length(p_cart -> 'dates') NOT BETWEEN 1 AND 15 THEN
     RAISE EXCEPTION 'Invalid cart' USING ERRCODE = '22023';
   END IF;
 
-  v_floor := COALESCE(NULLIF(LEFT(TRIM(p_cart ->> 'floor'), 120), ''), v_profile.delivery_floor);
+  -- Delivery only ever goes to one of the customer's company sites.
+  v_floor := NULLIF(TRIM(p_cart ->> 'floor'), '');
+  IF v_floor IS NULL OR NOT public.is_valid_company_dropoff(v_company_id, v_floor) THEN
+    v_floor := v_profile.delivery_floor;
+  END IF;
+
+  -- Stops one account flooding the kitchen and PayFast with unpaid checkouts.
+  IF (SELECT COUNT(*) FROM public.payment_intents
+      WHERE user_id = v_uid AND status = 'pending' AND created_at > NOW() - INTERVAL '10 minutes') >= 5 THEN
+    RAISE EXCEPTION 'Too many checkout attempts. Please wait a few minutes.' USING ERRCODE = '22023';
+  END IF;
 
   -- Abandoned checkouts expire so they never reach the kitchen.
   UPDATE public.orders SET status = 'cancelled', updated_at = NOW()
@@ -296,7 +325,7 @@ BEGIN
     END;
 
     v_discount_type := COALESCE(v_company ->> 'discount_type', 'percentage');
-    v_discount_value := CASE WHEN v_domain_ok THEN GREATEST(COALESCE((v_company ->> 'discount_value')::NUMERIC, 0), 0) ELSE 0 END;
+    v_discount_value := GREATEST(COALESCE((v_company ->> 'discount_value')::NUMERIC, 0), 0);
     v_discount := ROUND(CASE WHEN v_discount_type = 'fixed_zar'
       THEN LEAST(v_subtotal, v_discount_value)
       ELSE v_subtotal * LEAST(v_discount_value, 100) / 100 END, 2);

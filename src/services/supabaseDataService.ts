@@ -716,12 +716,20 @@ export async function fetchCorporateAccountsFromDb(): Promise<CorporateAccount[]
     `)
     .order('created_at', { ascending: true });
 
-  if (error || !data) {
+  if (error) {
     console.warn('Error fetching corporate accounts from Supabase:', error);
     return [];
   }
 
-  return data.map((comp: any) => {
+  // Someone registering has no company yet, so RLS returns nothing. They get
+  // the sign-up directory instead: names and sites only, no commercial terms.
+  let rows: any[] = data || [];
+  if (rows.length === 0) {
+    const { data: directory } = await supabase.rpc('signup_company_directory');
+    rows = Array.isArray(directory) ? directory : [];
+  }
+
+  return rows.map((comp: any) => {
     const domains = (comp.company_domains || []).map((d: any) => d.domain).filter(Boolean);
     const locations: string[] = [];
     (comp.delivery_locations || []).forEach((loc: any) => {
