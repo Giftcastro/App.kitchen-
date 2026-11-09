@@ -22,9 +22,9 @@ BEGIN
   VALUES (v_a, 'Site Two', 'Bldg 2', 's2') RETURNING id INTO v_loc2;
   INSERT INTO public.dropoff_floors (location_id, floor_label) VALUES (v_loc1, 'Floor A'), (v_loc2, 'Floor B');
 
-  INSERT INTO auth.users (email) VALUES ('cust-' || v_id || '@gmail.example') RETURNING id INTO v_cust;
-  INSERT INTO auth.users (email) VALUES ('new-' || v_id || '@gmail.example') RETURNING id INTO v_new;
-  INSERT INTO auth.users (email) VALUES ('chef-' || v_id || '@example.com') RETURNING id INTO v_chef;
+  INSERT INTO auth.users (id, email) VALUES (gen_random_uuid(), 'cust-' || v_id || '@gmail.example') RETURNING id INTO v_cust;
+  INSERT INTO auth.users (id, email) VALUES (gen_random_uuid(), 'new-' || v_id || '@gmail.example') RETURNING id INTO v_new;
+  INSERT INTO auth.users (id, email) VALUES (gen_random_uuid(), 'chef-' || v_id || '@example.com') RETURNING id INTO v_chef;
   UPDATE public.profiles SET role = 'chef' WHERE id = v_chef;
   SELECT id INTO v_admin FROM public.profiles WHERE role = 'admin' LIMIT 1;
   UPDATE public.profiles SET company_id = v_a, location_name = 'Site One', delivery_floor = 'Floor A' WHERE id = v_cust;
