@@ -1,3 +1,4 @@
+import { OTP_LENGTH } from '../utils/authSecurity';
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { Platform } from 'react-native';
 import * as Linking from 'expo-linking';
@@ -162,7 +163,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const hasCompletedProfile = Boolean(
         profileData &&
           (profileData.company_id ||
-            profileData.location_name ||
             profileData.role === 'admin' ||
             profileData.role === 'chef')
       );
@@ -413,7 +413,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       if (otpError) {
         console.warn('Supabase signInWithOtp notice:', otpError.message);
-        setError(otpError.message || 'Could not send 6-digit PIN to your email.');
+        setError(otpError.message || 'Could not send 8-digit PIN to your email.');
         setIsLoading(false);
         return false;
       }
@@ -425,7 +425,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setIsLoading(false);
       return true;
     } catch (err: any) {
-      setError(err.message || 'Could not dispatch 6-digit PIN.');
+      setError(err.message || 'Could not dispatch 8-digit PIN.');
       setIsLoading(false);
       return false;
     }
@@ -446,15 +446,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const cleanPin = pin.trim();
       const cleanEmail = email.trim().toLowerCase();
 
-      if (cleanPin.length !== 6 || !/^\d{6}$/.test(cleanPin)) {
-        setError('Verification PIN must be exactly 6 numeric digits.');
+      if (cleanPin.length !== OTP_LENGTH || !/^\d+$/.test(cleanPin)) {
+        setError(`Verification PIN must be exactly ${OTP_LENGTH} numeric digits.`);
         setIsLoading(false);
         return false;
       }
 
       if (isSupabaseConfigured()) {
         try {
-          const { error: verifyErr } = await supabase.auth.verifyOtp({
+          const { data: verified, error: verifyErr } = await supabase.auth.verifyOtp({
             email: cleanEmail,
             token: cleanPin,
             type: 'email',
@@ -462,12 +462,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           if (!verifyErr) {
             setFailedPinAttempts(0);
             setPinLockoutUntil(0);
+            // A returning customer who proved their email goes straight in.
+            await hydrateFromSupabaseSessionUser(verified.user);
             setIsLoading(false);
             return true;
           }
 
           // Fallback check if token was issued under 'signup' OTP type
-          const { error: signupVerifyErr } = await supabase.auth.verifyOtp({
+          const { data: verifiedSignup, error: signupVerifyErr } = await supabase.auth.verifyOtp({
             email: cleanEmail,
             token: cleanPin,
             type: 'signup',
@@ -475,6 +477,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           if (!signupVerifyErr) {
             setFailedPinAttempts(0);
             setPinLockoutUntil(0);
+            await hydrateFromSupabaseSessionUser(verifiedSignup.user);
             setIsLoading(false);
             return true;
           }
@@ -489,7 +492,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setPinLockoutUntil(Date.now() + 60_000);
         setError('Too many failed PIN attempts. Verification locked for 60 seconds.');
       } else {
-        setError('The 6-digit PIN entered is incorrect or expired. Please check your inbox or tap Resend.');
+        setError('The 8-digit PIN entered is incorrect or expired. Please check your inbox or tap Resend.');
       }
       setIsLoading(false);
       return false;
@@ -903,8 +906,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const cleanEmail = email.trim().toLowerCase();
       const cleanToken = token.trim();
-      if (!cleanToken || cleanToken.length < 6) {
-        setError('Please enter the 6-digit recovery code from your email.');
+      if (cleanToken.length !== OTP_LENGTH) {
+        setError('Please enter the 8-digit recovery code from your email.');
         setIsLoading(false);
         return false;
       }

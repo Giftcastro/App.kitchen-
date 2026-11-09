@@ -27,6 +27,9 @@ function getSecureRandomInt(max: number): number {
  * Generates a high-entropy 16-character password guaranteed to satisfy all 5
  * security criteria (8+ chars, uppercase, lowercase, number, special symbol).
  */
+// Must match Authentication > Providers > Email > Email OTP Length in Supabase.
+export const OTP_LENGTH = 8;
+
 export function generateStrongPassword(length: number = 16): string {
   const safeLength = Math.max(12, length);
   const chars: string[] = [

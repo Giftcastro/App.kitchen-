@@ -24,6 +24,7 @@ import { INITIAL_CORPORATE_ACCOUNTS } from '../data/mockData';
 import { CorporateAccount } from '../types';
 import {
   generateStrongPassword,
+  OTP_LENGTH,
   copyToClipboard,
   getAuthEndpointPath,
   parseAuthRouteFromPath,
@@ -169,7 +170,7 @@ export const AuthScreen: React.FC = () => {
   const [isConfirmModalVisible, setIsConfirmModalVisible] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
-  // Countdown timer for 6-digit PIN
+  // Countdown timer for 8-digit PIN
   useEffect(() => {
     let timer: ReturnType<typeof setInterval> | null = null;
     if (isTimerActive && countdown > 0) {
@@ -256,7 +257,7 @@ export const AuthScreen: React.FC = () => {
       setResetEmailDispatched(true);
       Alert.alert(
         'Reset Request Dispatched',
-        `A password reset email has been sent to ${forgotEmail.trim()}.\n\nClick the reset link inside your email to open the New Password screen in the app, or enter the 6-digit recovery code below.`
+        `If an account exists for ${forgotEmail.trim()}, a recovery code is on its way.\n\nEnter the 8-digit code from the email below.`
       );
     }
   };
@@ -267,8 +268,8 @@ export const AuthScreen: React.FC = () => {
       Alert.alert('Email Required', 'Please enter your email address above.');
       return;
     }
-    if (recoveryCode.trim().length < 6) {
-      Alert.alert('Invalid Code', 'Please enter the 6-digit recovery code from your email.');
+    if (recoveryCode.trim().length !== OTP_LENGTH) {
+      Alert.alert('Invalid Code', 'Please enter the 8-digit recovery code from your email.');
       return;
     }
     const verified = await verifyRecoveryOtp(targetEmail, recoveryCode.trim());
@@ -319,7 +320,7 @@ export const AuthScreen: React.FC = () => {
       setSignUpStage('pin');
       Alert.alert(
         'PIN Sent',
-        `A 6-digit authentication code has been sent to ${cleanEmail}. Please check your inbox.`
+        `We've emailed an 8-digit code to ${cleanEmail}. Please check your inbox.`
       );
     }
   };
@@ -354,8 +355,8 @@ export const AuthScreen: React.FC = () => {
   };
 
   const handleVerifyPin = async () => {
-    if (pin.trim().length !== 6) {
-      Alert.alert('Invalid PIN', 'Please enter the 6-digit numeric verification PIN.');
+    if (pin.trim().length !== OTP_LENGTH) {
+      Alert.alert('Invalid PIN', 'Please enter the 8-digit numeric verification PIN.');
       return;
     }
     const verified = await verifyPin(registerEmail, pin.trim());
@@ -368,7 +369,7 @@ export const AuthScreen: React.FC = () => {
     if (countdown > 0) return;
     await sendPin(registerEmail);
     startPinTimer();
-    Alert.alert('PIN Dispatched', `A fresh 6-digit code has been dispatched to ${registerEmail}.`);
+    Alert.alert('PIN Dispatched', `A fresh 8-digit code has been dispatched to ${registerEmail}.`);
   };
 
   const handleProfilePreSubmit = () => {
@@ -621,7 +622,7 @@ export const AuthScreen: React.FC = () => {
                     </Text>
                   </View>
                   <Text style={[styles.dropoffNoticeBody, { color: theme.textSecondary, marginBottom: 12 }]}>
-                    Click the reset link in your email to open the New Password screen directly, or enter the 6-digit recovery code from the email below:
+                    Enter the 8-digit recovery code from the email below.
                   </Text>
 
                   <View style={[styles.inputWrapper, { backgroundColor: theme.inputBackground, borderColor: theme.inputBorder }]}>
@@ -629,24 +630,24 @@ export const AuthScreen: React.FC = () => {
                     <TextInput
                       value={recoveryCode}
                       onChangeText={setRecoveryCode}
-                      placeholder="6-Digit Recovery Code"
+                      placeholder="8-Digit Recovery Code"
                       placeholderTextColor={theme.textMuted}
                       keyboardType="number-pad"
-                      maxLength={6}
+                      maxLength={OTP_LENGTH}
                       style={[styles.textInput, { color: theme.textPrimary }]}
                     />
                   </View>
 
                   <TouchableOpacity
                     onPress={handleVerifyRecoveryCode}
-                    disabled={isLoading || recoveryCode.trim().length < 6}
+                    disabled={isLoading || recoveryCode.trim().length !== OTP_LENGTH}
                     activeOpacity={0.8}
                     style={[
                       styles.secondaryButton,
                       {
                         borderColor: theme.primary,
                         backgroundColor: theme.primaryMuted,
-                        opacity: recoveryCode.trim().length >= 6 ? 1 : 0.6,
+                        opacity: recoveryCode.trim().length === OTP_LENGTH ? 1 : 0.6,
                       },
                     ]}
                   >
@@ -853,7 +854,7 @@ export const AuthScreen: React.FC = () => {
                 <>
                   <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>Create Your Account</Text>
                   <Text style={[styles.cardSubtitle, { color: theme.textSecondary }]}>
-                    Enter your email to receive a 6-digit authentication PIN code.
+                    Enter your email to receive a 8-digit authentication PIN code.
                   </Text>
 
                   <View style={styles.inputGroup}>
@@ -897,9 +898,9 @@ export const AuthScreen: React.FC = () => {
               {/* ── STAGE 2: 6-DIGIT PIN VERIFICATION ── */}
               {signUpStage === 'pin' && (
                 <>
-                  <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>Enter 6-Digit PIN</Text>
+                  <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>Enter 8-Digit PIN</Text>
                   <Text style={[styles.cardSubtitle, { color: theme.textSecondary }]}>
-                    We've sent a 6-digit code to <Text style={{ color: theme.primary, fontWeight: '700' }}>{registerEmail}</Text>.
+                    We've sent a 8-digit code to <Text style={{ color: theme.primary, fontWeight: '700' }}>{registerEmail}</Text>.
                   </Text>
 
                   <View style={styles.inputGroup}>
@@ -907,23 +908,23 @@ export const AuthScreen: React.FC = () => {
                       <TextInput
                         value={pin}
                         onChangeText={setPin}
-                        placeholder="••••••"
+                        placeholder="••••••••"
                         placeholderTextColor={theme.textMuted}
                         keyboardType="number-pad"
-                        maxLength={6}
+                        maxLength={OTP_LENGTH}
                         style={[styles.pinInput, { color: theme.textPrimary }]}
                       />
                     </View>
                     <Text style={[styles.helperNotice, { color: theme.textMuted, textAlign: 'center' }]}>
-                      Check your email inbox (and spam folder) for your 6-digit verification code.
+                      Check your email inbox (and spam folder) for your 8-digit verification code.
                     </Text>
                   </View>
 
                   <TouchableOpacity
                     onPress={handleVerifyPin}
-                    disabled={isLoading || pin.trim().length !== 6}
+                    disabled={isLoading || pin.trim().length !== OTP_LENGTH}
                     activeOpacity={0.8}
-                    style={[styles.primaryButton, { backgroundColor: theme.primary, opacity: pin.trim().length === 6 ? 1 : 0.6 }]}
+                    style={[styles.primaryButton, { backgroundColor: theme.primary, opacity: pin.trim().length === OTP_LENGTH ? 1 : 0.6 }]}
                   >
                     {isLoading ? (
                       <ActivityIndicator color={theme.textInverse} />
@@ -939,7 +940,7 @@ export const AuthScreen: React.FC = () => {
                       </Text>
                     ) : (
                       <TouchableOpacity onPress={handleResendPin}>
-                        <Text style={[styles.boldLink, { color: theme.primary }]}>Resend 6-Digit PIN</Text>
+                        <Text style={[styles.boldLink, { color: theme.primary }]}>Resend 8-Digit PIN</Text>
                       </TouchableOpacity>
                     )}
                   </View>
@@ -1529,7 +1530,7 @@ const styles = StyleSheet.create({
   pinInput: {
     fontSize: 24,
     fontWeight: '700',
-    letterSpacing: 12,
+    letterSpacing: 8,
     textAlign: 'center',
     width: '100%',
   },
