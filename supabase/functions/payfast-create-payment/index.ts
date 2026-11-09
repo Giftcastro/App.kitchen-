@@ -5,7 +5,7 @@ import { buildQuery, payfastHost, Pair, signPairs } from '../_shared/payfast.ts'
 
 // Set ALLOWED_ORIGIN when the web app has a real domain.
 const cors = {
-  'Access-Control-Allow-Origin': Deno.env.get('ALLOWED_ORIGIN') ?? '*',
+  'Access-Control-Allow-Origin': Deno.env.get('ALLOWED_ORIGIN') || '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
