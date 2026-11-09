@@ -185,7 +185,7 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
     if (!isOrderable) {
       Alert.alert(
         'Ordering Locked',
-        'Ordering for this delivery date is closed due to the 48-hour 9:00 AM SAST cutoff or public holiday.'
+        'Ordering for this delivery date is closed because the 9:00 AM SAST cutoff, two business days before delivery, has passed, or it is a public holiday.'
       );
       return;
     }

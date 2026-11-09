@@ -45,14 +45,14 @@ BEGIN
   v_r := v_r || format(E'%s already-confirmed account gets a profile with its name (%s)\n', CASE WHEN v_n = 1 THEN 'PASS' ELSE 'FAIL' END, v_n);
 
   -- Purge fixtures.
-  INSERT INTO auth.users (email, created_at) VALUES ('stale-' || v_id || '@x.example', NOW() - INTERVAL '25 hours') RETURNING id INTO v_stale;
-  INSERT INTO auth.users (email, created_at) VALUES ('fresh-' || v_id || '@x.example', NOW() - INTERVAL '1 hour') RETURNING id INTO v_fresh;
-  INSERT INTO auth.users (email, email_confirmed_at, created_at) VALUES ('unfinished-' || v_id || '@x.example', NOW(), NOW() - INTERVAL '8 days') RETURNING id INTO v_unfinished;
-  INSERT INTO auth.users (email, email_confirmed_at, created_at) VALUES ('recent-' || v_id || '@x.example', NOW(), NOW() - INTERVAL '6 days') RETURNING id INTO v_recent;
-  INSERT INTO auth.users (email, email_confirmed_at, created_at) VALUES ('bound-' || v_id || '@x.example', NOW(), NOW() - INTERVAL '30 days') RETURNING id INTO v_bound;
-  INSERT INTO auth.users (email, email_confirmed_at, created_at) VALUES ('chef-' || v_id || '@x.example', NOW(), NOW() - INTERVAL '30 days') RETURNING id INTO v_chef;
-  INSERT INTO auth.users (email, email_confirmed_at, created_at) VALUES ('buyer-' || v_id || '@x.example', NOW(), NOW() - INTERVAL '30 days') RETURNING id INTO v_buyer;
-  INSERT INTO auth.users (email, email_confirmed_at, created_at) VALUES ('other-' || v_id || '@x.example', NOW(), NOW()) RETURNING id INTO v_other;
+  INSERT INTO auth.users (id, email, created_at) VALUES (gen_random_uuid(), 'stale-' || v_id || '@x.example', NOW() - INTERVAL '25 hours') RETURNING id INTO v_stale;
+  INSERT INTO auth.users (id, email, created_at) VALUES (gen_random_uuid(), 'fresh-' || v_id || '@x.example', NOW() - INTERVAL '1 hour') RETURNING id INTO v_fresh;
+  INSERT INTO auth.users (id, email, email_confirmed_at, created_at) VALUES (gen_random_uuid(), 'unfinished-' || v_id || '@x.example', NOW(), NOW() - INTERVAL '8 days') RETURNING id INTO v_unfinished;
+  INSERT INTO auth.users (id, email, email_confirmed_at, created_at) VALUES (gen_random_uuid(), 'recent-' || v_id || '@x.example', NOW(), NOW() - INTERVAL '6 days') RETURNING id INTO v_recent;
+  INSERT INTO auth.users (id, email, email_confirmed_at, created_at) VALUES (gen_random_uuid(), 'bound-' || v_id || '@x.example', NOW(), NOW() - INTERVAL '30 days') RETURNING id INTO v_bound;
+  INSERT INTO auth.users (id, email, email_confirmed_at, created_at) VALUES (gen_random_uuid(), 'chef-' || v_id || '@x.example', NOW(), NOW() - INTERVAL '30 days') RETURNING id INTO v_chef;
+  INSERT INTO auth.users (id, email, email_confirmed_at, created_at) VALUES (gen_random_uuid(), 'buyer-' || v_id || '@x.example', NOW(), NOW() - INTERVAL '30 days') RETURNING id INTO v_buyer;
+  INSERT INTO auth.users (id, email, email_confirmed_at, created_at) VALUES (gen_random_uuid(), 'other-' || v_id || '@x.example', NOW(), NOW()) RETURNING id INTO v_other;
   UPDATE public.profiles SET company_id = v_co WHERE id = v_bound;
   UPDATE public.profiles SET role = 'chef' WHERE id = v_chef;
   INSERT INTO public.orders (order_number, user_id, target_delivery_date) VALUES ('S-' || v_id, v_buyer, CURRENT_DATE + 30);

@@ -247,7 +247,7 @@ export async function setActiveCycleWeekInDb(weekNumber: number): Promise<boolea
 function mapDbOrderToHistoryItem(ord: any, profile?: any): OrderHistoryItem {
   const customerName = profile?.full_name || ord.customer_name || '';
   const customerEmail = profile?.email || ord.customer_email || '';
-  const companyName = profile?.companies?.name || ord.company_name || '';
+  const companyName = ord.company_name_snapshot || profile?.companies?.name || ord.company_name || '';
   const location =
     ord.company_location ||
     (profile?.location_name ? `${profile.location_name}${profile.building_name ? ` • ${profile.building_name}` : ''}` : '');
@@ -262,7 +262,7 @@ function mapDbOrderToHistoryItem(ord: any, profile?: any): OrderHistoryItem {
     targetDeliveryDate: ord.target_delivery_date,
     deliveryDateFormatted: ord.delivery_date_formatted || ord.target_delivery_date,
     deliverySlot: ord.delivery_slot || '12:00 PM Sharp',
-    deliveryFloor: ord.delivery_floor || (profile?.delivery_floor || 'Floor 3 (Reception Pantry)'),
+    deliveryFloor: ord.delivery_floor || profile?.delivery_floor || '',
     companyLocation: location,
     items: (ord.order_items || []).map((item: any) => {
       const dishName = item.dish_name || 'Standard Dish';
@@ -311,6 +311,21 @@ function mapDbOrderToHistoryItem(ord: any, profile?: any): OrderHistoryItem {
     createdAt: ord.created_at,
     itnVerifiedAt: ord.itn_verified_at,
     taxInvoiceNumber: ord.tax_invoice_number || `INV-${ord.id.substring(0, 8)}`,
+    rating: ord.rating_score
+      ? {
+          rating: ord.rating_score,
+          feedback: ord.rating_feedback || undefined,
+          submittedAt: ord.rated_at || ord.updated_at,
+        }
+      : undefined,
+    dispute: ord.is_disputed
+      ? {
+          reportedAt: ord.dispute_reported_at || ord.updated_at,
+          reason: ord.dispute_reason || '',
+          supportTicketRef: ord.dispute_ticket_ref || '',
+          status: 'investigating' as const,
+        }
+      : undefined,
   };
 }
 
@@ -744,7 +759,7 @@ export async function fetchCorporateAccountsFromDb(): Promise<CorporateAccount[]
     });
 
     const discountVal = parseFloat(comp.discount_value || '0');
-    const realUserCount = Array.isArray(comp.profiles) && comp.profiles.length > 0 ? comp.profiles.length : 1;
+    const realUserCount = Array.isArray(comp.profiles) ? comp.profiles.length : 0;
     const cleanSlug = comp.slug || comp.name.toLowerCase().replace(/[^a-z0-9]/g, '');
 
     return {
@@ -823,7 +838,8 @@ export async function fetchBroadcastMessagesFromDb(): Promise<BroadcastNotificat
 export async function sendBroadcastMessageToDb(
   title: string,
   message: string,
-  targetAudience: string = 'all'
+  targetAudience: string = 'all',
+  recipientCount?: number
 ): Promise<boolean> {
   if (!isSupabaseConfigured()) return false;
 
@@ -836,6 +852,7 @@ export async function sendBroadcastMessageToDb(
       target_audience: targetAudience,
       sender_id: user?.id || null,
       is_active: true,
+      recipient_count: recipientCount ?? null,
     });
 
   if (error) {
@@ -879,7 +896,7 @@ export async function fetchAdminUsersFromDb(): Promise<DbManagedUser[]> {
     email: p.email,
     role: (p.role as UserRole) || 'user',
     companyName: p.companies?.name || (p.role === 'admin' ? 'Kitchen Co Administration' : p.role === 'chef' ? 'Kitchen Co Culinary Hub' : 'Corporate Customer'),
-    deliveryFloor: p.delivery_floor || 'Main Drop-off',
+    deliveryFloor: p.delivery_floor || '',
     isActive: !p.is_suspended,
     joinedDate: p.created_at || new Date().toISOString(),
   }));
@@ -913,11 +930,133 @@ export async function adminToggleUserSuspendInDb(
   return !error;
 }
 
-export async function adminDeleteUserFromDb(userId: string): Promise<boolean> {
-  if (!isSupabaseConfigured() || !userId) return false;
+/** Deletes the person and keeps their orders anonymised. Returns an error message, or null. */
+export async function adminDeleteUserFromDb(userId: string): Promise<string | null> {
+  if (!isSupabaseConfigured() || !userId) return 'The database is not available.';
 
-  const { error } = await supabase.from('profiles').delete().eq('id', userId);
+  const { error } = await supabase.rpc('anonymise_customer', { p_user: userId });
+  return error ? error.message : null;
+}
+
+/** Marks orders Out for Delivery and notifies each customer. Returns the number moved, or null. */
+export async function markOrdersOutForDeliveryInDb(orderIds: string[]): Promise<number | null> {
+  if (!isSupabaseConfigured() || orderIds.length === 0) return null;
+
+  const { data, error } = await supabase.rpc('admin_mark_out_for_delivery', { p_order_ids: orderIds });
+  return error ? null : Number(data);
+}
+
+export interface CustomerComplaint {
+  id: string;
+  ticketRef: string;
+  userId: string | null;
+  customerName: string;
+  customerEmail: string;
+  companyName: string;
+  orderId: string | null;
+  category: string;
+  body: string;
+  status: 'open' | 'resolved';
+  createdAt: string;
+  resolvedAt: string | null;
+}
+
+/** Saves a complaint and returns its ticket reference, or null if it could not be saved. */
+export async function submitComplaintToDb(
+  userId: string,
+  category: string,
+  body: string,
+  orderId?: string
+): Promise<string | null> {
+  if (!isSupabaseConfigured()) return null;
+
+  const { data, error } = await supabase
+    .from('customer_complaints')
+    .insert({ user_id: userId, category, body: body.trim().slice(0, 2000), order_id: orderId || null })
+    .select('ticket_ref')
+    .single();
+
+  return error || !data ? null : data.ticket_ref;
+}
+
+export async function fetchComplaintsFromDb(): Promise<CustomerComplaint[]> {
+  if (!isSupabaseConfigured()) return [];
+
+  const [complaintsRes, profilesRes] = await Promise.all([
+    supabase.from('customer_complaints').select('*').order('created_at', { ascending: false }),
+    supabase.from('profiles').select('id, full_name, email, companies(name)'),
+  ]);
+
+  if (complaintsRes.error || !complaintsRes.data) return [];
+
+  const people = new Map((profilesRes.data || []).map((p: any) => [p.id, p]));
+  return complaintsRes.data.map((c: any) => {
+    const person: any = people.get(c.user_id);
+    return {
+      id: c.id,
+      ticketRef: c.ticket_ref,
+      userId: c.user_id,
+      customerName: person?.full_name || (c.user_id ? 'Customer' : 'Anonymised customer'),
+      customerEmail: person?.email || '',
+      companyName: person?.companies?.name || '',
+      orderId: c.order_id,
+      category: c.category,
+      body: c.body,
+      status: c.status,
+      createdAt: c.created_at,
+      resolvedAt: c.resolved_at,
+    };
+  });
+}
+
+export async function resolveComplaintInDb(id: string): Promise<boolean> {
+  if (!isSupabaseConfigured()) return false;
+
+  const { error } = await supabase
+    .from('customer_complaints')
+    .update({ status: 'resolved', resolved_at: new Date().toISOString() })
+    .eq('id', id);
   return !error;
+}
+
+export async function fetchPlatformSetting<T>(key: string): Promise<T | null> {
+  if (!isSupabaseConfigured()) return null;
+
+  const { data, error } = await supabase
+    .from('platform_settings')
+    .select('setting_value')
+    .eq('setting_key', key)
+    .maybeSingle();
+  return error || !data ? null : (data.setting_value as T);
+}
+
+export async function savePlatformSetting(key: string, value: unknown): Promise<boolean> {
+  if (!isSupabaseConfigured()) return false;
+
+  const { error } = await supabase
+    .from('platform_settings')
+    .upsert({ setting_key: key, setting_value: value, updated_at: new Date().toISOString() }, { onConflict: 'setting_key' });
+  return !error;
+}
+
+export interface ManifestRun {
+  at: string;
+  status: string;
+  orders: number;
+  meals: number;
+  date: string;
+  to?: string;
+}
+
+/** Runs the 09:00 email immediately. Returns a message describing what happened. */
+export async function sendManifestNowFromDb(): Promise<string> {
+  const { data, error } = await supabase.functions.invoke('daily-kitchen-manifest', { body: {} });
+  if (error) {
+    const body = await (error as any).context?.json?.().catch(() => null);
+    return body?.error || 'The manifest could not be sent.';
+  }
+  if (data?.status === 'no orders') return 'There are no orders for delivery today, so nothing was sent.';
+  return `Manifest sent: ${data.orders} orders, ${data.meals} meals.`;
 }
 
 // ============================================================================
@@ -1019,37 +1158,55 @@ export async function adminSyncCompanyLocationsInDb(
   const cleanLocations = locations.map((l) => l.trim()).filter(Boolean);
   if (cleanLocations.length === 0) return false;
 
-  // Replace existing delivery_locations for this company with the updated list
-  await supabase.from('delivery_locations').delete().eq('company_id', companyId);
-
-  const locRows = cleanLocations.map((loc, idx) => ({
-    company_id: companyId,
-    location_name: loc,
-    building_name: idx === 0 ? 'Primary Office' : `Office Branch ${idx + 1}`,
-    street_address: loc,
-    city: 'Johannesburg',
-    postal_code: '2196',
-  }));
-
-  const { data: insertedLocs, error } = await supabase
+  // Sites are matched by the label admins see, so unchanged sites keep their building and floors.
+  const { data: existing, error: readErr } = await supabase
     .from('delivery_locations')
-    .insert(locRows)
-    .select('id, location_name');
+    .select('id, location_name, building_name')
+    .eq('company_id', companyId);
+  if (readErr) return false;
 
-  if (error) {
-    console.warn('Error syncing company delivery locations in Supabase:', error);
-    return false;
+  const labelsOf = (l: any) => [l.location_name, `${l.location_name} • ${l.building_name}`];
+  const kept = (existing || []).filter((l: any) => labelsOf(l).some((x) => cleanLocations.includes(x)));
+  const removed = (existing || []).filter((l: any) => !kept.includes(l));
+  const added = cleanLocations.filter((name) => !kept.some((l: any) => labelsOf(l).includes(name)));
+
+  if (added.length > 0) {
+    const { data: inserted, error } = await supabase
+      .from('delivery_locations')
+      .insert(
+        added.map((name) => ({
+          company_id: companyId,
+          location_name: name,
+          building_name: name,
+          street_address: name,
+          city: 'Johannesburg',
+          postal_code: '2196',
+        }))
+      )
+      .select('id, location_name');
+
+    if (error || !inserted) {
+      console.warn('Error adding company delivery locations in Supabase:', error);
+      return false;
+    }
+
+    const { error: floorErr } = await supabase.from('dropoff_floors').insert(
+      inserted.map((l: any) => ({
+        location_id: l.id,
+        floor_label: l.location_name,
+        description: 'Designated corporate delivery point',
+        is_default: true,
+      }))
+    );
+    if (floorErr) return false;
   }
 
-  // Also seed a default dropoff_floors entry for each location so floor pickers work seamlessly
-  if (insertedLocs && insertedLocs.length > 0) {
-    const floorRows = insertedLocs.map((l: any, idx: number) => ({
-      location_id: l.id,
-      floor_label: l.location_name,
-      description: 'Designated corporate delivery point',
-      is_default: idx === 0,
-    }));
-    await supabase.from('dropoff_floors').insert(floorRows);
+  if (removed.length > 0) {
+    const { error } = await supabase
+      .from('delivery_locations')
+      .delete()
+      .in('id', removed.map((l: any) => l.id));
+    if (error) return false;
   }
 
   return true;
@@ -1072,7 +1229,7 @@ export async function adminUpdateCompanyInDb(
   if (!isSupabaseConfigured() || !companyId) return false;
 
   if (updates.locations && updates.locations.length > 0) {
-    await adminSyncCompanyLocationsInDb(companyId, updates.locations);
+    if (!(await adminSyncCompanyLocationsInDb(companyId, updates.locations))) return false;
   }
 
   const baseUpdates: Record<string, any> = { updated_at: new Date().toISOString() };

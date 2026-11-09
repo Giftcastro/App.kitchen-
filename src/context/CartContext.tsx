@@ -752,6 +752,12 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+const mustSave = async (saving: Promise<boolean>, what: string) => {
+    if (isSupabaseConfigured() && !(await saving)) {
+      throw new Error(`${what} could not be saved. Please try again.`);
+    }
+  };
+
   // --- Menu CRUD Operations (Soft-Delete Architecture) ---
 
   const addMenuItem = async (itemData: Omit<MenuItem, 'id'>): Promise<MenuItem> => {
@@ -761,14 +767,9 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
 
     if (isSupabaseConfigured()) {
-      try {
-        const dbId = await adminAddMenuItemToDb(itemData);
-        if (dbId) {
-          newItem = { ...newItem, id: dbId };
-        }
-      } catch (err) {
-        console.warn('Supabase addMenuItem error, falling back locally:', err);
-      }
+      const dbId = await adminAddMenuItemToDb(itemData);
+      if (!dbId) throw new Error('The dish could not be saved. Please try again.');
+      newItem = { ...newItem, id: dbId };
     }
 
     const updated = [newItem, ...menuItems];
@@ -778,11 +779,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const updateMenuItem = async (id: string, updates: Partial<MenuItem>) => {
-    if (isSupabaseConfigured()) {
-      adminUpdateMenuItemInDb(id, updates).catch((err) =>
-        console.warn('Supabase updateMenuItem error:', err)
-      );
-    }
+    await mustSave(adminUpdateMenuItemInDb(id, updates), 'The dish');
     const updated = menuItems.map((dish) => {
       if (dish.id === id) {
         return { ...dish, ...updates };
@@ -794,11 +791,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const archiveMenuItem = async (id: string) => {
-    if (isSupabaseConfigured()) {
-      adminArchiveMenuItemInDb(id).catch((err) =>
-        console.warn('Supabase archiveMenuItem error:', err)
-      );
-    }
+    await mustSave(adminArchiveMenuItemInDb(id), 'The dish');
     const updated = menuItems.map((dish) => {
       if (dish.id === id) {
         return { ...dish, isAvailable: false };
@@ -816,14 +809,9 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
 
     if (isSupabaseConfigured()) {
-      try {
-        const dbId = await adminAddCategoryToDb(catData);
-        if (dbId) {
-          newCat = { ...newCat, id: dbId };
-        }
-      } catch (err) {
-        console.warn('Supabase addCategory error, falling back locally:', err);
-      }
+      const dbId = await adminAddCategoryToDb(catData);
+      if (!dbId) throw new Error('The category could not be saved. Please try again.');
+      newCat = { ...newCat, id: dbId };
     }
 
     const updated = [...categories, newCat];
@@ -833,11 +821,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const updateCategory = async (id: string, updates: Partial<MenuCategory>) => {
-    if (isSupabaseConfigured()) {
-      adminUpdateCategoryInDb(id, updates).catch((err) =>
-        console.warn('Supabase updateCategory error:', err)
-      );
-    }
+    await mustSave(adminUpdateCategoryInDb(id, updates), 'The category');
     const updated = categories.map((cat) => {
       if (cat.id === id) {
         return { ...cat, ...updates };
@@ -849,12 +833,8 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const setActiveCycleWeek = async (weekNumber: number) => {
+    await mustSave(setActiveCycleWeekInDb(weekNumber), 'The active week');
     setActiveCycleWeekNumber(weekNumber);
-    if (isSupabaseConfigured()) {
-      setActiveCycleWeekInDb(weekNumber).catch((err) =>
-        console.warn('Supabase setActiveCycleWeek error:', err)
-      );
-    }
     const updated = cycleWeeks.map((w) => {
       if (w.weekNumber === weekNumber) {
         return { ...w, status: 'active_now' as const };
@@ -903,13 +883,14 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         deliveryFeeMode,
         flatFeeAmount
       );
+      if (!dbId) throw new Error('The company could not be saved. Please try again.');
     }
 
     const newAccount: CorporateAccount = {
       id: dbId || `corp_${Date.now()}`,
       companyName: name,
       domains: [domain],
-      activeUsersCount: 1,
+      activeUsersCount: 0,
       locations: resolvedLocations,
       distanceKm,
       discountType,
@@ -932,7 +913,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     accountId: string,
     updates: Partial<CorporateAccount>
   ) => {
-    if (isSupabaseConfigured()) {
+    await mustSave(
       adminUpdateCompanyInDb(accountId, {
         distanceKm: updates.distanceKm,
         discountType: updates.discountType,
@@ -943,8 +924,9 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         deliveryFeeMode: updates.deliveryFeeMode,
         flatFeeAmount: updates.flatFeeAmount,
         locations: updates.locations,
-      }).catch((err) => console.warn('Supabase updateCorporateAccountDetails error:', err));
-    }
+      }),
+      'The company'
+    );
 
     const updated = corporateAccounts.map((acc) => {
       if (acc.id === accountId) {
@@ -960,11 +942,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const updateCorporateAccountDistance = async (accountId: string, distanceKm: number) => {
-    if (isSupabaseConfigured()) {
-      adminUpdateCompanyInDb(accountId, { distanceKm }).catch((err) =>
-        console.warn('Supabase updateCorporateAccountDistance error:', err)
-      );
-    }
+    await mustSave(adminUpdateCompanyInDb(accountId, { distanceKm }), 'The company');
     const updated = corporateAccounts.map((acc) => {
       if (acc.id === accountId) {
         return { ...acc, distanceKm };
@@ -984,11 +962,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       ? Math.max(0, Math.min(100, discountValue))
       : Math.max(0, discountValue);
 
-    if (isSupabaseConfigured()) {
-      adminUpdateCompanyInDb(accountId, { discountType, discountValue: cleanValue }).catch((err) =>
-        console.warn('Supabase updateCorporateAccountDiscount error:', err)
-      );
-    }
+    await mustSave(adminUpdateCompanyInDb(accountId, { discountType, discountValue: cleanValue }), 'The discount');
 
     const updated = corporateAccounts.map((acc) => {
       if (acc.id === accountId) {
@@ -1006,11 +980,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const addDomainToAccount = async (accountId: string, domain: string) => {
-    if (isSupabaseConfigured()) {
-      adminAddDomainToCompanyInDb(accountId, domain).catch((err) =>
-        console.warn('Supabase addDomainToAccount error:', err)
-      );
-    }
+    await mustSave(adminAddDomainToCompanyInDb(accountId, domain), 'The domain');
     const updated = corporateAccounts.map((acc) => {
       if (acc.id === accountId) {
         return {
@@ -1025,11 +995,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const updateCycleDayPlan = async (weekNumber: number, dayName: string, updates: Partial<CycleDayPlan>) => {
-    if (isSupabaseConfigured()) {
-      updateCycleDayPlanInDb(weekNumber, dayName, updates).catch((err) =>
-        console.warn('Supabase updateCycleDayPlan error:', err)
-      );
-    }
+    await mustSave(updateCycleDayPlanInDb(weekNumber, dayName, updates), 'The day plan');
     const updatedPlans = cyclePlans.map((w) => {
       if (w.week === weekNumber) {
         return {
@@ -1044,11 +1010,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const updateCycleRotation = async (weekNumber: number, updates: { title?: string; description?: string }) => {
-    if (isSupabaseConfigured()) {
-      updateCycleRotationInDb(weekNumber, updates).catch((err) =>
-        console.warn('Supabase updateCycleRotation error:', err)
-      );
-    }
+    await mustSave(updateCycleRotationInDb(weekNumber, updates), 'The week');
     const updatedCycles = cycleWeeks.map((w) => {
       if (w.weekNumber === weekNumber) {
         return {

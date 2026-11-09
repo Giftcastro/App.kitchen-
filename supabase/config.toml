@@ -10,3 +10,7 @@ verify_jwt = false
 [functions.payfast-return]
 # Browser redirect only. It carries no payment data and changes nothing.
 verify_jwt = false
+
+[functions.daily-kitchen-manifest]
+# Called by pg_cron. The function checks its private key or an admin session itself.
+verify_jwt = false

@@ -33,6 +33,7 @@ export const AdminCompaniesTab: React.FC = () => {
     addCorporateAccount,
     updateCorporateAccountDiscount,
     updateCorporateAccountDetails,
+    ensureCorporateAccountsLoaded,
     refreshBroadcasts,
   } = useCart();
 
@@ -84,6 +85,17 @@ export const AdminCompaniesTab: React.FC = () => {
       );
     }
   }, [corporateAccounts]);
+
+  const saveOrRestore = async (save: () => Promise<void>): Promise<boolean> => {
+    try {
+      await save();
+      return true;
+    } catch (e: any) {
+      await ensureCorporateAccountsLoaded(true);
+      Alert.alert('Not Saved', e?.message || 'The change could not be saved. Please try again.');
+      return false;
+    }
+  };
 
   // Financials Modal
   const [isFinancialsModalOpen, setIsFinancialsModalOpen] = useState(false);
@@ -141,12 +153,15 @@ export const AdminCompaniesTab: React.FC = () => {
     // Persist discount & financials to Supabase DB + CartContext
     const effectiveType = discountTypeInput === 'fixed_zar' ? 'fixed_zar' : 'percentage';
     const effectiveVal = discountTypeInput === 'none' ? 0 : discountVal;
-    await updateCorporateAccountDiscount(editingCompany.id, effectiveType, effectiveVal);
-    await updateCorporateAccountDetails(editingCompany.id, {
-      mealSubsidyAmount: subsidy,
-      discountType: effectiveType,
-      discountValue: effectiveVal,
+    const financialsSaved = await saveOrRestore(async () => {
+      await updateCorporateAccountDiscount(editingCompany.id, effectiveType, effectiveVal);
+      await updateCorporateAccountDetails(editingCompany.id, {
+        mealSubsidyAmount: subsidy,
+        discountType: effectiveType,
+        discountValue: effectiveVal,
+      });
     });
+    if (!financialsSaved) return;
 
     const discountSummary =
       discountTypeInput === 'percentage'
@@ -195,11 +210,14 @@ export const AdminCompaniesTab: React.FC = () => {
     );
     setIsDeliveryFeeModalOpen(false);
 
-    await updateCorporateAccountDetails(editingCompany.id, {
-      deliveryFeeMode: mode,
-      flatFeeAmount: flat,
-      distanceKm: mode === 'free' ? 0 : editingCompany.distanceKm || 10,
-    });
+    const feeSaved = await saveOrRestore(() =>
+      updateCorporateAccountDetails(editingCompany.id, {
+        deliveryFeeMode: mode,
+        flatFeeAmount: flat,
+        distanceKm: mode === 'free' ? 0 : editingCompany.distanceKm || 10,
+      })
+    );
+    if (!feeSaved) return;
 
     const summary =
       mode === 'free'
@@ -233,9 +251,13 @@ export const AdminCompaniesTab: React.FC = () => {
     );
     setIsLocationsModalOpen(false);
 
-    await updateCorporateAccountDetails(editingCompany.id, {
-      locations: cleaned,
-    });
+    const locationsSaved = await saveOrRestore(() =>
+      updateCorporateAccountDetails(editingCompany.id, {
+        locations: cleaned,
+      })
+    );
+    if (!locationsSaved) return;
+    await ensureCorporateAccountsLoaded(true);
 
     Alert.alert(
       'Office Locations Updated 📍',
@@ -260,7 +282,7 @@ export const AdminCompaniesTab: React.FC = () => {
             setCompanies((prev) =>
               prev.map((c) => (c.id === company.id ? { ...c, isActive: !isCurrentlyActive } : c))
             );
-            await updateCorporateAccountDetails(company.id, { isActive: !isCurrentlyActive });
+            await saveOrRestore(() => updateCorporateAccountDetails(company.id, { isActive: !isCurrentlyActive }));
           },
         },
       ]
@@ -279,17 +301,23 @@ export const AdminCompaniesTab: React.FC = () => {
     const dist = parseFloat(newDistanceKm) || 12.0;
     const billing = newBillingEmail.trim() || `accounts@${cleanDomain}`;
 
-    const created = await addCorporateAccount(
-      newCompanyName.trim(),
-      cleanDomain,
-      finalLocations,
-      dist,
-      'percentage',
-      0,
-      billing,
-      'distance',
-      20
-    );
+    let created;
+    try {
+      created = await addCorporateAccount(
+        newCompanyName.trim(),
+        cleanDomain,
+        finalLocations,
+        dist,
+        'percentage',
+        0,
+        billing,
+        'distance',
+        20
+      );
+    } catch (e: any) {
+      Alert.alert('Not Saved', e?.message || 'The company could not be saved.');
+      return;
+    }
 
     const newComp: ExtendedCompany = {
       ...created,

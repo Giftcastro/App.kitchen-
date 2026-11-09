@@ -20,15 +20,18 @@ import { EmailRoutingDirectory } from '../../types';
 import {
   fetchEmailRoutingDirectoryFromDb,
   saveEmailRoutingDirectoryToDb,
+  fetchPlatformSetting,
+  savePlatformSetting,
+  sendManifestNowFromDb,
+  ManifestRun,
 } from '../../services/supabaseDataService';
 
-const DISPATCH_EMAIL_STORAGE_KEY = '@kitchenco_dispatch_email';
 const EMAIL_DIRECTORY_STORAGE_KEY = '@kitchenco_email_routing_directory';
 
 const DEFAULT_EMAIL_DIRECTORY: EmailRoutingDirectory = {
-  helpSupport: 'iwantykc@csggroup.co.za',
-  billingInvoices: 'iwantykc@csggroup.co.za',
-  kitchen: 'iwantykc@csggroup.co.za',
+  helpSupport: 'supportykc@csggroup.co.za',
+  billingInvoices: 'invoicesykc@csggroup.co.za',
+  kitchen: 'kitchenykc@csggroup.co.za',
   appSender: 'iwantykc@csggroup.co.za',
   adminBackup: 'iwantykc@csggroup.co.za',
   platformMaster: 'techykc@csggroup.co.za',
@@ -48,7 +51,8 @@ export const AdminSettingsTab: React.FC = () => {
   const { currentUser, signOut } = useAuth();
 
   const [pushNotifications, setPushNotifications] = useState(true);
-  const [dispatchEmail, setDispatchEmail] = useState(currentUser?.email || 'iwantykc@csggroup.co.za');
+  const [lastManifestRun, setLastManifestRun] = useState<ManifestRun | null>(null);
+  const [dispatchEmail, setDispatchEmail] = useState('kitchenykc@csggroup.co.za');
   const [isSaved, setIsSaved] = useState(false);
   const [isSignOutModalOpen, setIsSignOutModalOpen] = useState(false);
 
@@ -58,9 +62,10 @@ export const AdminSettingsTab: React.FC = () => {
   const [isDirectorySaved, setIsDirectorySaved] = useState(false);
 
   useEffect(() => {
-    AsyncStorage.getItem(DISPATCH_EMAIL_STORAGE_KEY).then((stored) => {
-      if (stored) setDispatchEmail(stored);
+    fetchPlatformSetting<string>('dispatch_email').then((saved) => {
+      if (saved) setDispatchEmail(saved);
     });
+    fetchPlatformSetting<ManifestRun>('manifest_last_run').then(setLastManifestRun);
 
     const loadDirectory = async () => {
       const localJson = await AsyncStorage.getItem(EMAIL_DIRECTORY_STORAGE_KEY);
@@ -86,12 +91,15 @@ export const AdminSettingsTab: React.FC = () => {
       Alert.alert('Invalid Email', 'Please enter a valid email address.');
       return;
     }
-    await AsyncStorage.setItem(DISPATCH_EMAIL_STORAGE_KEY, dispatchEmail.trim());
+    if (!(await savePlatformSetting('dispatch_email', dispatchEmail.trim()))) {
+      Alert.alert('Not Saved', 'The address could not be saved. Please try again.');
+      return;
+    }
     setIsSaved(true);
     setTimeout(() => setIsSaved(false), 2500);
     Alert.alert(
       'Configuration Saved ✓',
-      `All order manifests, complaints, and notifications are now routed to ${dispatchEmail.trim()}.`
+      `The 9:00 AM kitchen manifest will be emailed to every chef account and ${dispatchEmail.trim()}.`
     );
   };
 
@@ -128,11 +136,10 @@ export const AdminSettingsTab: React.FC = () => {
     );
   };
 
-  const handleSendTestPing = () => {
-    Alert.alert(
-      'Test Dispatch Ping Dispatched ✉️',
-      `A simulated test dispatch notification has been sent to: ${dispatchEmail}.\n\nOffline test validation passed successfully.`
-    );
+  const handleSendTestPing = async () => {
+    const result = await sendManifestNowFromDb();
+    fetchPlatformSetting<ManifestRun>('manifest_last_run').then(setLastManifestRun);
+    Alert.alert('Kitchen Manifest', result);
   };
 
   const handleSignOut = () => {
@@ -193,7 +200,7 @@ export const AdminSettingsTab: React.FC = () => {
             value={dispatchEmail}
             onChangeText={setDispatchEmail}
             keyboardType="email-address"
-            placeholder="iwantykc@csggroup.co.za"
+            placeholder="kitchenykc@csggroup.co.za"
             placeholderTextColor={theme.textMuted}
             style={[styles.input, { backgroundColor: theme.background, borderColor: theme.surfaceBorder, color: theme.textPrimary }]}
           />
@@ -330,7 +337,11 @@ export const AdminSettingsTab: React.FC = () => {
             ⏰ 9:00 AM Automated Kitchen Batch Manifests
           </Text>
           <Text style={[styles.manifestBoxDesc, { color: theme.textSecondary }]}>
-            At 09:00 SAST daily, the server compiles the day&apos;s Production Sheet and Delivery Notes, emailing them to the configured address and notifying active clients at 10:00 AM that meals are out for delivery.
+            At 09:00 SAST on weekdays, the server compiles the day&apos;s Production Sheet and Delivery Notes and emails them to every chef account and the configured address. At 10:00 AM it marks the day&apos;s orders Out for Delivery and notifies those customers in the app.
+            {'\n\n'}
+            {lastManifestRun
+              ? `Last run: ${new Date(lastManifestRun.at).toLocaleString('en-ZA')} (${lastManifestRun.date}): ${lastManifestRun.status}, ${lastManifestRun.orders} orders, ${lastManifestRun.meals} meals.`
+              : 'No manifest has run yet.'}
           </Text>
         </View>
       </View>

@@ -10,14 +10,13 @@ import {
 } from '@expo-google-fonts/roboto-condensed';
 import { ThemeProvider, useTheme } from './src/theme/ThemeContext';
 import { installGlobalErrorReporting } from './src/services/errorReporting';
+import { installWebAlert } from './src/utils/webAlert';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { CartProvider, useCart } from './src/context/CartContext';
 import { AuthScreen } from './src/screens/AuthScreen';
 import { MenuBrowserScreen } from './src/screens/MenuBrowserScreen';
 import { CheckoutScreen } from './src/screens/CheckoutScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
-import { OrderHistoryScreen } from './src/screens/OrderHistoryScreen';
-import { DeliveryTrackerScreen } from './src/screens/DeliveryTrackerScreen';
 import { OrdersScreen } from './src/screens/OrdersScreen';
 import { AdminPortalScreen } from './src/screens/AdminPortalScreen';
 import { BottomNavBar, TabScreen } from './src/components/BottomNavBar';
@@ -240,6 +239,7 @@ const MainNavigator: React.FC = () => {
 };
 
 installGlobalErrorReporting();
+installWebAlert();
 
 export default function App() {
   return (

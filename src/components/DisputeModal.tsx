@@ -58,7 +58,7 @@ export const DisputeModal: React.FC<DisputeModalProps> = ({
     onClose();
 
     // Trigger email client
-    Linking.openURL(`mailto:support@yourkitchenco.co.za?subject=${emailSubject}&body=${emailBody}`).catch(() => {
+    Linking.openURL(`mailto:supportykc@csggroup.co.za?subject=${emailSubject}&body=${emailBody}`).catch(() => {
       Alert.alert(
         'Ticket Created',
         `Dispute ticket ${ticketId} has been logged. Our dispatch desk will investigate with the pantry logistics driver.`

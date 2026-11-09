@@ -26,7 +26,9 @@ import {
 import {
   updateOrderStatusInDb,
   updateBatchOrderStatusesInDb,
+  markOrdersOutForDeliveryInDb,
 } from '../../services/supabaseDataService';
+import { isActiveOrder, mealsAndOrdersLabel } from '../../utils/adminMetrics';
 
 const ALL_COMPANIES = 'All Companies';
 const ALL_DATES = 'All Dates';
@@ -146,18 +148,22 @@ export const AdminActiveOrdersTab: React.FC<AdminActiveOrdersTabProps> = ({
   // Confirmation Modal state for bulk delivery
   const [isBulkConfirmOpen, setIsBulkConfirmOpen] = useState<boolean>(false);
 
+  // Orders waiting for confirmation before going Out for Delivery
+  const [pendingDispatchRows, setPendingDispatchRows] = useState<AdminActiveOrderRow[] | null>(null);
+
   // Build row items with real customer, company, and normalized delivery date details resolved
   const rows: AdminActiveOrderRow[] = useMemo(() => {
     return localOrders.map((o) => {
       const company =
         o.companyName ||
         corporateAccounts.find((c) => o.companyLocation?.includes(c.companyName))?.companyName ||
-        corporateAccounts[0]?.companyName ||
-        'Corporate Partner';
+        'Unassigned';
 
       const customerName = o.customerName
         ? `${o.customerName}${o.customerEmail ? ` (${o.customerEmail})` : ''}`
-        : 'Corporate Customer';
+        : o.userId
+        ? 'Customer'
+        : 'Anonymised customer';
 
       const { formattedLabel } = normalizeOrderDateInfo(o);
 
@@ -191,7 +197,7 @@ export const AdminActiveOrdersTab: React.FC<AdminActiveOrdersTabProps> = ({
       const info = normalizeOrderDateInfo(r.order);
       const key = info.formattedLabel;
       const mealQty = r.order.items.reduce((sum, it) => sum + it.quantity, 0);
-      const isPending = r.order.status !== 'delivered' && r.order.status !== 'cancelled';
+      const isPending = isActiveOrder(r.order);
 
       if (!map.has(key)) {
         map.set(key, {
@@ -228,30 +234,15 @@ export const AdminActiveOrdersTab: React.FC<AdminActiveOrdersTabProps> = ({
     });
   }, [rows, selectedCompany, selectedDate]);
 
-  // Status counts (meals and orders) for the status filter pills
-  const statusPillCounts = useMemo(() => {
-    const sumMeals = (list: AdminActiveOrderRow[]) =>
-      list.reduce((sum, r) => sum + r.order.items.reduce((s, i) => s + i.quantity, 0), 0);
-
-    const prepRows = companyAndDateScopedRows.filter(
-      (r) => r.order.status === 'kitchen_prepping' || r.order.status === 'paid_scheduled'
-    );
-    const outRows = companyAndDateScopedRows.filter(
-      (r) => r.order.status === 'out_for_delivery'
-    );
-    const delivRows = companyAndDateScopedRows.filter(
-      (r) => r.order.status === 'delivered'
-    );
-
+  // Meals and orders for each status filter pill.
+  const statusPillLabels = useMemo(() => {
+    const label = (match: (o: OrderHistoryItem) => boolean) =>
+      mealsAndOrdersLabel(companyAndDateScopedRows.map((r) => r.order).filter(match));
     return {
-      allOrders: companyAndDateScopedRows.length,
-      allMeals: sumMeals(companyAndDateScopedRows),
-      prepOrders: prepRows.length,
-      prepMeals: sumMeals(prepRows),
-      outOrders: outRows.length,
-      outMeals: sumMeals(outRows),
-      delivOrders: delivRows.length,
-      delivMeals: sumMeals(delivRows),
+      all: label(() => true),
+      preparing: label((o) => o.status === 'kitchen_prepping' || o.status === 'paid_scheduled'),
+      out: label((o) => o.status === 'out_for_delivery'),
+      delivered: label((o) => o.status === 'delivered'),
     };
   }, [companyAndDateScopedRows]);
 
@@ -271,19 +262,28 @@ export const AdminActiveOrdersTab: React.FC<AdminActiveOrdersTabProps> = ({
     });
   }, [companyAndDateScopedRows, selectedStatusFilter]);
 
-  // Active unfulfilled orders count
-  const activeUnfulfilledCount = useMemo(() => {
-    return filteredRows.filter((r) => r.order.status !== 'delivered' && r.order.status !== 'cancelled').length;
-  }, [filteredRows]);
+  // Only these can still be marked delivered.
+  const activeRows = useMemo(() => filteredRows.filter((r) => isActiveOrder(r.order)), [filteredRows]);
+  const activeUnfulfilledCount = activeRows.length;
+  const preparingRows = useMemo(
+    () => activeRows.filter((r) => r.order.status !== 'out_for_delivery'),
+    [activeRows]
+  );
+
+  // Cancelled orders are never cooked or labelled.
+  const productionRows = useMemo(
+    () => filteredRows.filter((r) => r.order.status !== 'cancelled'),
+    [filteredRows]
+  );
 
   // Prep summary & flat meal records (with sticker numbers and allergy flags)
   const prepSummary = useMemo(() => {
-    return buildPrepSummary(filteredRows);
-  }, [filteredRows]);
+    return buildPrepSummary(productionRows);
+  }, [productionRows]);
 
   const flatMealRecords = useMemo(() => {
-    return buildFlatMealRecords(filteredRows);
-  }, [filteredRows]);
+    return buildFlatMealRecords(productionRows);
+  }, [productionRows]);
 
   const allergyRecords = useMemo(() => {
     return flatMealRecords.filter((m) => m.isAllergy);
@@ -319,13 +319,48 @@ export const AdminActiveOrdersTab: React.FC<AdminActiveOrdersTabProps> = ({
     );
 
     setIsConfirmDeliveryOpen(false);
-    await updateOrderStatusInDb(targetId, 'delivered', 4);
+    const saved = await updateOrderStatusInDb(targetId, 'delivered', 4);
+    if (!saved) {
+      setLocalOrders(orderHistory);
+      Alert.alert('Not Saved', 'The order could not be marked as delivered. Please try again.');
+      setPendingDeliveryOrder(null);
+      return;
+    }
     Alert.alert(
       'Delivery Confirmed ✓',
-      `Order #${pendingDeliveryOrder.order.orderNumber} for ${pendingDeliveryOrder.customerName} has been marked as Delivered.\n\nNotification sent to client: "Your meal has arrived at ${pendingDeliveryOrder.order.deliveryFloor || 'reception'}! Enjoy your lunch."`,
+      `Order #${pendingDeliveryOrder.order.orderNumber} for ${pendingDeliveryOrder.customerName} is now Delivered. The customer sees the new status in the app.`,
       [{ text: 'OK' }]
     );
     setPendingDeliveryOrder(null);
+  };
+
+  const handleDispatchPress = (targetRows: AdminActiveOrderRow[]) => {
+    if (isChefReadOnly) {
+      Alert.alert('View Only', 'Chef accounts can view orders and export kitchen documents. An admin must update deliveries.');
+      return;
+    }
+    setPendingDispatchRows(targetRows);
+  };
+
+  const handleConfirmDispatch = async () => {
+    if (!pendingDispatchRows) return;
+    const ids = pendingDispatchRows.map((r) => r.order.id);
+    const idSet = new Set(ids);
+    setPendingDispatchRows(null);
+
+    const moved = await markOrdersOutForDeliveryInDb(ids);
+    if (moved === null) {
+      Alert.alert('Not Saved', 'The orders could not be updated. Please try again.');
+      return;
+    }
+    setLocalOrders((prev) =>
+      prev.map((o) =>
+        idSet.has(o.id) && (o.status === 'paid_scheduled' || o.status === 'kitchen_prepping')
+          ? { ...o, status: 'out_for_delivery' as OrderStatus, stage: 3 }
+          : o
+      )
+    );
+    Alert.alert('Out for Delivery ✓', `${moved} order(s) are out for delivery. Each customer has been notified in the app.`);
   };
 
   // Handle bulk delivery
@@ -337,7 +372,7 @@ export const AdminActiveOrdersTab: React.FC<AdminActiveOrdersTabProps> = ({
     const targetLabel = selectedCompany !== ALL_COMPANIES ? selectedCompany : 'all filtered companies';
     const targetDateLabel = selectedDate !== ALL_DATES ? `on ${selectedDate}` : '';
 
-    const idsArray = filteredRows.map((r) => r.order.id);
+    const idsArray = activeRows.map((r) => r.order.id);
     const idsToDeliver = new Set(idsArray);
 
     setLocalOrders((prev) =>
@@ -345,10 +380,15 @@ export const AdminActiveOrdersTab: React.FC<AdminActiveOrdersTabProps> = ({
     );
 
     setIsBulkConfirmOpen(false);
-    await updateBatchOrderStatusesInDb(idsArray, 'delivered', 4);
+    const saved = await updateBatchOrderStatusesInDb(idsArray, 'delivered', 4);
+    if (!saved) {
+      setLocalOrders(orderHistory);
+      Alert.alert('Not Saved', 'The orders could not be marked as delivered. Please try again.');
+      return;
+    }
     Alert.alert(
-      'Batch Deliveries Dispatched ✓',
-      `All ${filteredRows.length} order(s) for ${targetLabel} ${targetDateLabel} have been marked as Delivered.\n\nAutomated delivery notices sent to ${filteredRows.length} clients via push notification & email.`,
+      'Deliveries Confirmed ✓',
+      `${idsArray.length} order(s) for ${targetLabel} ${targetDateLabel} are now Delivered. Customers see the new status in the app.`,
       [{ text: 'OK' }]
     );
   };
@@ -356,7 +396,7 @@ export const AdminActiveOrdersTab: React.FC<AdminActiveOrdersTabProps> = ({
   // Document exports (batch or single order)
   const handleExport = async (type: KitchenExportType, targetRows?: AdminActiveOrderRow[]) => {
     setIsExportModalOpen(false);
-    const exportRows = targetRows || filteredRows;
+    const exportRows = targetRows || productionRows;
     if (exportRows.length === 0) {
       Alert.alert('No Orders', 'There are no active orders matching the current filters to export.');
       return;
@@ -397,6 +437,12 @@ export const AdminActiveOrdersTab: React.FC<AdminActiveOrdersTabProps> = ({
     }
     if (status === 'out_for_delivery') {
       return { label: 'Out for Delivery', bg: 'rgba(251, 140, 0, 0.15)', text: '#FB8C00', icon: 'bicycle' };
+    }
+    if (status === 'cancelled') {
+      return { label: 'Cancelled', bg: 'rgba(120, 120, 120, 0.15)', text: '#787878', icon: 'close-circle' };
+    }
+    if (status === 'unfulfilled') {
+      return { label: 'Reported Not Delivered', bg: 'rgba(229, 57, 53, 0.15)', text: '#E53935', icon: 'alert-circle' };
     }
     return { label: 'Preparing (Kitchen)', bg: 'rgba(30, 136, 229, 0.15)', text: '#1E88E5', icon: 'restaurant' };
   };
@@ -440,25 +486,25 @@ export const AdminActiveOrdersTab: React.FC<AdminActiveOrdersTabProps> = ({
           {([
             {
               id: 'all',
-              label: `All (${statusPillCounts.allMeals} meals)`,
+              label: `All (${statusPillLabels.all})`,
               icon: 'layers-outline',
               activeColor: theme.primary,
             },
             {
               id: 'preparing',
-              label: `Preparing (${statusPillCounts.prepMeals} meals)`,
+              label: `Preparing (${statusPillLabels.preparing})`,
               icon: 'restaurant',
               activeColor: '#1E88E5',
             },
             {
               id: 'out_for_delivery',
-              label: `Out for Delivery (${statusPillCounts.outMeals} meals)`,
+              label: `Out for Delivery (${statusPillLabels.out})`,
               icon: 'bicycle',
               activeColor: '#FB8C00',
             },
             {
               id: 'delivered',
-              label: `Delivered (${statusPillCounts.delivMeals} meals)`,
+              label: `Delivered (${statusPillLabels.delivered})`,
               icon: 'checkmark-circle',
               activeColor: '#43A047',
             },
@@ -550,7 +596,17 @@ export const AdminActiveOrdersTab: React.FC<AdminActiveOrdersTabProps> = ({
 
       {/* 3. Bulk Action Banner: Mark Filtered as Delivered */}
       {!isPrepViewActive && activeUnfulfilledCount > 0 && (
-        <View style={styles.bulkBannerContainer}>
+        <View style={[styles.bulkBannerContainer, { gap: 8 }]}>
+          {preparingRows.length > 0 && (
+            <TouchableOpacity
+              activeOpacity={0.8}
+              onPress={() => handleDispatchPress(preparingRows)}
+              style={[styles.bulkDeliveryBtn, { backgroundColor: '#FB8C00' }]}
+            >
+              <Ionicons name="bicycle" size={17} color="#FFFFFF" />
+              <Text style={styles.bulkDeliveryText}>Send Out for Delivery & Notify ({preparingRows.length})</Text>
+            </TouchableOpacity>
+          )}
           <TouchableOpacity
             activeOpacity={0.8}
             onPress={() => setIsBulkConfirmOpen(true)}
@@ -734,17 +790,29 @@ export const AdminActiveOrdersTab: React.FC<AdminActiveOrdersTabProps> = ({
                   {isDelivered ? (
                     <View style={[styles.deliveredPill, { backgroundColor: 'rgba(67, 160, 71, 0.12)' }]}>
                       <Ionicons name="checkmark-circle" size={15} color="#43A047" />
-                      <Text style={styles.deliveredPillText}>✓ Delivered (Client Notified)</Text>
+                      <Text style={styles.deliveredPillText}>✓ Delivered</Text>
                     </View>
-                  ) : (
-                    <TouchableOpacity
-                      activeOpacity={0.8}
-                      onPress={() => handleMarkDeliveredPress(row)}
-                      style={[styles.markDeliveredBtn, { backgroundColor: '#059669' }]}
-                    >
-                      <Ionicons name="checkmark-circle-outline" size={16} color="#FFFFFF" />
-                      <Text style={styles.markDeliveredBtnText}>Mark Delivered</Text>
-                    </TouchableOpacity>
+                  ) : !isActiveOrder(row.order) ? null : (
+                    <View style={{ gap: 6 }}>
+                      {row.order.status !== 'out_for_delivery' && (
+                        <TouchableOpacity
+                          activeOpacity={0.8}
+                          onPress={() => handleDispatchPress([row])}
+                          style={[styles.markDeliveredBtn, { backgroundColor: '#FB8C00' }]}
+                        >
+                          <Ionicons name="bicycle" size={16} color="#FFFFFF" />
+                          <Text style={styles.markDeliveredBtnText}>Out for Delivery</Text>
+                        </TouchableOpacity>
+                      )}
+                      <TouchableOpacity
+                        activeOpacity={0.8}
+                        onPress={() => handleMarkDeliveredPress(row)}
+                        style={[styles.markDeliveredBtn, { backgroundColor: '#059669' }]}
+                      >
+                        <Ionicons name="checkmark-circle-outline" size={16} color="#FFFFFF" />
+                        <Text style={styles.markDeliveredBtnText}>Mark Delivered</Text>
+                      </TouchableOpacity>
+                    </View>
                   )}
                 </View>
               </View>
@@ -839,7 +907,7 @@ export const AdminActiveOrdersTab: React.FC<AdminActiveOrdersTabProps> = ({
               {selectedDate !== ALL_DATES ? `on ${selectedDate}` : ''}?
             </Text>
             <Text style={[styles.modalSubMessage, { color: theme.textMuted }]}>
-              This will notify each customer that their drop-off is ready at the pantry.
+              Each customer will see the Delivered status in the app.
             </Text>
             <View style={styles.modalBtnRow}>
               <TouchableOpacity
@@ -853,6 +921,41 @@ export const AdminActiveOrdersTab: React.FC<AdminActiveOrdersTabProps> = ({
                 style={[styles.modalConfirmBtn, { backgroundColor: '#059669' }]}
               >
                 <Text style={styles.modalConfirmText}>Yes, Mark All Delivered</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* --- Out for Delivery Confirmation Modal --- */}
+      <Modal visible={pendingDispatchRows !== null} transparent animationType="fade">
+        <View style={styles.modalBackdrop}>
+          <View
+            style={[
+              StyleSheet.absoluteFill,
+              { backgroundColor: isDark ? 'rgba(0,0,0,0.68)' : 'rgba(15,23,42,0.45)' },
+            ]}
+          />
+          <View style={[styles.modalCard, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder }]}>
+            <View style={[styles.modalIconWrap, { backgroundColor: 'rgba(251, 140, 0, 0.15)' }]}>
+              <Ionicons name="bicycle" size={28} color="#FB8C00" />
+            </View>
+            <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>Send Out for Delivery?</Text>
+            <Text style={[styles.modalMessage, { color: theme.textSecondary }]}>
+              {pendingDispatchRows?.length ?? 0} order(s) will show as Out for Delivery, and each customer will be notified immediately in the app.
+            </Text>
+            <View style={styles.modalBtnRow}>
+              <TouchableOpacity
+                onPress={() => setPendingDispatchRows(null)}
+                style={[styles.modalCancelBtn, { borderColor: theme.surfaceBorder }]}
+              >
+                <Text style={[styles.modalCancelText, { color: theme.textSecondary }]}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={handleConfirmDispatch}
+                style={[styles.modalConfirmBtn, { backgroundColor: '#FB8C00' }]}
+              >
+                <Text style={styles.modalConfirmText}>Yes, Send & Notify</Text>
               </TouchableOpacity>
             </View>
           </View>

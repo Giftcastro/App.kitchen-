@@ -81,7 +81,7 @@ export const CutoffBanner: React.FC<CutoffBannerProps> = ({ selectedOption, isCo
               Ordering Closed for this Date
             </Text>
             <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
-              The 48-hour advance notice window (9:00 AM SAST cutoff) has passed for {selectedOption.dayName}, {selectedOption.dayNumber} {selectedOption.monthName}.
+              The ordering deadline (9:00 AM SAST, two business days before delivery) has passed for {selectedOption.dayName}, {selectedOption.dayNumber} {selectedOption.monthName}.
             </Text>
           </View>
         </View>

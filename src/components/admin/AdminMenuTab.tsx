@@ -20,6 +20,15 @@ import { useCart } from '../../context/CartContext';
 import { MenuItem, MenuCategory, CycleWeekPlan, CycleDayPlan } from '../../types';
 import { EIGHT_WEEK_CYCLE_DATA, INITIAL_CYCLE_WEEKS, getCategoryHeroImage } from '../../data/mockData';
 
+const saveOrWarn = async <T,>(save: () => Promise<T>): Promise<T | null> => {
+  try {
+    return await save();
+  } catch (e: any) {
+    Alert.alert('Not Saved', e?.message || 'The change could not be saved. Please try again.');
+    return null;
+  }
+};
+
 export const AdminMenuTab: React.FC = () => {
   const { theme, isDark } = useTheme();
   const {
@@ -193,7 +202,8 @@ export const AdminMenuTab: React.FC = () => {
       };
       setEditingItem(null);
       setIsCreatingDish(false);
-      const created = await addMenuItem(newDishPayload);
+      const created = await saveOrWarn(() => addMenuItem(newDishPayload));
+      if (!created) return;
       setLocalItems((prev) => [created, ...prev.filter((i) => i.id !== created.id)]);
       Alert.alert('Dish Created ✓', `"${created.name}" has been saved to the live database.`);
       return;
@@ -220,7 +230,10 @@ export const AdminMenuTab: React.FC = () => {
 
     const targetId = editingItem.id;
     setEditingItem(null);
-    await updateMenuItem(targetId, updates);
+    if (!(await saveOrWarn(async () => (await updateMenuItem(targetId, updates), true)))) {
+      setLocalItems(menuItems);
+      return;
+    }
     Alert.alert('Menu Item Updated ✓', `"${editName.trim()}" has been updated in the live database.`);
   };
 
@@ -236,7 +249,7 @@ export const AdminMenuTab: React.FC = () => {
           style: 'destructive',
           onPress: async () => {
             setEditingItem(null);
-            await archiveMenuItem(item.id);
+            if (!(await saveOrWarn(async () => (await archiveMenuItem(item.id), true)))) return;
             Alert.alert('Dish Updated ✓', `"${item.name}" is now marked Sold Out.`);
           },
         },
@@ -265,21 +278,28 @@ export const AdminMenuTab: React.FC = () => {
     }
     setIsCatModalOpen(false);
     if (editingCat) {
-      await updateCategory(editingCat.id, {
-        name: catNameInput.trim(),
-        heroImage: catHeroUrlInput.trim() || editingCat.heroImage,
+      const saved = await saveOrWarn(async () => {
+        await updateCategory(editingCat.id, {
+          name: catNameInput.trim(),
+          heroImage: catHeroUrlInput.trim() || editingCat.heroImage,
+        });
+        return true;
       });
+      if (!saved) return;
       Alert.alert('Category Updated ✓', `"${catNameInput.trim()}" has been updated in the database.`);
     } else {
       const slug = catNameInput.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-');
-      await addCategory({
-        name: catNameInput.trim(),
-        slug,
-        heroImage: catHeroUrlInput.trim() || getCategoryHeroImage(undefined, catNameInput.trim()),
-        menuType: 'standard',
-        displayOrder: categories.length + 1,
-        isActive: true,
-      });
+      const created = await saveOrWarn(() =>
+        addCategory({
+          name: catNameInput.trim(),
+          slug,
+          heroImage: catHeroUrlInput.trim() || getCategoryHeroImage(undefined, catNameInput.trim()),
+          menuType: 'standard',
+          displayOrder: categories.length + 1,
+          isActive: true,
+        })
+      );
+      if (!created) return;
       Alert.alert('Category Added ✓', `"${catNameInput.trim()}" has been added to the database.`);
     }
   };
@@ -306,13 +326,13 @@ export const AdminMenuTab: React.FC = () => {
     };
     const { week, day } = editingCycleDay;
     setEditingCycleDay(null);
-    await updateCycleDayPlan(week, day.day, dayUpdates);
+    if (!(await saveOrWarn(async () => (await updateCycleDayPlan(week, day.day, dayUpdates), true)))) return;
     Alert.alert('Cycle Menu Updated ✓', `${day.day} (Week ${week}) meals saved to live database.`);
   };
 
   // Set Browsed Week as Active Live Week in Supabase
   const handleActivateWeekNow = async (weekNum: number) => {
-    await setActiveCycleWeek(weekNum);
+    if (!(await saveOrWarn(async () => (await setActiveCycleWeek(weekNum), true)))) return;
     Alert.alert(
       'Active Rotation Week Updated ✓',
       `Week ${weekNum} is now LIVE as the active Chef's Choice rotation week across all client devices.`
@@ -333,10 +353,14 @@ export const AdminMenuTab: React.FC = () => {
       return;
     }
     setIsEditingWeekMeta(false);
-    await updateCycleRotation(browsingWeekNumber, {
-      title: editWeekTitle.trim(),
-      description: editWeekDescription.trim(),
+    const weekSaved = await saveOrWarn(async () => {
+      await updateCycleRotation(browsingWeekNumber, {
+        title: editWeekTitle.trim(),
+        description: editWeekDescription.trim(),
+      });
+      return true;
     });
+    if (!weekSaved) return;
     Alert.alert('Rotation Week Updated ✓', `Week ${browsingWeekNumber} title & description saved to database.`);
   };
 
@@ -346,28 +370,16 @@ export const AdminMenuTab: React.FC = () => {
     setLocalItems((prev) =>
       prev.map((i) => (i.id === item.id ? { ...i, isAvailable: nextAvailable } : i))
     );
-    await updateMenuItem(item.id, { isAvailable: nextAvailable });
+    if (!(await saveOrWarn(async () => (await updateMenuItem(item.id, { isAvailable: nextAvailable }), true)))) {
+      setLocalItems(menuItems);
+    }
   };
 
   // Schedule Cycle Week (+2 Weeks in Advance)
   const handleScheduleAdvanceWeek = (weekNum: number) => {
     Alert.alert(
-      `Schedule Week ${weekNum} for +2 Weeks?`,
-      `Notice: Current customer pre-orders for this week (Week ${activeCycleWeekNumber}) and next week (Week ${((activeCycleWeekNumber % 8) + 1)}) remain protected.\n\nIn 2 weeks, the rotation sequence will play:\nWeek ${activeCycleWeekNumber} → Week ${((activeCycleWeekNumber % 8) + 1)} → Week ${weekNum} → Week ${((weekNum % 8) + 1)}... then return to full 1-8 cycle.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: `Confirm Schedule (Week ${weekNum})`,
-          style: 'default',
-          onPress: () => {
-            setScheduledAdvanceWeek(weekNum);
-            Alert.alert(
-              'Cycle Scheduled ✓',
-              `Week ${weekNum} has been scheduled to take effect in 2 weeks. Pre-orders for this week and next week remain protected.`
-            );
-          },
-        },
-      ]
+      'Not Available Yet',
+      `Scheduling is not active yet. To start Week ${weekNum}, open it and use the option to make it the active week when it should begin.`
     );
   };
 

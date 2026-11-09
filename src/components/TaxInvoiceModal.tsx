@@ -107,7 +107,7 @@ export const TaxInvoiceModal: React.FC<TaxInvoiceModalProps> = ({
               <View style={styles.detailBlock}>
                 <Text style={[styles.sectionHeading, { color: theme.primary }]}>SUPPLIER DETAILS</Text>
                 <Text style={[styles.boldText, { color: theme.textPrimary }]}>Your KitchenCO (Pty) Ltd</Text>
-                <Text style={[styles.metaText, { color: theme.textSecondary }]}>Billing &amp; Support: iwantykc@csggroup.co.za</Text>
+                <Text style={[styles.metaText, { color: theme.textSecondary }]}>Billing: invoicesykc@csggroup.co.za · Support: supportykc@csggroup.co.za</Text>
                 <Text style={[styles.metaText, { color: theme.textSecondary }]}>Web: www.yourkitchenco.co.za</Text>
               </View>
 

@@ -361,7 +361,7 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
           <View style={styles.cutoffTextContainer}>
             <Text style={[styles.cutoffHeading, { color: theme.goldWarning }]}>STRICT CUTOFF & NO-REFUND POLICY</Text>
             <Text style={[styles.cutoffBody, { color: theme.textPrimary }]}>
-              Ingredients are prepped in advance for zero waste. Orders cannot be modified, canceled, or refunded once the 48-hour 9:00 AM SAST cutoff passes.
+              Ingredients are prepped in advance for zero waste. Orders cannot be modified, canceled, or refunded once the 9:00 AM SAST cutoff, two business days before delivery, passes.
             </Text>
           </View>
         </View>

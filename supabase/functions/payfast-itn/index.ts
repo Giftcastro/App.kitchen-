@@ -3,8 +3,63 @@
 // supabase/config.toml and every request is proven genuine here instead.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { parseForm, payfastHost, verifySignature } from '../_shared/payfast.ts';
+import { isMailConfigured, sendMail } from '../_shared/mail.ts';
 
 const text = (body: string, status = 200) => new Response(body, { status });
+
+const esc = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+// Sends the customer's receipt and the billing copy. A mail failure must never
+// make PayFast resend a payment that is already recorded.
+// deno-lint-ignore no-explicit-any
+async function sendPaymentConfirmations(db: any, intentId: string, pfPaymentId: string) {
+  if (!isMailConfigured()) {
+    console.error('Payment confirmation not sent: email is not configured');
+    return;
+  }
+  try {
+    const [{ data: intent }, { data: orders }, { data: settings }] = await Promise.all([
+      db.from('payment_intents').select('user_id, amount').eq('id', intentId).maybeSingle(),
+      db
+        .from('orders')
+        .select('order_number, tax_invoice_number, delivery_date_formatted, company_name_snapshot, total_amount')
+        .eq('payment_intent_id', intentId)
+        .order('target_delivery_date'),
+      db.from('platform_settings').select('setting_value').eq('setting_key', 'email_routing_directory').maybeSingle(),
+    ]);
+    const { data: customer } = await db.from('profiles').select('full_name, email').eq('id', intent?.user_id).maybeSingle();
+    const directory = settings?.setting_value ?? {};
+    const amount = `R ${Number(intent?.amount ?? 0).toFixed(2)}`;
+    const rows = (orders ?? [])
+      .map(
+        // deno-lint-ignore no-explicit-any
+        (o: any) =>
+          `<tr><td>${esc(o.order_number)}</td><td>${esc(o.tax_invoice_number)}</td><td>${esc(o.delivery_date_formatted)}</td><td>R ${Number(o.total_amount).toFixed(2)}</td></tr>`
+      )
+      .join('');
+    const details = `<table border="1" cellpadding="6" cellspacing="0" style="border-collapse:collapse;font-family:Arial,sans-serif;font-size:13px">
+<tr><th align="left">Order</th><th align="left">Invoice</th><th align="left">Delivery</th><th align="left">Amount</th></tr>${rows}</table>
+<p><b>Total paid: ${amount}</b><br>PayFast reference: ${esc(pfPaymentId)}</p>`;
+
+    if (customer?.email) {
+      await sendMail({
+        to: customer.email,
+        replyTo: directory.helpSupport,
+        subject: `Your Kitchen Co. payment confirmed: ${amount}`,
+        html: `<p>Hi ${esc(customer.full_name ?? 'there')},</p><p>Thank you. Your payment has been received and your lunch is scheduled.</p>${details}`,
+      });
+    }
+    if (directory.billingInvoices) {
+      await sendMail({
+        to: directory.billingInvoices,
+        subject: `Payment received: ${amount} (${esc(pfPaymentId)})`,
+        html: `<p>Customer: ${esc(customer?.full_name)} (${esc(customer?.email)})<br>Company: ${esc(orders?.[0]?.company_name_snapshot)}</p>${details}`,
+      });
+    }
+  } catch (e) {
+    console.error('Payment confirmation failed', e instanceof Error ? e.name : 'unknown');
+  }
+}
 
 Deno.serve(async (req) => {
   if (req.method !== 'POST') return text('Method not allowed', 405);
@@ -74,5 +129,7 @@ Deno.serve(async (req) => {
   }
 
   console.log('ITN processed', outcome);
+  // Only a first successful confirmation sends mail; PayFast's repeats return already_paid.
+  if (outcome === 'paid') await sendPaymentConfirmations(supabase, data.m_payment_id, data.pf_payment_id);
   return text('OK');
 });

@@ -21,42 +21,10 @@ import {
   fetchAdminUsersFromDb,
   DbManagedUser,
 } from '../../services/supabaseDataService';
+import { getTodayIsoSAST } from '../../utils/adminMetrics';
 
 type AudienceType = 'all' | 'company' | 'active_orders' | 'customer';
 type HistoryFilterType = 'all' | 'all_companies' | 'company' | 'active_orders' | 'customer';
-
-const FALLBACK_CUSTOMERS: DbManagedUser[] = [
-  {
-    id: 'usr_101',
-    fullName: 'Jotshika',
-    email: 'jotshika@bbd.co.za',
-    role: 'user',
-    companyName: 'BBD Software',
-    deliveryFloor: 'Floor 2 Reception',
-    isActive: true,
-    joinedDate: '2026-06-15',
-  },
-  {
-    id: 'usr_102',
-    fullName: 'Sarah Jenkins',
-    email: 'sarah.j@vodacom.co.za',
-    role: 'user',
-    companyName: 'Vodacom Midrand',
-    deliveryFloor: 'Main Reception',
-    isActive: true,
-    joinedDate: '2026-07-02',
-  },
-  {
-    id: 'usr_103',
-    fullName: 'Thabo Mokoena',
-    email: 'tmokoena@investec.co.za',
-    role: 'user',
-    companyName: 'Investec Sandton',
-    deliveryFloor: 'Floor 5 Pantry',
-    isActive: true,
-    joinedDate: '2026-07-10',
-  },
-];
 
 export const AdminNotificationsTab: React.FC = () => {
   const { theme, isDark } = useTheme();
@@ -82,7 +50,7 @@ export const AdminNotificationsTab: React.FC = () => {
   const [customerCompanyCategory, setCustomerCompanyCategory] = useState<string>('All Companies');
 
   // Registered customers list (live from DB + order history + fallback)
-  const [allCustomers, setAllCustomers] = useState<DbManagedUser[]>(FALLBACK_CUSTOMERS);
+  const [allCustomers, setAllCustomers] = useState<DbManagedUser[]>([]);
 
   // Sent History Sort Order ('newest' | 'oldest') & Filters
   const [sortOrder, setSortOrder] = useState<'newest' | 'oldest'>('newest');
@@ -104,8 +72,7 @@ export const AdminNotificationsTab: React.FC = () => {
 
       // Merge dbUsers + unique customers from orderHistory so every known client is searchable
       const mergedMap = new Map<string, DbManagedUser>();
-      const baseUsers = dbUsers.length > 0 ? dbUsers : FALLBACK_CUSTOMERS;
-      for (const u of baseUsers) {
+      for (const u of dbUsers) {
         mergedMap.set(u.email.toLowerCase(), u);
       }
       for (const o of orderHistory) {
@@ -149,12 +116,11 @@ export const AdminNotificationsTab: React.FC = () => {
           .filter((o) => o.targetDeliveryDate === d && o.status !== 'cancelled')
           .map((o) => o.userId || o.customerEmail || o.id)
       ).size;
-      entry.clientCount = Math.max(uniqueClients, 1);
+      entry.clientCount = uniqueClients;
     }
     const sorted = Array.from(map.values()).sort((a, b) => a.date.localeCompare(b.date));
     if (sorted.length === 0) {
-      const today = new Date().toISOString().slice(0, 10);
-      return [{ date: today, orderCount: 0, clientCount: 1 }];
+      return [{ date: getTodayIsoSAST(), orderCount: 0, clientCount: 0 }];
     }
     return sorted;
   }, [orderHistory]);
@@ -209,11 +175,10 @@ export const AdminNotificationsTab: React.FC = () => {
   // Calculate estimated recipients strictly from live database data
   const estimatedRecipients = useMemo(() => {
     if (audienceType === 'all') {
-      const total = corporateAccounts.reduce((sum, c) => sum + (c.activeUsersCount || 1), 0);
-      return Math.max(total, allCustomers.length, 1);
+      return allCustomers.filter((u) => u.role === 'user').length;
     }
     if (audienceType === 'company') {
-      return activeCompany?.activeUsersCount || 1;
+      return activeCompany?.activeUsersCount ?? 0;
     }
     if (audienceType === 'customer') {
       return 1;
@@ -222,11 +187,8 @@ export const AdminNotificationsTab: React.FC = () => {
     const ordersOnDate = orderHistory.filter(
       (o) => o.targetDeliveryDate === selectedDeliveryDate && o.status !== 'cancelled'
     );
-    const uniqueClientsOnDate = new Set(
-      ordersOnDate.map((o) => o.userId || o.customerEmail || o.id)
-    ).size;
-    return Math.max(uniqueClientsOnDate, ordersOnDate.length, 1);
-  }, [audienceType, activeCompany, selectedDeliveryDate, orderHistory, corporateAccounts, allCustomers]);
+    return new Set(ordersOnDate.map((o) => o.userId || o.customerEmail || o.id)).size;
+  }, [audienceType, activeCompany, selectedDeliveryDate, orderHistory, allCustomers]);
 
   // Format audience label stored in DB
   const audienceLabel = useMemo(() => {
@@ -266,7 +228,12 @@ export const AdminNotificationsTab: React.FC = () => {
 
     setIsSending(true);
 
-    await sendBroadcastMessageToDb(title.trim(), message.trim(), audienceLabel);
+    const sent = await sendBroadcastMessageToDb(title.trim(), message.trim(), audienceLabel, estimatedRecipients);
+    if (!sent) {
+      setIsSending(false);
+      Alert.alert('Not Sent', 'The notification could not be saved. Please try again.');
+      return;
+    }
     await refreshBroadcasts();
 
     const newLog: BroadcastNotification = {

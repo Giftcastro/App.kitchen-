@@ -91,10 +91,15 @@ BEGIN
 ');
   END;
 
-  UPDATE public.orders SET status = 'unfulfilled' WHERE id = v_order;
-  GET DIAGNOSTICS v_count = ROW_COUNT;
-  v_report := v_report || format(E'%s customer can still report a problem
-', CASE WHEN v_count = 1 THEN 'PASS' ELSE 'FAIL' END);
+  -- This order is 30 days away; v10_privacy_tests covers reporting on delivery day.
+  BEGIN
+    UPDATE public.orders SET status = 'unfulfilled' WHERE id = v_order;
+    v_report := v_report || format(E'FAIL customer reported a problem before delivery day
+');
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_report := v_report || format(E'PASS customer cannot report a problem before delivery day
+');
+  END;
 
   BEGIN
     INSERT INTO public.orders (order_number, user_id, target_delivery_date, itn_verified_at)

@@ -5,6 +5,23 @@ import { useTheme } from '../../theme/ThemeContext';
 import { useCart } from '../../context/CartContext';
 import { useDeliveryCalendar } from '../../hooks/useDeliveryCalendar';
 import { ActiveOrderStatusFilter } from '../../types';
+import {
+  addDaysIso,
+  getTodayIsoSAST,
+  isActiveOrder,
+  isDelivered,
+  isOutForDelivery,
+  isPreparing,
+  isSale,
+  isUnfulfilled,
+  mealsLabel,
+  monthToDateSales,
+  ordersLabel,
+  ordersWithoutMeals,
+  sumMeals,
+  sumRevenue,
+  upcomingSales,
+} from '../../utils/adminMetrics';
 
 interface AdminOverviewTabProps {
   onNavigateToActiveOrders: (statusFilter?: ActiveOrderStatusFilter) => void;
@@ -15,115 +32,58 @@ type TimingHorizon = 'today' | 'next_drop' | 'this_week' | 'this_month' | 'all_u
 export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({ onNavigateToActiveOrders }) => {
   const { theme } = useTheme();
   const { orderHistory, corporateAccounts } = useCart();
-  const { deliveryDates, selectedDate } = useDeliveryCalendar();
+  const { selectedDate } = useDeliveryCalendar();
   const [selectedHorizon, setSelectedHorizon] = useState<TimingHorizon>('all_upcoming');
 
-  // Today's ISO date string
-  const todayIso = useMemo(() => {
-    const now = new Date();
-    return now.toISOString().slice(0, 10);
-  }, []);
+  // Always the South African date, recalculated on every update.
+  const todayIso = getTodayIsoSAST();
 
-  // Next scheduled delivery date in orderHistory or calendar
+  // The next delivery date that still has undelivered orders.
   const nextDropIso = useMemo(() => {
-    const futureOrderDates = Array.from(
+    const dates = Array.from(
       new Set(
         orderHistory
-          .filter((o) => o.targetDeliveryDate >= todayIso && o.status !== 'cancelled')
+          .filter((o) => o.targetDeliveryDate >= todayIso && isActiveOrder(o))
           .map((o) => o.targetDeliveryDate)
       )
     ).sort();
-    return futureOrderDates[0] || selectedDate || todayIso;
+    return dates[0] || selectedDate || todayIso;
   }, [orderHistory, todayIso, selectedDate]);
 
-  // 7-day rolling end ISO date
-  const next7DaysIso = useMemo(() => {
-    const d = new Date();
-    d.setDate(d.getDate() + 7);
-    return d.toISOString().slice(0, 10);
-  }, []);
+  // Today plus the following six days.
+  const next7DaysIso = addDaysIso(todayIso, 6);
 
-  // Compute key KPIs
-  // 1. Today's Deliveries Revenue: strictly orders scheduled for delivery today (excluding cancelled)
-  const todaysRevenue = useMemo(() => {
-    return orderHistory
-      .filter((o) => o.targetDeliveryDate === todayIso && o.status !== 'cancelled')
-      .reduce((sum, o) => sum + (o.totalPaid || 0), 0);
-  }, [orderHistory, todayIso]);
-
-  const todaysOrdersCount = useMemo(() => {
-    return orderHistory.filter((o) => o.targetDeliveryDate === todayIso && o.status !== 'cancelled').length;
-  }, [orderHistory, todayIso]);
-
-  // Next drop revenue (helpful context when today has 0 drops due to 48h advance cutoff)
-  const nextDropRevenue = useMemo(() => {
-    return orderHistory
-      .filter((o) => o.targetDeliveryDate === nextDropIso && o.status !== 'cancelled')
-      .reduce((sum, o) => sum + (o.totalPaid || 0), 0);
-  }, [orderHistory, nextDropIso]);
-
-  // 2. Active Orders Queue: non-delivered, non-cancelled orders in queue
-  const activeOrdersCount = useMemo(() => {
-    return orderHistory.filter((o) => o.status !== 'delivered' && o.status !== 'cancelled').length;
-  }, [orderHistory]);
-
-  // 3. Future Committed Revenue: orders from today onwards up to the last orderable date
-  const futureCommittedRevenue = useMemo(() => {
-    const latestCalendarDate = deliveryDates[deliveryDates.length - 1]?.dateString || '2099-12-31';
-    return orderHistory
-      .filter(
-        (o) =>
-          o.targetDeliveryDate >= todayIso &&
-          o.targetDeliveryDate <= latestCalendarDate &&
-          o.status !== 'cancelled'
-      )
-      .reduce((sum, o) => sum + (o.totalPaid || 0), 0);
-  }, [orderHistory, todayIso, deliveryDates]);
-
-  // 4. Month to Date Revenue: current calendar month (YYYY-MM)
-  const monthToDateRevenue = useMemo(() => {
-    const currentMonthPrefix = todayIso.slice(0, 7);
-    return orderHistory
-      .filter((o) => o.targetDeliveryDate?.startsWith(currentMonthPrefix) && o.status !== 'cancelled')
-      .reduce((sum, o) => sum + (o.totalPaid || 0), 0);
-  }, [orderHistory, todayIso]);
-
-  // Status breakdown (both order count and meal quantity)
-  const preparingOrders = useMemo(
-    () => orderHistory.filter((o) => o.status === 'kitchen_prepping' || o.status === 'paid_scheduled'),
-    [orderHistory]
+  const sales = useMemo(() => orderHistory.filter(isSale), [orderHistory]);
+  const todaysOrders = useMemo(() => sales.filter((o) => o.targetDeliveryDate === todayIso), [sales, todayIso]);
+  const todaysRevenue = sumRevenue(todaysOrders);
+  const todaysOrdersCount = todaysOrders.length;
+  const nextDropRevenue = useMemo(
+    () => sumRevenue(sales.filter((o) => o.targetDeliveryDate === nextDropIso)),
+    [sales, nextDropIso]
   );
-  const outForDeliveryOrders = useMemo(
-    () => orderHistory.filter((o) => o.status === 'out_for_delivery'),
-    [orderHistory]
-  );
-  const deliveredOrders = useMemo(
-    () => orderHistory.filter((o) => o.status === 'delivered'),
-    [orderHistory]
-  );
+  const futureCommittedRevenue = useMemo(() => sumRevenue(upcomingSales(orderHistory, todayIso)), [orderHistory, todayIso]);
+  const monthToDateRevenue = useMemo(() => sumRevenue(monthToDateSales(orderHistory, todayIso)), [orderHistory, todayIso]);
+
+  const preparingOrders = useMemo(() => orderHistory.filter(isPreparing), [orderHistory]);
+  const outForDeliveryOrders = useMemo(() => orderHistory.filter(isOutForDelivery), [orderHistory]);
+  const deliveredOrders = useMemo(() => orderHistory.filter(isDelivered), [orderHistory]);
+  const unfulfilledCount = useMemo(() => orderHistory.filter(isUnfulfilled).length, [orderHistory]);
+  const emptyOrders = useMemo(() => ordersWithoutMeals(orderHistory), [orderHistory]);
 
   const preparingCount = preparingOrders.length;
   const outForDeliveryCount = outForDeliveryOrders.length;
   const deliveredCount = deliveredOrders.length;
+  const activeOrdersCount = preparingCount + outForDeliveryCount;
 
-  const preparingMealsCount = useMemo(
-    () => preparingOrders.reduce((sum, o) => sum + o.items.reduce((s, i) => s + i.quantity, 0), 0),
-    [preparingOrders]
-  );
-  const outForDeliveryMealsCount = useMemo(
-    () => outForDeliveryOrders.reduce((sum, o) => sum + o.items.reduce((s, i) => s + i.quantity, 0), 0),
-    [outForDeliveryOrders]
-  );
-  const deliveredMealsCount = useMemo(
-    () => deliveredOrders.reduce((sum, o) => sum + o.items.reduce((s, i) => s + i.quantity, 0), 0),
-    [deliveredOrders]
-  );
+  const preparingMealsCount = sumMeals(preparingOrders);
+  const outForDeliveryMealsCount = sumMeals(outForDeliveryOrders);
+  const deliveredMealsCount = sumMeals(deliveredOrders);
+  const activeCompaniesCount = corporateAccounts.filter((c) => c.isActive !== false).length;
 
   // Period Matrix customization metrics
   const horizonMetrics = useMemo(() => {
     const currentMonthPrefix = todayIso.slice(0, 7);
-    const filtered = orderHistory.filter((o) => {
-      if (o.status === 'cancelled') return false;
+    const filtered = sales.filter((o) => {
       if (selectedHorizon === 'today') return o.targetDeliveryDate === todayIso;
       if (selectedHorizon === 'next_drop') return o.targetDeliveryDate === nextDropIso;
       if (selectedHorizon === 'this_week') {
@@ -137,14 +97,11 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({ onNavigateTo
     });
 
     const ordersCount = filtered.length;
-    const mealsCount = filtered.reduce(
-      (sum, o) => sum + o.items.reduce((s, i) => s + i.quantity, 0),
-      0
-    );
-    const revenue = filtered.reduce((sum, o) => sum + (o.totalPaid || 0), 0);
+    const mealsCount = sumMeals(filtered);
+    const revenue = sumRevenue(filtered);
     const companiesCount = new Set(filtered.map((o) => o.companyName).filter(Boolean)).size;
     return { ordersCount, mealsCount, revenue, companiesCount };
-  }, [orderHistory, selectedHorizon, todayIso, nextDropIso, next7DaysIso]);
+  }, [sales, selectedHorizon, todayIso, nextDropIso, next7DaysIso]);
 
   const renderKpiCard = (emoji: string, title: string, value: string, subtitle?: string, highlight?: boolean) => (
     <View
@@ -212,21 +169,21 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({ onNavigateTo
         {renderKpiCard(
           '🔥',
           'Active Orders Queue',
-          `${activeOrdersCount} orders`,
-          `${preparingMealsCount} meals in prep`,
+          ordersLabel(activeOrdersCount),
+          `${mealsLabel(preparingMealsCount + outForDeliveryMealsCount)} still to deliver`,
           true
         )}
         {renderKpiCard(
           '💎',
           'Future Committed Revenue',
           `R ${futureCommittedRevenue.toFixed(2)}`,
-          'Locked-in upcoming booking slots'
+          'Paid orders delivering today or later'
         )}
         {renderKpiCard(
           '📈',
           'Month to Date Revenue',
           `R ${monthToDateRevenue.toFixed(2)}`,
-          `Resets monthly (${todayIso.slice(0, 7)})`
+          `Deliveries 1st to today (${todayIso.slice(0, 7)})`
         )}
       </View>
 
@@ -311,7 +268,7 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({ onNavigateTo
           Live Kitchen Fulfillment Pipeline
         </Text>
         <Text style={[styles.sectionSubtitle, { color: theme.textSecondary }]}>
-          Tap any stage below to open Active Orders filtered directly to those meals.
+          The large number is meals (portions). One order can hold several meals. Tap a stage to list its orders.
         </Text>
 
         <View style={styles.stageCardsRow}>
@@ -329,7 +286,7 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({ onNavigateTo
             </View>
             <Text style={[styles.stageCount, { color: theme.textPrimary }]}>{preparingMealsCount}</Text>
             <Text style={[styles.stageSubCount, { color: theme.textSecondary }]} numberOfLines={1}>
-              {preparingMealsCount === 1 ? '1 meal' : `${preparingMealsCount} meals`} ({preparingCount})
+              {mealsLabel(preparingMealsCount)} · {ordersLabel(preparingCount)}
             </Text>
             <View style={styles.stageTapRow}>
               <Text style={[styles.stageDesc, { color: '#1E88E5' }]} numberOfLines={1}>
@@ -353,7 +310,7 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({ onNavigateTo
             </View>
             <Text style={[styles.stageCount, { color: theme.textPrimary }]}>{outForDeliveryMealsCount}</Text>
             <Text style={[styles.stageSubCount, { color: theme.textSecondary }]} numberOfLines={1}>
-              {outForDeliveryMealsCount === 1 ? '1 meal' : `${outForDeliveryMealsCount} meals`} ({outForDeliveryCount})
+              {mealsLabel(outForDeliveryMealsCount)} · {ordersLabel(outForDeliveryCount)}
             </Text>
             <View style={styles.stageTapRow}>
               <Text style={[styles.stageDesc, { color: '#FB8C00' }]} numberOfLines={1}>
@@ -377,7 +334,7 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({ onNavigateTo
             </View>
             <Text style={[styles.stageCount, { color: theme.textPrimary }]}>{deliveredMealsCount}</Text>
             <Text style={[styles.stageSubCount, { color: theme.textSecondary }]} numberOfLines={1}>
-              {deliveredMealsCount === 1 ? '1 meal' : `${deliveredMealsCount} meals`} ({deliveredCount})
+              {mealsLabel(deliveredMealsCount)} · {ordersLabel(deliveredCount)}
             </Text>
             <View style={styles.stageTapRow}>
               <Text style={[styles.stageDesc, { color: '#43A047' }]} numberOfLines={1}>
@@ -388,6 +345,21 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({ onNavigateTo
           </TouchableOpacity>
         </View>
 
+        {(emptyOrders.length > 0 || unfulfilledCount > 0) && (
+          <View style={[styles.dataNotice, { backgroundColor: theme.goldWarningSurface, borderColor: theme.goldWarningBorder }]}>
+            {emptyOrders.length > 0 && (
+              <Text style={[styles.dataNoticeText, { color: theme.goldWarning }]}>
+                {ordersLabel(emptyOrders.length)} recorded with no meals: {emptyOrders.map((o) => o.orderNumber).join(', ')}
+              </Text>
+            )}
+            {unfulfilledCount > 0 && (
+              <Text style={[styles.dataNoticeText, { color: theme.goldWarning }]}>
+                {ordersLabel(unfulfilledCount)} reported as not delivered
+              </Text>
+            )}
+          </View>
+        )}
+
         {/* Action button to open Active Orders */}
         <TouchableOpacity
           activeOpacity={0.8}
@@ -396,7 +368,7 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({ onNavigateTo
         >
           <Ionicons name="list" size={16} color={theme.primary} />
           <Text style={[styles.manageBtnText, { color: theme.primary }]} numberOfLines={1} adjustsFontSizeToFit>
-            Manage Active Deliveries & Batch Confirmations ({activeOrdersCount})
+            Manage Deliveries ({activeOrdersCount} active · {orderHistory.length} total)
           </Text>
         </TouchableOpacity>
       </View>
@@ -408,7 +380,7 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({ onNavigateTo
             Corporate Partner Accounts
           </Text>
           <Text style={[styles.countBadge, { color: theme.brandGold }]}>
-            {corporateAccounts.length} Active
+            {activeCompaniesCount} Active
           </Text>
         </View>
 
@@ -425,7 +397,11 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({ onNavigateTo
             </View>
             <View style={[styles.benefitChip, { backgroundColor: theme.chipBg }]}>
               <Text style={[styles.benefitText, { color: theme.textPrimary }]}>
-                {corp.discountValue ? `${corp.discountValue}% Off` : 'Subsidized'}
+                {!corp.discountValue
+                  ? 'No discount'
+                  : corp.discountType === 'fixed_zar'
+                  ? `R ${corp.discountValue} Off`
+                  : `${corp.discountValue}% Off`}
               </Text>
             </View>
           </View>
@@ -436,6 +412,16 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({ onNavigateTo
 };
 
 const styles = StyleSheet.create({
+  dataNotice: {
+    borderRadius: 10,
+    borderWidth: 1,
+    padding: 10,
+    gap: 4,
+  },
+  dataNoticeText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
   container: {
     padding: 16,
     gap: 16,

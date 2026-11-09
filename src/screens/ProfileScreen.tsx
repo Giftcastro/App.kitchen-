@@ -20,6 +20,7 @@ import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { BrandTheme, BroadcastNotification } from '../types';
 import { FloorPickerModal } from '../components/FloorPickerModal';
+import { submitComplaintToDb } from '../services/supabaseDataService';
 import { CancellationPolicyModal } from '../components/CancellationPolicyModal';
 
 interface ProfileScreenProps {
@@ -152,18 +153,18 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const handleSupportContact = () => {
     Alert.alert(
       'Kitchen Co. Support Desk',
-      'Sandton Central Culinary Concierge:\n\nEmail: orders@yourkitchenco.co.za\nTel: +27 11 883 0000',
+      'Sandton Central Culinary Concierge:\n\nEmail: supportykc@csggroup.co.za\nTel: +27 11 883 0000',
       [
         {
           text: 'Send Email',
-          onPress: () => Linking.openURL('mailto:orders@yourkitchenco.co.za?subject=Kitchen%20Co%20Inquiry'),
+          onPress: () => Linking.openURL('mailto:supportykc@csggroup.co.za?subject=Kitchen%20Co%20Inquiry'),
         },
         { text: 'Cancel', style: 'cancel' },
       ]
     );
   };
 
-  const handleSubmitComplaint = () => {
+  const handleSubmitComplaint = async () => {
     if (complaintType === 'cancellation') {
       setIsComplaintModalOpen(false);
       setIsPolicyOpen(true);
@@ -175,12 +176,17 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       return;
     }
 
-    const ticketRef = `TCK-${Math.floor(10000 + Math.random() * 90000)}`;
+    if (!currentUser?.id) return;
+    const ticketRef = await submitComplaintToDb(currentUser.id, complaintType, complaintBody, orderHistory[0]?.id);
+    if (!ticketRef) {
+      Alert.alert('Not Sent', 'Your complaint could not be saved. Please try again.');
+      return;
+    }
     setIsComplaintModalOpen(false);
     setComplaintBody('');
     Alert.alert(
       'Complaint Ticket Lodged',
-      `Ticket reference ${ticketRef} has been assigned.\nOur culinary dispatch officer will contact you directly at ${currentUser?.email} (CC: orders@yourkitchenco.co.za).`,
+      `Ticket reference ${ticketRef} has been assigned.\nOur culinary dispatch officer will contact you directly at ${currentUser?.email} (CC: supportykc@csggroup.co.za).`,
       [{ text: 'OK' }]
     );
   };
@@ -470,7 +476,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               <View style={{ marginLeft: 10, flex: 1, minWidth: 0 }}>
                 <Text style={[styles.menuNavTitle, { color: theme.textPrimary }]}>Cancellation &amp; Cutoff Policy</Text>
                 <Text style={[styles.menuNavSubtitle, { color: theme.textSecondary }]}>
-                  48-hour 9:00 AM SAST fresh-prep rule
+                  9:00 AM SAST, two business days before delivery
                 </Text>
               </View>
             </View>
@@ -489,7 +495,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               <View style={{ marginLeft: 10, flex: 1, minWidth: 0 }}>
                 <Text style={[styles.menuNavTitle, { color: theme.textPrimary }]}>Contact Kitchen Desk</Text>
                 <Text style={[styles.menuNavSubtitle, { color: theme.textSecondary }]}>
-                  orders@yourkitchenco.co.za • +27 11 883 0000
+                  supportykc@csggroup.co.za • +27 11 883 0000
                 </Text>
               </View>
             </View>

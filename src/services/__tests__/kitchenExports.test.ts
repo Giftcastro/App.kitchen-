@@ -65,8 +65,8 @@ const createSampleOrder = (overrides: Partial<OrderHistoryItem> = {}): OrderHist
 
 describe('YKC Kitchen Exports & Document Engine', () => {
   it('standardizes official YKC email routing constants', () => {
-    expect(INVOICE_BILLING_EMAIL).toBe('iwantykc@csggroup.co.za');
-    expect(INVOICE_SUPPORT_EMAIL).toBe('iwantykc@csggroup.co.za');
+    expect(INVOICE_BILLING_EMAIL).toBe('invoicesykc@csggroup.co.za');
+    expect(INVOICE_SUPPORT_EMAIL).toBe('supportykc@csggroup.co.za');
     expect(PLATFORM_MASTER_EMAIL).toBe('techykc@csggroup.co.za');
   });
 
@@ -212,6 +212,6 @@ describe('YKC Kitchen Exports & Document Engine', () => {
     expect(content).toContain('BILLED TO');
     expect(content).toContain('DELIVERED TO');
     expect(content).toContain('Gerhard Visser');
-    expect(content).toContain('iwantykc@csggroup.co.za');
+    expect(content).toContain('supportykc@csggroup.co.za');
   });
 });

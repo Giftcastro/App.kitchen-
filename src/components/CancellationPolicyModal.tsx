@@ -44,10 +44,10 @@ export const CancellationPolicyModal: React.FC<CancellationPolicyModalProps> = (
             <View style={[styles.policySection, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
               <View style={styles.iconHeading}>
                 <Ionicons name="time" size={18} color={theme.goldWarning} />
-                <Text style={[styles.heading, { color: theme.textPrimary }]}>48-Hour SAST Cutoff Rule</Text>
+                <Text style={[styles.heading, { color: theme.textPrimary }]}>Two-Business-Day Cutoff Rule</Text>
               </View>
               <Text style={[styles.bodyText, { color: theme.textSecondary }]}>
-                Kitchen Co. operates on a zero-food-waste, fresh-ingredient model. All corporate meal orders must be placed before 9:00 AM South Africa Standard Time (SAST) exactly 48 business hours prior to the scheduled 12:00 PM delivery.
+                Kitchen Co. operates on a zero-food-waste, fresh-ingredient model. All corporate meal orders must be placed before 9:00 AM South Africa Standard Time (SAST) on the second business day before the delivery date (a Monday delivery closes on the previous Thursday).
               </Text>
             </View>
 

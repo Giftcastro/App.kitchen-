@@ -219,7 +219,7 @@ export const DeliveryDateModal: React.FC<DeliveryDateModalProps> = ({
                   ? `Cutoff: ${selectedOption.cutoffDeadlineFormatted}`
                   : selectedOption.isHoliday
                   ? `Closed for South African Public Holiday: ${selectedOption.holidayName}`
-                  : 'Orders for this date have closed (48h cutoff passed).'}
+                  : 'Orders for this date have closed (9:00 AM cutoff, two business days before delivery, has passed).'}
               </Text>
             </View>
           )}

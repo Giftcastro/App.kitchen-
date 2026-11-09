@@ -21,7 +21,7 @@ const STAGES: StepInfo[] = [
     stage: 1,
     title: 'Payment Verified',
     subtitle: 'PayFast ITN webhook verified transaction and booked kitchen batch.',
-    timeHint: 'Completed (48h Cutoff)',
+    timeHint: 'Completed (Cutoff Passed)',
     icon: 'shield-checkmark',
   },
   {

@@ -127,11 +127,16 @@ export const AdminUsersTab: React.FC = () => {
 
     const targetId = editingRoleUser.id;
     const targetName = editingRoleUser.fullName;
+    const previousRole = editingRoleUser.role;
     setUsers((prev) =>
       prev.map((u) => (u.id === targetId ? { ...u, role: newRole } : u))
     );
     setEditingRoleUser(null);
-    await adminUpdateUserRoleInDb(targetId, newRole);
+    if (!(await adminUpdateUserRoleInDb(targetId, newRole))) {
+      setUsers((prev) => prev.map((u) => (u.id === targetId ? { ...u, role: previousRole } : u)));
+      Alert.alert('Not Saved', `${targetName}'s role could not be changed.`);
+      return;
+    }
     Alert.alert(
       'Role Updated',
       `${targetName}'s role set to ${
@@ -150,7 +155,7 @@ export const AdminUsersTab: React.FC = () => {
     Alert.alert(
       isSuspending ? 'Suspend Account?' : 'Reactivate Account?',
       isSuspending
-        ? `Suspend ${user.fullName}? They will be blocked from logging in or placing lunch orders.`
+        ? `Suspend ${user.fullName}? They will be blocked from viewing and placing orders.`
         : `Reactivate ${user.fullName}'s account access?`,
       [
         { text: 'Cancel', style: 'cancel' },
@@ -161,7 +166,12 @@ export const AdminUsersTab: React.FC = () => {
             setUsers((prev) =>
               prev.map((u) => (u.id === user.id ? { ...u, isActive: !isSuspending } : u))
             );
-            await adminToggleUserSuspendInDb(user.id, isSuspending);
+            if (!(await adminToggleUserSuspendInDb(user.id, isSuspending))) {
+              setUsers((prev) =>
+                prev.map((u) => (u.id === user.id ? { ...u, isActive: isSuspending } : u))
+              );
+              Alert.alert('Not Saved', `${user.fullName}'s account could not be updated.`);
+            }
           },
         },
       ]
@@ -176,16 +186,20 @@ export const AdminUsersTab: React.FC = () => {
     }
     Alert.alert(
       'Confirm User Deletion',
-      `Are you sure you want to permanently delete ${user.fullName} (${user.email})? This action cannot be undone and will wipe their order history.`,
+      `Delete ${user.fullName} (${user.email})? Their name, email, phone and allergy notes are permanently removed. Their orders and invoices are kept anonymously for 5 years.`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Delete Permanently',
           style: 'destructive',
           onPress: async () => {
+            const failure = await adminDeleteUserFromDb(user.id);
+            if (failure) {
+              Alert.alert('Not Deleted', failure);
+              return;
+            }
             setUsers((prev) => prev.filter((u) => u.id !== user.id));
-            await adminDeleteUserFromDb(user.id);
-            Alert.alert('User Deleted', `${user.fullName}'s account has been removed.`);
+            Alert.alert('Customer Deleted', `${user.fullName}'s personal details have been removed. Their records are kept anonymously.`);
           },
         },
       ]
@@ -198,21 +212,14 @@ export const AdminUsersTab: React.FC = () => {
       Alert.alert('Invalid Input', 'Please enter a valid full name and email address.');
       return;
     }
-    const newUser: ManagedUser = {
-      id: `usr_${Date.now()}`,
-      fullName: addName.trim(),
-      email: addEmail.trim().toLowerCase(),
-      role: addRole,
-      companyName: addCompany,
-      deliveryFloor: addFloor,
-      isActive: true,
-      joinedDate: new Date().toISOString().slice(0, 10),
-    };
-    setUsers((prev) => [newUser, ...prev]);
+    // Creating a sign-in account needs a server function, which does not exist yet.
     setIsAddUserOpen(false);
+    Alert.alert(
+      'Not Added',
+      `Accounts cannot be created from here yet. Ask ${addName.trim()} to sign up in the app with ${addEmail.trim().toLowerCase()}, then set their role on this screen.`
+    );
     setAddName('');
     setAddEmail('');
-    Alert.alert('User Added', `${newUser.fullName} enrolled as ${newUser.role}.`);
   };
 
   return (
