@@ -18,6 +18,7 @@ jest.mock('../../config/supabase', () => ({
   supabase: {
     auth: {
       getSession: jest.fn(),
+      getUser: jest.fn(),
       onAuthStateChange: jest.fn(() => ({ data: { subscription: { unsubscribe: jest.fn() } } })),
       verifyOtp: jest.fn(),
       updateUser: jest.fn(),
@@ -110,6 +111,13 @@ describe('email code sign-in routing', () => {
     jest.clearAllMocks();
     await require('@react-native-async-storage/async-storage').clear();
     (supabase.auth.getSession as jest.Mock).mockResolvedValue({ data: { session: null } });
+    // By default the server accepts whatever session is stored.
+    (supabase.auth.getUser as jest.Mock).mockImplementation(async () => {
+      const { data } = await (supabase.auth.getSession as jest.Mock)();
+      return data.session
+        ? { data: { user: data.session.user }, error: null }
+        : { data: { user: null }, error: { name: 'AuthSessionMissingError', status: 400 } };
+    });
     (supabase.auth.verifyOtp as jest.Mock).mockResolvedValue({ data: { user: USER }, error: null });
   });
 
@@ -227,6 +235,90 @@ describe('email code sign-in routing', () => {
     await mount();
     expect(auth.currentUser).toBeNull();
     expect(await AsyncStorage.getItem(STORAGE_KEY)).toBeNull();
+  });
+
+  describe('a profile cached in this browser', () => {
+    const CACHED = {
+      id: 'user-1',
+      email: 'person@example.com',
+      fullName: 'Cached Person',
+      role: 'admin',
+      companyId: 'company-1',
+      companyName: 'Test Co',
+    };
+    const REGISTERED = { id: 'user-1', role: 'user', company_id: 'company-1', full_name: 'Database Person', companies: { name: 'Test Co' } };
+    let AsyncStorage: any;
+
+    beforeEach(async () => {
+      AsyncStorage = require('@react-native-async-storage/async-storage');
+      await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(CACHED));
+      setProfile(REGISTERED);
+    });
+
+    it('signs nobody in when there is no session', async () => {
+      await mount();
+      expect(auth.currentUser).toBeNull();
+      expect(await AsyncStorage.getItem(STORAGE_KEY)).toBeNull();
+    });
+
+    it('signs out an account the server no longer accepts', async () => {
+      (supabase.auth.getSession as jest.Mock).mockResolvedValue({ data: { session: { user: USER } } });
+      (supabase.auth.getUser as jest.Mock).mockResolvedValue({
+        data: { user: null },
+        error: { name: 'AuthApiError', status: 403, message: 'User from sub claim in JWT does not exist' },
+      });
+      await mount();
+      expect(auth.currentUser).toBeNull();
+      expect(supabase.auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
+      expect(await AsyncStorage.getItem(STORAGE_KEY)).toBeNull();
+    });
+
+    it('takes the role from the database, not the cache', async () => {
+      (supabase.auth.getSession as jest.Mock).mockResolvedValue({ data: { session: { user: USER } } });
+      await mount();
+      expect(auth.currentUser?.role).toBe('user');
+      expect(auth.currentUser?.fullName).toBe('Database Person');
+    });
+
+    it('keeps the same account signed in when the server cannot be reached', async () => {
+      (supabase.auth.getSession as jest.Mock).mockResolvedValue({ data: { session: { user: USER } } });
+      (supabase.auth.getUser as jest.Mock).mockResolvedValue({
+        data: { user: null },
+        error: { name: 'AuthRetryableFetchError', status: 0 },
+      });
+      await mount();
+      expect(auth.currentUser?.id).toBe('user-1');
+    });
+
+    it('does not reuse a cache that belongs to another account', async () => {
+      const someoneElse = { ...USER, id: 'user-2' };
+      (supabase.auth.getSession as jest.Mock).mockResolvedValue({ data: { session: { user: someoneElse } } });
+      (supabase.auth.getUser as jest.Mock).mockResolvedValue({
+        data: { user: null },
+        error: { name: 'AuthRetryableFetchError', status: 0 },
+      });
+      await mount();
+      expect(auth.currentUser).toBeNull();
+    });
+
+    it('is cleared when the session ends elsewhere', async () => {
+      (supabase.auth.getSession as jest.Mock).mockResolvedValue({ data: { session: { user: USER } } });
+      await mount();
+      expect(auth.currentUser).not.toBeNull();
+      const onChange = (supabase.auth.onAuthStateChange as jest.Mock).mock.calls[0][0];
+      await act(async () => {
+        onChange('SIGNED_OUT', null);
+      });
+      expect(auth.currentUser).toBeNull();
+      expect(await AsyncStorage.getItem(STORAGE_KEY)).toBeNull();
+    });
+  });
+
+  it('fills nothing in from sample data for staff without a company', async () => {
+    setProfile({ id: 'user-1', role: 'admin', company_id: null, location_name: null, delivery_floor: null });
+    await mount();
+    await enterCode();
+    expect(auth.currentUser).toMatchObject({ role: 'admin', companyId: '', companyName: '', deliveryFloor: '' });
   });
 
   it('shows no invented phone number for an account without one', async () => {

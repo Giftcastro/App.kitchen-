@@ -20,7 +20,6 @@ import { typography } from '../theme';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { BrandLogo } from '../components/BrandLogo';
-import { INITIAL_CORPORATE_ACCOUNTS } from '../data/mockData';
 import { CorporateAccount } from '../types';
 import {
   generateStrongPassword,
@@ -30,6 +29,12 @@ import {
   parseAuthRouteFromPath,
   syncBrowserHistoryPath,
 } from '../utils/authSecurity';
+import {
+  extractInviteToken,
+  getPendingInvite,
+  setPendingInvite,
+  takeInviteFromOpeningLink,
+} from '../utils/staffInvite';
 
 export const AuthScreen: React.FC = () => {
   const { theme, isDark } = useTheme();
@@ -43,6 +48,7 @@ export const AuthScreen: React.FC = () => {
     sendPin,
     verifyPin,
     completeRegistration,
+    completeStaffRegistration,
     signInWithSocial,
     forgotPassword,
     verifyRecoveryOtp,
@@ -98,15 +104,45 @@ export const AuthScreen: React.FC = () => {
 
   // Stage 3 Profile Setup states
   const { corporateAccounts, ensureCorporateAccountsLoaded } = useCart();
-  const availableCompanies = corporateAccounts.length > 0 ? corporateAccounts : INITIAL_CORPORATE_ACCOUNTS;
+  const availableCompanies = corporateAccounts;
   const [fullName, setFullName] = useState<string>(pendingOAuthUser?.fullName || '');
   const [regPassword, setRegPassword] = useState<string>('');
   const [confirmPassword, setConfirmPassword] = useState<string>('');
   const [showRegPassword, setShowRegPassword] = useState<boolean>(false);
-  const [selectedCompany, setSelectedCompany] = useState<CorporateAccount>(availableCompanies[0]);
-  const [selectedLocation, setSelectedLocation] = useState<string>(availableCompanies[0]?.locations[0] || 'Rosebank Office Park');
+  const [selectedCompany, setSelectedCompany] = useState<CorporateAccount | undefined>(availableCompanies[0]);
+  const [selectedLocation, setSelectedLocation] = useState<string>(availableCompanies[0]?.locations[0] || '');
   const [deliveryFloor] = useState<string>('');
   const [phoneNumber, setPhoneNumber] = useState<string>('');
+
+  // Staff invitation from the link that opened the app, or pasted at the details step.
+  const [inviteToken, setInviteToken] = useState<string | null>(getPendingInvite());
+  const [isInviteEntryOpen, setIsInviteEntryOpen] = useState<boolean>(false);
+  const [inviteInput, setInviteInput] = useState<string>('');
+
+  useEffect(() => {
+    takeInviteFromOpeningLink().then((token) => {
+      if (!token) return;
+      setInviteToken(token);
+      setMode((m) => (m === 'sign_in' ? 'sign_up' : m));
+    });
+  }, []);
+
+  const applyPastedInvite = () => {
+    const token = extractInviteToken(inviteInput);
+    if (!token) {
+      Alert.alert('Invitation Not Recognised', 'Paste the whole invitation link or code the admin sent you.');
+      return;
+    }
+    setPendingInvite(token);
+    setInviteToken(token);
+    setIsInviteEntryOpen(false);
+    setInviteInput('');
+  };
+
+  const dropInvite = () => {
+    setPendingInvite(null);
+    setInviteToken(null);
+  };
 
   // Automatically switch to 'reset_password' mode when redirected from email recovery link
   useEffect(() => {
@@ -391,6 +427,10 @@ export const AuthScreen: React.FC = () => {
       Alert.alert('Password Mismatch', 'Your passwords do not match. Please verify.');
       return;
     }
+    if (inviteToken) {
+      handleJoinAsStaff(inviteToken);
+      return;
+    }
     if (!selectedCompany || !selectedLocation) {
       Alert.alert('Company Required', 'Please select your assigned company and delivery drop-off location.');
       return;
@@ -400,7 +440,25 @@ export const AuthScreen: React.FC = () => {
     setIsConfirmModalVisible(true);
   };
 
+  const handleJoinAsStaff = async (token: string) => {
+    setIsSubmitting(true);
+    try {
+      await completeStaffRegistration({
+        fullName: fullName.trim(),
+        phoneNumber: phoneNumber.trim(),
+        password: regPassword,
+        inviteToken: token,
+      });
+      setPendingInvite(null);
+    } catch (err: any) {
+      Alert.alert('Could Not Join the Team', err.message || 'The invitation could not be accepted.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   const handleFinalConfirmRegistration = async () => {
+    if (!selectedCompany) return;
     setIsConfirmModalVisible(false);
     setIsSubmitting(true);
     try {
@@ -859,10 +917,24 @@ export const AuthScreen: React.FC = () => {
               {/* ── STAGE 1: EMAIL ENTRY ── */}
               {signUpStage === 'email' && (
                 <>
-                  <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>Create Your Account</Text>
+                  <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>
+                    {inviteToken ? 'Join the Kitchen Team' : 'Create Your Account'}
+                  </Text>
                   <Text style={[styles.cardSubtitle, { color: theme.textSecondary }]}>
                     Enter your email to receive a 8-digit authentication PIN code.
                   </Text>
+
+                  {inviteToken ? (
+                    <View style={[styles.dropoffNoticeCard, { backgroundColor: theme.primaryMuted, borderColor: theme.primary, marginTop: 0, marginBottom: 14 }]}>
+                      <Ionicons name="shield-checkmark-outline" size={20} color={theme.primary} />
+                      <View style={{ flex: 1, marginLeft: 8 }}>
+                        <Text style={[styles.dropoffNoticeTitle, { color: theme.textPrimary }]}>Staff invitation received</Text>
+                        <Text style={[styles.dropoffNoticeBody, { color: theme.textSecondary }]}>
+                          Use the exact email address the admin invited. The invitation works once and expires 5 minutes after it was created.
+                        </Text>
+                      </View>
+                    </View>
+                  ) : null}
 
                   <View style={styles.inputGroup}>
                     <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Email Address</Text>
@@ -964,10 +1036,29 @@ export const AuthScreen: React.FC = () => {
               {/* ── STAGE 3: PROFILE SETUP & CORPORATE DROP-OFF BINDING ── */}
               {signUpStage === 'profile' && (
                 <>
-                  <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>Complete Your Profile</Text>
-                  <Text style={[styles.cardSubtitle, { color: theme.textSecondary }]}>
-                    All fields are required. Please set a unique password and review your company drop-off carefully.
+                  <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>
+                    {inviteToken ? 'Join the Kitchen Team' : 'Complete Your Profile'}
                   </Text>
+                  <Text style={[styles.cardSubtitle, { color: theme.textSecondary }]}>
+                    {inviteToken
+                      ? 'All fields are required. Staff do not choose a company; your role comes from the invitation.'
+                      : 'All fields are required. Please set a unique password and review your company drop-off carefully.'}
+                  </Text>
+
+                  {inviteToken ? (
+                    <View style={[styles.dropoffNoticeCard, { backgroundColor: theme.primaryMuted, borderColor: theme.primary, marginTop: 0, marginBottom: 14 }]}>
+                      <Ionicons name="shield-checkmark-outline" size={20} color={theme.primary} />
+                      <View style={{ flex: 1, marginLeft: 8 }}>
+                        <Text style={[styles.dropoffNoticeTitle, { color: theme.textPrimary }]}>Staff invitation attached</Text>
+                        <Text style={[styles.dropoffNoticeBody, { color: theme.textSecondary }]}>
+                          It is checked by the server when you tap Join. If it has expired, ask the admin for a new one.
+                        </Text>
+                        <TouchableOpacity onPress={dropInvite} style={{ marginTop: 6 }}>
+                          <Text style={[styles.boldLink, { color: theme.primary }]}>I am a customer, not staff</Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  ) : null}
 
                   {pendingOAuthUser ? (
                     <View
@@ -1136,9 +1227,14 @@ export const AuthScreen: React.FC = () => {
                     )}
                   </View>
 
-                  {/* Company Selection */}
+                  {/* Company Selection (customers only) */}
+                  {!inviteToken && (
+                  <>
                   <View style={styles.inputGroup}>
                     <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Company Delivery Drop-off *</Text>
+                    {availableCompanies.length === 0 && (
+                      <Text style={[styles.helperNotice, { color: theme.textMuted }]}>Loading companies…</Text>
+                    )}
                     {availableCompanies.map((company) => {
                       const isSelected = selectedCompany?.id === company.id;
                       return (
@@ -1185,6 +1281,39 @@ export const AuthScreen: React.FC = () => {
                       </Text>
                     </View>
                   </View>
+                  </>
+                  )}
+
+                  {!inviteToken && (
+                    <View style={{ marginTop: 12 }}>
+                      {isInviteEntryOpen ? (
+                        <View style={styles.inputGroup}>
+                          <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Staff invitation link or code</Text>
+                          <View style={[styles.inputWrapper, { backgroundColor: theme.inputBackground, borderColor: theme.inputBorder }]}>
+                            <Ionicons name="key-outline" size={18} color={theme.textMuted} style={styles.inputIcon} />
+                            <TextInput
+                              value={inviteInput}
+                              onChangeText={setInviteInput}
+                              placeholder="Paste what the admin sent you"
+                              placeholderTextColor={theme.textMuted}
+                              autoCapitalize="none"
+                              autoCorrect={false}
+                              style={[styles.textInput, { color: theme.textPrimary }]}
+                            />
+                          </View>
+                          <TouchableOpacity onPress={applyPastedInvite} style={{ marginTop: 8 }}>
+                            <Text style={[styles.boldLink, { color: theme.primary }]}>Use this invitation</Text>
+                          </TouchableOpacity>
+                        </View>
+                      ) : (
+                        <TouchableOpacity onPress={() => setIsInviteEntryOpen(true)}>
+                          <Text style={{ color: theme.textSecondary, fontSize: 13, textAlign: 'center' }}>
+                            Invited to the kitchen or admin team? <Text style={[styles.boldLink, { color: theme.primary }]}>Enter your invitation</Text>
+                          </Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                  )}
 
                   {/* Complete Sign In / Register Button */}
                   <TouchableOpacity
@@ -1197,7 +1326,7 @@ export const AuthScreen: React.FC = () => {
                       <ActivityIndicator color={theme.textInverse} />
                     ) : (
                       <Text style={[styles.primaryButtonText, { color: theme.textInverse }]}>
-                        SIGN IN &amp; COMPLETE REGISTRATION
+                        {inviteToken ? 'JOIN AS STAFF' : 'SIGN IN & COMPLETE REGISTRATION'}
                       </Text>
                     )}
                   </TouchableOpacity>

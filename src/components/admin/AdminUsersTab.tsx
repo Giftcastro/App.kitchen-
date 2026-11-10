@@ -17,8 +17,13 @@ import { useTheme } from '../../theme/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
 import { UserRole } from '../../types';
+import { buildInviteLink, staffInviteState, StaffInvite } from '../../utils/staffInvite';
+import { copyToClipboard } from '../../utils/authSecurity';
 import {
   fetchAdminUsersFromDb,
+  createStaffInviteInDb,
+  revokeStaffInviteInDb,
+  fetchStaffInvitesFromDb,
   adminUpdateUserRoleInDb,
   adminToggleUserSuspendInDb,
   adminDeleteUserFromDb,
@@ -89,11 +94,32 @@ export const AdminUsersTab: React.FC = () => {
   // Role Change Modal
   const [editingRoleUser, setEditingRoleUser] = useState<ManagedUser | null>(null);
 
-  // Add User Modal
+  // Staff invitation modal. The link is held only while the modal is open.
   const [isAddUserOpen, setIsAddUserOpen] = useState(false);
-  const [addName, setAddName] = useState('');
   const [addEmail, setAddEmail] = useState('');
-  const [addRole, setAddRole] = useState<UserRole>('user');
+  const [addRole, setAddRole] = useState<'chef' | 'admin'>('chef');
+  const [createdInvite, setCreatedInvite] = useState<{ id: string; link: string; email: string; role: string; expiresAt: string } | null>(null);
+  const [invites, setInvites] = useState<StaffInvite[]>([]);
+  const [isCreatingInvite, setIsCreatingInvite] = useState(false);
+  const [now, setNow] = useState(Date.now());
+
+  const loadInvites = () => fetchStaffInvitesFromDb().then(setInvites);
+
+  useEffect(() => {
+    if (!isAddUserOpen) return;
+    loadInvites();
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [isAddUserOpen]);
+
+  const secondsLeft = (expiresAt: string) => Math.max(0, Math.floor((new Date(expiresAt).getTime() - now) / 1000));
+  const mmss = (secs: number) => `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
+
+  const closeInviteModal = () => {
+    setIsAddUserOpen(false);
+    setCreatedInvite(null);
+    setAddEmail('');
+  };
   const [addCompany, setAddCompany] = useState(corporateAccounts[0]?.companyName || 'Corporate Partner');
   const [addFloor, setAddFloor] = useState('Floor 3 (Reception Pantry)');
 
@@ -206,20 +232,46 @@ export const AdminUsersTab: React.FC = () => {
     );
   };
 
-  // Add User Handler
-  const handleAddUser = () => {
-    if (!addName.trim() || !addEmail.trim() || !addEmail.includes('@')) {
-      Alert.alert('Invalid Input', 'Please enter a valid full name and email address.');
+  // Creates a single-use, 5-minute invitation for one email (checked by the database).
+  const handleCreateInvite = async () => {
+    const email = addEmail.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      Alert.alert('Email Required', 'Enter the email address the new team member will sign up with.');
       return;
     }
-    // Creating a sign-in account needs a server function, which does not exist yet.
-    setIsAddUserOpen(false);
-    Alert.alert(
-      'Not Added',
-      `Accounts cannot be created from here yet. Ask ${addName.trim()} to sign up in the app with ${addEmail.trim().toLowerCase()}, then set their role on this screen.`
-    );
-    setAddName('');
-    setAddEmail('');
+    setIsCreatingInvite(true);
+    try {
+      const invite = await createStaffInviteInDb(email, addRole);
+      setCreatedInvite({
+        id: invite.id,
+        link: buildInviteLink(invite.token),
+        email: invite.email,
+        role: invite.role,
+        expiresAt: invite.expiresAt,
+      });
+      setNow(Date.now());
+      loadInvites();
+    } catch (e: any) {
+      Alert.alert('Invitation Not Created', e?.message || 'Please try again.');
+    } finally {
+      setIsCreatingInvite(false);
+    }
+  };
+
+  const handleCopyInvite = async () => {
+    if (!createdInvite) return;
+    const copied = await copyToClipboard(createdInvite.link);
+    Alert.alert(copied ? 'Link Copied' : 'Copy Failed', copied
+      ? `Send it only to ${createdInvite.email}, directly. It stops working in ${mmss(secondsLeft(createdInvite.expiresAt))}.`
+      : 'Select the link and copy it by hand.');
+  };
+
+  const handleRevokeInvite = async (id: string) => {
+    if (!(await revokeStaffInviteInDb(id))) {
+      Alert.alert('Not Cancelled', 'The invitation may already be used or expired.');
+    }
+    if (createdInvite?.id === id) setCreatedInvite(null);
+    loadInvites();
   };
 
   return (
@@ -278,7 +330,7 @@ export const AdminUsersTab: React.FC = () => {
           style={[styles.addUserBtn, { backgroundColor: theme.brandGold }]}
         >
           <Ionicons name="person-add" size={14} color={theme.onBrandGold} />
-          <Text style={[styles.addUserBtnText, { color: theme.onBrandGold }]}>Add</Text>
+          <Text style={[styles.addUserBtnText, { color: theme.onBrandGold }]}>Invite Staff</Text>
         </TouchableOpacity>
       </View>
 
@@ -496,8 +548,8 @@ export const AdminUsersTab: React.FC = () => {
         </View>
       </Modal>
 
-      {/* --- Add User Modal --- */}
-      <Modal visible={isAddUserOpen} transparent animationType="fade">
+      {/* --- Invite Staff Modal --- */}
+      <Modal visible={isAddUserOpen} transparent animationType="fade" onRequestClose={closeInviteModal}>
         <View style={styles.modalBackdrop}>
           <BlurView
             intensity={Platform.OS === 'ios' ? 60 : 95}
@@ -511,59 +563,132 @@ export const AdminUsersTab: React.FC = () => {
             ]}
           />
           <View style={[styles.modalCard, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder }]}>
-            <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>Enroll New User</Text>
+            <ScrollView style={{ maxHeight: 560 }} contentContainerStyle={{ gap: 12 }} showsVerticalScrollIndicator={false}>
+              <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>Invite Kitchen Staff or Admin</Text>
+              <Text style={{ fontSize: 12, color: theme.textSecondary, lineHeight: 17 }}>
+                Customers do not need an invitation; anyone can join a company. Use this only for team members. The link works once, only for the email below, and expires after 5 minutes.
+              </Text>
 
-            <View style={styles.inputGroup}>
-              <Text style={[styles.inputLabel, { color: theme.brandGold }]}>Full Name:</Text>
-              <TextInput
-                value={addName}
-                onChangeText={setAddName}
-                placeholder="Jane Doe"
-                placeholderTextColor={theme.textMuted}
-                style={[styles.inputField, { backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.surfaceBorder }]}
-              />
-            </View>
+              {!createdInvite ? (
+                <>
+                  <View style={styles.inputGroup}>
+                    <Text style={[styles.inputLabel, { color: theme.brandGold }]}>Their email address:</Text>
+                    <TextInput
+                      value={addEmail}
+                      onChangeText={setAddEmail}
+                      placeholder="name@yourkitchenco.co.za"
+                      keyboardType="email-address"
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      placeholderTextColor={theme.textMuted}
+                      style={[styles.inputField, { backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.surfaceBorder }]}
+                    />
+                  </View>
 
-            <View style={styles.inputGroup}>
-              <Text style={[styles.inputLabel, { color: theme.brandGold }]}>Email Address:</Text>
-              <TextInput
-                value={addEmail}
-                onChangeText={setAddEmail}
-                placeholder="jane.doe@company.co.za"
-                keyboardType="email-address"
-                placeholderTextColor={theme.textMuted}
-                style={[styles.inputField, { backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.surfaceBorder }]}
-              />
-            </View>
+                  <View style={styles.inputGroup}>
+                    <Text style={[styles.inputLabel, { color: theme.brandGold }]}>Role:</Text>
+                    <View style={{ flexDirection: 'row', gap: 6 }}>
+                      {(['chef', 'admin'] as const).map((r) => (
+                        <TouchableOpacity
+                          key={r}
+                          onPress={() => setAddRole(r)}
+                          style={[styles.rolePillBtn, addRole === r && { backgroundColor: theme.primary }]}
+                        >
+                          <Text style={{ fontSize: 11, fontWeight: '700', color: addRole === r ? theme.textInverse : theme.textSecondary }}>
+                            {r === 'chef' ? 'Kitchen Staff' : 'Admin'}
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                    {addRole === 'admin' && (
+                      <Text style={{ fontSize: 11, color: theme.error, marginTop: 4 }}>
+                        Admins can change prices, companies, users and settings. Invite only people who need that.
+                      </Text>
+                    )}
+                  </View>
 
-            <View style={styles.inputGroup}>
-              <Text style={[styles.inputLabel, { color: theme.brandGold }]}>Assign Role:</Text>
-              <View style={{ flexDirection: 'row', gap: 6 }}>
-                {(['user', 'chef', 'admin'] as const).map((r) => (
-                  <TouchableOpacity
-                    key={r}
-                    onPress={() => setAddRole(r)}
-                    style={[
-                      styles.rolePillBtn,
-                      addRole === r && { backgroundColor: theme.primary },
-                    ]}
-                  >
-                    <Text style={{ fontSize: 11, fontWeight: '700', color: addRole === r ? theme.textInverse : theme.textSecondary }}>
-                      {r === 'user' ? 'Customer' : r === 'chef' ? 'Staff' : 'Admin'}
+                  <View style={styles.modalBtnRow}>
+                    <TouchableOpacity onPress={closeInviteModal} style={[styles.modalCancelBtn, { borderColor: theme.surfaceBorder, flex: 1 }]}>
+                      <Text style={{ color: theme.textSecondary, fontWeight: '700' }}>Close</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={handleCreateInvite}
+                      disabled={isCreatingInvite}
+                      style={[styles.modalSaveBtn, { backgroundColor: theme.brandGold, opacity: isCreatingInvite ? 0.6 : 1 }]}
+                    >
+                      <Text style={{ color: theme.onBrandGold, fontWeight: '800' }}>
+                        {isCreatingInvite ? 'Creating…' : 'Create Invitation'}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                </>
+              ) : (
+                <>
+                  <View style={{ padding: 12, borderRadius: 10, borderWidth: 1, borderColor: theme.primary, backgroundColor: theme.primaryMuted, gap: 6 }}>
+                    <Text style={{ fontSize: 12, fontWeight: '800', color: theme.textPrimary }}>
+                      {createdInvite.role === 'admin' ? 'Admin' : 'Kitchen Staff'} invitation for {createdInvite.email}
                     </Text>
+                    <Text selectable style={{ fontSize: 11, color: theme.textSecondary }}>{createdInvite.link}</Text>
+                    <Text style={{ fontSize: 22, fontWeight: '800', color: secondsLeft(createdInvite.expiresAt) > 60 ? theme.primary : theme.error }}>
+                      {secondsLeft(createdInvite.expiresAt) > 0 ? `${mmss(secondsLeft(createdInvite.expiresAt))} left` : 'Expired'}
+                    </Text>
+                  </View>
+                  <Text style={{ fontSize: 11, color: theme.textSecondary, lineHeight: 16 }}>
+                    Send it directly to that person only, for example in a private message, while they are ready to sign up. Never post it in a group or email thread. They open the link, enter {createdInvite.email}, the 8-digit code, then their name, phone and password. It cannot be used by anyone else, or twice.
+                  </Text>
+                  <View style={styles.modalBtnRow}>
+                    <TouchableOpacity
+                      onPress={() => handleRevokeInvite(createdInvite.id)}
+                      style={[styles.modalCancelBtn, { borderColor: theme.error, flex: 1 }]}
+                    >
+                      <Text style={{ color: theme.error, fontWeight: '700' }}>Cancel Link</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={handleCopyInvite}
+                      disabled={secondsLeft(createdInvite.expiresAt) === 0}
+                      style={[styles.modalSaveBtn, { backgroundColor: theme.brandGold, opacity: secondsLeft(createdInvite.expiresAt) === 0 ? 0.5 : 1 }]}
+                    >
+                      <Text style={{ color: theme.onBrandGold, fontWeight: '800' }}>Copy Link</Text>
+                    </TouchableOpacity>
+                  </View>
+                  <TouchableOpacity onPress={closeInviteModal} style={{ alignSelf: 'center' }}>
+                    <Text style={{ color: theme.textSecondary, fontWeight: '700', fontSize: 12 }}>Done (the link is not shown again)</Text>
                   </TouchableOpacity>
-                ))}
-              </View>
-            </View>
+                </>
+              )}
 
-            <View style={styles.modalBtnRow}>
-              <TouchableOpacity onPress={() => setIsAddUserOpen(false)} style={[styles.modalCancelBtn, { borderColor: theme.surfaceBorder, flex: 1 }]}>
-                <Text style={{ color: theme.textSecondary, fontWeight: '700' }}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity onPress={handleAddUser} style={[styles.modalSaveBtn, { backgroundColor: theme.brandGold }]}>
-                <Text style={{ color: theme.onBrandGold, fontWeight: '800' }}>Create Account</Text>
-              </TouchableOpacity>
-            </View>
+              {invites.length > 0 && (
+                <View style={{ gap: 6, marginTop: 4 }}>
+                  <Text style={[styles.inputLabel, { color: theme.brandGold }]}>Recent invitations:</Text>
+                  {invites.map((inv) => {
+                    const state = staffInviteState(inv, now);
+                    const label =
+                      state === 'waiting'
+                        ? `Waiting · ${mmss(secondsLeft(inv.expiresAt))} left`
+                        : state === 'used'
+                        ? `Joined ${new Date(inv.usedAt as string).toLocaleString('en-ZA')}`
+                        : state === 'cancelled'
+                        ? 'Cancelled'
+                        : 'Expired, not used';
+                    return (
+                      <View key={inv.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <Text style={{ fontSize: 12, fontWeight: '700', color: theme.textPrimary }} numberOfLines={1}>
+                            {inv.email} · {inv.role === 'admin' ? 'Admin' : 'Kitchen Staff'}
+                          </Text>
+                          <Text style={{ fontSize: 11, color: state === 'used' ? '#43A047' : theme.textMuted }}>{label}</Text>
+                        </View>
+                        {state === 'waiting' && (
+                          <TouchableOpacity onPress={() => handleRevokeInvite(inv.id)}>
+                            <Text style={{ fontSize: 11, fontWeight: '700', color: theme.error }}>Cancel</Text>
+                          </TouchableOpacity>
+                        )}
+                      </View>
+                    );
+                  })}
+                </View>
+              )}
+            </ScrollView>
           </View>
         </View>
       </Modal>

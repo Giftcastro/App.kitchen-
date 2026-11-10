@@ -28,10 +28,11 @@ $$;
 REVOKE ALL ON FUNCTION public.verify_manifest_secret(TEXT) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.verify_manifest_secret(TEXT) TO service_role;
 
--- Step 4: 09:00 SAST, weekdays. Emails the Production Sheet and Delivery Notes.
+-- Step 4: 09:15 SAST, weekdays. Ordering closes at 09:00; the 15 minutes let payments
+-- started before the cutoff be confirmed by PayFast and appear in the email.
 SELECT cron.schedule(
   'morning-kitchen-manifest',
-  '0 7 * * 1-5',
+  '15 7 * * 1-5',
   $job$
   SELECT net.http_post(
     url := 'https://hazlxumtnlgdvuyluxfp.supabase.co/functions/v1/daily-kitchen-manifest',
@@ -43,7 +44,6 @@ SELECT cron.schedule(
   );
   $job$
 );
-
 -- Step 5: 10:00 SAST, weekdays. Marks today's orders Out for Delivery and notifies customers.
 SELECT cron.schedule('ten-am-dispatch', '0 8 * * 1-5', $job$SELECT public.run_morning_dispatch()$job$);
 

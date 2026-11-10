@@ -8,6 +8,7 @@ import {
   Alert,
   RefreshControl,
   Image,
+  TextInput,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -18,6 +19,7 @@ import { OrderHistoryItem, CartItem } from '../types';
 import { TaxInvoiceModal } from '../components/TaxInvoiceModal';
 import { generateWeekdayOptions } from '../utils/sastTime';
 import { getCategoryHeroImage } from '../data/mockData';
+import { canRateOrder } from '../utils/complaints';
 
 interface OrdersScreenProps {
   onNavigateToMenu?: () => void;
@@ -64,6 +66,8 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onNavigateToMenu }) 
   const [selectedInvoice, setSelectedInvoice] = useState<OrderHistoryItem | null>(null);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [localRatings, setLocalRatings] = useState<Record<string, number>>({});
+  // Comment box per order: undefined means closed.
+  const [commentDrafts, setCommentDrafts] = useState<Record<string, string | undefined>>({});
 
   // Resolve the category hero image for any order line item
   const resolveItemCategoryImage = (item?: CartItem): string => {
@@ -133,17 +137,35 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onNavigateToMenu }) 
   };
 
   const handleStarPress = async (order: OrderHistoryItem, starNumber: number) => {
-    // Optimistically update rating immediately for instant touch responsiveness on mobile
+    const previous = localRatings[order.id];
+    // Shown at once for responsiveness, and undone if the server refuses it.
     setLocalRatings((prev) => ({ ...prev, [order.id]: starNumber }));
 
     try {
       await submitOrderRating(order.id, starNumber);
-      Alert.alert(
-        'Thank You!',
-        `You rated this meal ${starNumber} star${starNumber === 1 ? '' : 's'}. Your feedback has been shared directly with our culinary team.`
-      );
-    } catch {
-      Alert.alert('Rating Saved', `Your ${starNumber}-star rating has been recorded.`);
+    } catch (e: any) {
+      setLocalRatings((prev) => {
+        const next = { ...prev };
+        if (previous === undefined) delete next[order.id];
+        else next[order.id] = previous;
+        return next;
+      });
+      Alert.alert('Rating Not Saved', e?.message || 'Your rating could not be saved. Please try again.');
+    }
+  };
+
+  const handleSaveComment = async (order: OrderHistoryItem, stars: number) => {
+    const text = (commentDrafts[order.id] || '').trim();
+    if (stars < 1) {
+      Alert.alert('Choose a Rating', 'Tap the stars first, then add your comment.');
+      return;
+    }
+    try {
+      await submitOrderRating(order.id, stars, text);
+      setCommentDrafts((prev) => ({ ...prev, [order.id]: undefined }));
+      Alert.alert('Thank You', 'Your comment has been sent to the kitchen team.');
+    } catch (e: any) {
+      Alert.alert('Comment Not Saved', e?.message || 'Your comment could not be saved. Please try again.');
     }
   };
 
@@ -485,7 +507,7 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onNavigateToMenu }) 
                     {/* Action Section: Rating + Vertical Buttons (Reorder first, Tax Invoice below) */}
                     <View style={styles.cardActionsColumn}>
                       {/* Rating Stars Row (for Order History) */}
-                      {activeTab === 'history' && (
+                      {activeTab === 'history' && canRateOrder(order) && (
                         <View
                           style={[
                             styles.ratingSectionCard,
@@ -512,6 +534,61 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onNavigateToMenu }) 
                               </TouchableOpacity>
                             ))}
                           </View>
+
+                          {currentRating > 0 && (
+                            <Text style={[styles.ratingSaved, { color: theme.textSecondary }]}>
+                              Saved. Tap a different star to change it.
+                            </Text>
+                          )}
+
+                          {order.rating?.feedback && commentDrafts[order.id] === undefined ? (
+                            <Text style={[styles.ratingComment, { color: theme.textPrimary }]}>
+                              &quot;{order.rating.feedback}&quot;
+                            </Text>
+                          ) : null}
+
+                          {currentRating > 0 && commentDrafts[order.id] === undefined && (
+                            <TouchableOpacity
+                              onPress={() =>
+                                setCommentDrafts((prev) => ({ ...prev, [order.id]: order.rating?.feedback || '' }))
+                              }
+                              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                            >
+                              <Text style={[styles.ratingCommentLink, { color: theme.primary }]}>
+                                {order.rating?.feedback ? 'Edit your comment' : 'Add a comment for the kitchen (optional)'}
+                              </Text>
+                            </TouchableOpacity>
+                          )}
+
+                          {commentDrafts[order.id] !== undefined && (
+                            <View style={styles.ratingCommentBox}>
+                              <TextInput
+                                value={commentDrafts[order.id]}
+                                onChangeText={(t) => setCommentDrafts((prev) => ({ ...prev, [order.id]: t }))}
+                                placeholder="What did you like, or what could be better?"
+                                placeholderTextColor={theme.textMuted}
+                                multiline
+                                maxLength={1000}
+                                style={[
+                                  styles.ratingCommentInput,
+                                  { backgroundColor: theme.inputBackground, borderColor: theme.inputBorder, color: theme.textPrimary },
+                                ]}
+                              />
+                              <View style={styles.ratingCommentActions}>
+                                <TouchableOpacity
+                                  onPress={() => setCommentDrafts((prev) => ({ ...prev, [order.id]: undefined }))}
+                                >
+                                  <Text style={[styles.ratingCommentLink, { color: theme.textSecondary }]}>Cancel</Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity
+                                  onPress={() => handleSaveComment(order, currentRating)}
+                                  style={[styles.ratingCommentSend, { backgroundColor: theme.primary }]}
+                                >
+                                  <Text style={{ color: theme.textInverse, fontWeight: '700', fontSize: 12 }}>Send</Text>
+                                </TouchableOpacity>
+                              </View>
+                            </View>
+                          )}
                         </View>
                       )}
 
@@ -858,8 +935,10 @@ const styles = StyleSheet.create({
   },
   ratingSectionCard: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
+    rowGap: 6,
     paddingHorizontal: 12,
     paddingVertical: 10,
     borderRadius: 12,
@@ -868,6 +947,42 @@ const styles = StyleSheet.create({
   ratingLabel: {
     fontSize: 12,
     fontWeight: '700',
+  },
+  ratingSaved: {
+    width: '100%',
+    fontSize: 11,
+  },
+  ratingComment: {
+    width: '100%',
+    fontSize: 12,
+    fontStyle: 'italic',
+  },
+  ratingCommentLink: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  ratingCommentBox: {
+    width: '100%',
+    gap: 8,
+  },
+  ratingCommentInput: {
+    minHeight: 64,
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 10,
+    fontSize: 13,
+    textAlignVertical: 'top',
+  },
+  ratingCommentActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+    gap: 16,
+  },
+  ratingCommentSend: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 8,
   },
   starsRow: {
     flexDirection: 'row',

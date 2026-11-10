@@ -20,6 +20,7 @@ import {
   sendBroadcastMessageToDb,
   fetchAdminUsersFromDb,
   DbManagedUser,
+  isReachableCustomer,
 } from '../../services/supabaseDataService';
 import { getTodayIsoSAST } from '../../utils/adminMetrics';
 
@@ -49,7 +50,8 @@ export const AdminNotificationsTab: React.FC = () => {
   const [customerSearchQuery, setCustomerSearchQuery] = useState('');
   const [customerCompanyCategory, setCustomerCompanyCategory] = useState<string>('All Companies');
 
-  // Registered customers list (live from DB + order history + fallback)
+  // Customers who finished sign-up (have a company, not suspended). Accounts
+  // that only confirmed an email, staff and suspended users are left out.
   const [allCustomers, setAllCustomers] = useState<DbManagedUser[]>([]);
 
   // Sent History Sort Order ('newest' | 'oldest') & Filters
@@ -70,30 +72,10 @@ export const AdminNotificationsTab: React.FC = () => {
         setHistory(dbBroadcasts);
       }
 
-      // Merge dbUsers + unique customers from orderHistory so every known client is searchable
-      const mergedMap = new Map<string, DbManagedUser>();
-      for (const u of dbUsers) {
-        mergedMap.set(u.email.toLowerCase(), u);
-      }
-      for (const o of orderHistory) {
-        if (o.customerEmail && !mergedMap.has(o.customerEmail.toLowerCase())) {
-          mergedMap.set(o.customerEmail.toLowerCase(), {
-            id: o.userId || `ord_usr_${o.id}`,
-            fullName: o.customerName || o.customerEmail.split('@')[0],
-            email: o.customerEmail,
-            role: 'user',
-            companyName: o.companyName || 'Corporate Partner',
-            deliveryFloor: o.deliveryFloor || 'Reception',
-            isActive: true,
-            joinedDate: o.createdAt?.slice(0, 10) || '2026-08-01',
-          });
-        }
-      }
-      const list = Array.from(mergedMap.values());
+      const list = dbUsers.filter(isReachableCustomer);
       setAllCustomers(list);
-      if (list.length > 0 && !selectedCustomer) {
-        setSelectedCustomer(list[0]);
-      }
+      // Keep a chosen customer only while they are still reachable. Never pick one automatically.
+      setSelectedCustomer((prev) => (prev && list.some((u) => u.id === prev.id) ? prev : null));
     };
     loadData();
   }, [orderHistory]);
@@ -175,20 +157,20 @@ export const AdminNotificationsTab: React.FC = () => {
   // Calculate estimated recipients strictly from live database data
   const estimatedRecipients = useMemo(() => {
     if (audienceType === 'all') {
-      return allCustomers.filter((u) => u.role === 'user').length;
+      return allCustomers.length;
     }
     if (audienceType === 'company') {
-      return activeCompany?.activeUsersCount ?? 0;
+      return allCustomers.filter((u) => u.companyName === activeCompany?.companyName).length;
     }
     if (audienceType === 'customer') {
-      return 1;
+      return selectedCustomer ? 1 : 0;
     }
     // active order holders for selected date
     const ordersOnDate = orderHistory.filter(
       (o) => o.targetDeliveryDate === selectedDeliveryDate && o.status !== 'cancelled'
     );
     return new Set(ordersOnDate.map((o) => o.userId || o.customerEmail || o.id)).size;
-  }, [audienceType, activeCompany, selectedDeliveryDate, orderHistory, allCustomers]);
+  }, [audienceType, activeCompany, selectedDeliveryDate, orderHistory, allCustomers, selectedCustomer]);
 
   // Format audience label stored in DB
   const audienceLabel = useMemo(() => {
@@ -197,7 +179,7 @@ export const AdminNotificationsTab: React.FC = () => {
     if (audienceType === 'customer') {
       return selectedCustomer
         ? `User: ${selectedCustomer.fullName} (${selectedCustomer.email})`
-        : 'User: Direct Customer';
+        : 'No customer chosen';
     }
     return `Active Clients (${selectedDeliveryDate})`;
   }, [audienceType, activeCompany, selectedDeliveryDate, selectedCustomer]);

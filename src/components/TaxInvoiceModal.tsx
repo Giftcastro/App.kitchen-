@@ -16,6 +16,7 @@ import { useCart } from '../context/CartContext';
 import { OrderHistoryItem } from '../types';
 import { PdfWriter, sharePdf } from '../services/export';
 import { renderInvoicePageToPdf, AdminActiveOrderRow } from '../services/kitchenExports';
+import { useContactEmails } from '../services/contactEmails';
 
 interface TaxInvoiceModalProps {
   visible: boolean;
@@ -31,6 +32,7 @@ export const TaxInvoiceModal: React.FC<TaxInvoiceModalProps> = ({
   const { theme } = useTheme();
   const { currentUser } = useAuth();
   const { corporateAccounts } = useCart();
+  const contact = useContactEmails();
 
   if (!visible || !order) return null;
 
@@ -107,7 +109,10 @@ export const TaxInvoiceModal: React.FC<TaxInvoiceModalProps> = ({
               <View style={styles.detailBlock}>
                 <Text style={[styles.sectionHeading, { color: theme.primary }]}>SUPPLIER DETAILS</Text>
                 <Text style={[styles.boldText, { color: theme.textPrimary }]}>Your KitchenCO (Pty) Ltd</Text>
-                <Text style={[styles.metaText, { color: theme.textSecondary }]}>Billing: invoicesykc@csggroup.co.za · Support: supportykc@csggroup.co.za</Text>
+                <Text style={[styles.metaText, { color: theme.textSecondary }]}>{contact.billingInvoices === contact.helpSupport
+                    ? `Billing & support: ${contact.helpSupport}`
+                    : `Billing: ${contact.billingInvoices} · Support: ${contact.helpSupport}`}
+                </Text>
                 <Text style={[styles.metaText, { color: theme.textSecondary }]}>Web: www.yourkitchenco.co.za</Text>
               </View>
 

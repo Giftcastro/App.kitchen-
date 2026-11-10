@@ -1,6 +1,9 @@
 import { OrderHistoryItem, OrderStatus } from '../../types';
 import {
   addDaysIso,
+  endOfMonthIso,
+  horizonRange,
+  TimingHorizon,
   fulfilmentRate,
   getTodayIsoSAST,
   isActiveOrder,
@@ -107,5 +110,37 @@ describe('admin metrics', () => {
         order('unfulfilled', TODAY, [1], 1),
       ])
     ).toBe(75);
+  });
+});
+
+describe('Overview horizons', () => {
+  const TODAY_ISO = '2026-11-10';
+  const NEXT_DROP = '2026-11-11';
+  const orders = [
+    order('delivered', '2026-11-05', [1], 172),
+    order('out_for_delivery', '2026-11-10', [1], 172),
+    order('paid_scheduled', '2026-11-11', [1], 194.5),
+    order('paid_scheduled', '2026-12-02', [2], 300),
+  ];
+  const revenueFor = (h: TimingHorizon) => {
+    const { from, to } = horizonRange(h, TODAY_ISO, NEXT_DROP);
+    return sumRevenue(orders.filter((o) => o.targetDeliveryDate >= from && (to === null || o.targetDeliveryDate <= to)));
+  };
+
+  it('finds the last day of the month, including February and leap years', () => {
+    expect(endOfMonthIso('2026-11-10')).toBe('2026-11-30');
+    expect(endOfMonthIso('2026-02-03')).toBe('2026-02-28');
+    expect(endOfMonthIso('2028-02-03')).toBe('2028-02-29');
+    expect(endOfMonthIso('2026-12-31')).toBe('2026-12-31');
+  });
+
+  it('never shows more for a shorter horizon than for All Upcoming', () => {
+    const all = revenueFor('all_upcoming');
+    expect(all).toBe(666.5);
+    for (const h of ['today', 'next_drop', 'next_7_days', 'rest_of_month'] as TimingHorizon[]) {
+      expect(revenueFor(h)).toBeLessThanOrEqual(all);
+    }
+    expect(revenueFor('rest_of_month')).toBe(366.5);
+    expect(revenueFor('next_drop')).toBe(194.5);
   });
 });

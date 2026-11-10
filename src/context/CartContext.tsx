@@ -45,7 +45,9 @@ import {
   adminAddCompanyToDb,
   adminUpdateCompanyInDb,
   adminAddDomainToCompanyInDb,
+  fetchContactEmailsFromDb,
 } from '../services/supabaseDataService';
+import { setContactEmails } from '../services/contactEmails';
 
 const ORDER_HISTORY_STORAGE_KEY = '@kitchen_co_order_history_v3';
 const MENU_ITEMS_STORAGE_KEY = '@kitchen_co_menu_items_v3';
@@ -229,6 +231,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
             fetchCorporateAccountsFromDb(),
             ordersPromise,
             refreshBroadcasts(),
+            fetchContactEmailsFromDb().then(setContactEmails),
           ]);
 
           if (dbCats.length > 0) {
@@ -266,16 +269,21 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const refreshBroadcasts = async () => {
     try {
       const allMsgs = await fetchBroadcastMessagesFromDb();
-      const relevant = allMsgs.filter((msg) => {
-        if (currentUser?.role === 'admin' || currentUser?.role === 'chef') return true;
-        const aud = String(msg.targetAudience || 'all');
-        if (!aud || aud === 'all' || aud === 'All Customers' || aud === 'All Companies') return true;
-        if (currentUser?.companyName && aud.toLowerCase().includes(currentUser.companyName.toLowerCase())) return true;
-        if (currentUser?.email && aud.toLowerCase().includes(currentUser.email.toLowerCase())) return true;
-        if (currentUser?.fullName && aud.toLowerCase().includes(currentUser.fullName.toLowerCase())) return true;
-        if (aud.startsWith('Active')) return true;
-        return false;
-      });
+      // The database already returns only a customer's own messages. Staff can
+      // read every message, so their customer-view inbox keeps only KitchenCo
+      // messages and those for the company they are previewing; personal
+      // messages stay in Admin > Notifications.
+      const isStaff = currentUser?.role === 'admin' || currentUser?.role === 'chef';
+      const previewCompany = (currentUser?.companyName || '').trim().toLowerCase();
+      const relevant = isStaff
+        ? allMsgs.filter(
+            (msg) =>
+              msg.channel === 'kitchenco' ||
+              (msg.channel === 'company' &&
+                Boolean(previewCompany) &&
+                msg.targetAudience.trim().toLowerCase() === previewCompany)
+          )
+        : allMsgs;
       setBroadcastMessages(relevant);
 
       const readRaw = await AsyncStorage.getItem(READ_BROADCASTS_STORAGE_KEY);
@@ -543,10 +551,9 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const submitOrderRating = async (orderId: string, rating: number, feedback?: string) => {
-    if (isSupabaseConfigured()) {
-      submitOrderRatingInDb(orderId, rating, feedback).catch((err) =>
-        console.warn('Supabase submitOrderRating error:', err)
-      );
+    // Saved on the server first; the app only shows a rating the database accepted.
+    if (!isSupabaseConfigured() || !(await submitOrderRatingInDb(orderId, rating, feedback))) {
+      throw new Error('Your rating could not be saved. Please try again.');
     }
 
     const updated = orderHistory.map((ord) => {
@@ -889,7 +896,7 @@ const mustSave = async (saving: Promise<boolean>, what: string) => {
     const newAccount: CorporateAccount = {
       id: dbId || `corp_${Date.now()}`,
       companyName: name,
-      domains: [domain],
+      domains: domain ? [domain] : [],
       activeUsersCount: 0,
       locations: resolvedLocations,
       distanceKm,

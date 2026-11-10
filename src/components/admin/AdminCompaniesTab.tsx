@@ -18,6 +18,8 @@ import { useCart } from '../../context/CartContext';
 import { CorporateAccount } from '../../types';
 import { sendBroadcastMessageToDb } from '../../services/supabaseDataService';
 
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 interface ExtendedCompany extends CorporateAccount {
   isActive?: boolean;
   billingEmail?: string;
@@ -31,7 +33,6 @@ export const AdminCompaniesTab: React.FC = () => {
   const {
     corporateAccounts,
     addCorporateAccount,
-    updateCorporateAccountDiscount,
     updateCorporateAccountDetails,
     ensureCorporateAccountsLoaded,
     refreshBroadcasts,
@@ -57,8 +58,7 @@ export const AdminCompaniesTab: React.FC = () => {
     corporateAccounts.map((c) => ({
       ...c,
       isActive: c.isActive !== false,
-      billingEmail:
-        c.billingEmail || `accounts@${c.companyName.toLowerCase().replace(/[^a-z0-9]/g, '')}.co.za`,
+      billingEmail: c.billingEmail || '',
       mealSubsidyAmount: c.mealSubsidyAmount ?? 0.0,
       deliveryFeeMode: c.deliveryFeeMode || 'distance',
       flatFeeAmount: c.flatFeeAmount ?? 20.0,
@@ -73,10 +73,7 @@ export const AdminCompaniesTab: React.FC = () => {
           return {
             ...c,
             isActive: c.isActive ?? existing?.isActive ?? true,
-            billingEmail:
-              c.billingEmail ||
-              existing?.billingEmail ||
-              `accounts@${c.companyName.toLowerCase().replace(/[^a-z0-9]/g, '')}.co.za`,
+            billingEmail: c.billingEmail || '',
             mealSubsidyAmount: c.mealSubsidyAmount ?? existing?.mealSubsidyAmount ?? 0.0,
             deliveryFeeMode: c.deliveryFeeMode || existing?.deliveryFeeMode || 'distance',
             flatFeeAmount: c.flatFeeAmount ?? existing?.flatFeeAmount ?? 20.0,
@@ -100,7 +97,7 @@ export const AdminCompaniesTab: React.FC = () => {
   // Financials Modal
   const [isFinancialsModalOpen, setIsFinancialsModalOpen] = useState(false);
   const [editingCompany, setEditingCompany] = useState<ExtendedCompany | null>(null);
-  const [subsidyInput, setSubsidyInput] = useState('');
+  const [billingEmailInput, setBillingEmailInput] = useState('');
   const [discountTypeInput, setDiscountTypeInput] = useState<'percentage' | 'fixed_zar' | 'none'>('percentage');
   const [discountValInput, setDiscountValInput] = useState('');
 
@@ -113,6 +110,7 @@ export const AdminCompaniesTab: React.FC = () => {
   const [isAddCompanyModalOpen, setIsAddCompanyModalOpen] = useState(false);
   const [newCompanyName, setNewCompanyName] = useState('');
   const [newBillingEmail, setNewBillingEmail] = useState('');
+  const [newDomain, setNewDomain] = useState('');
   const [newLocations, setNewLocations] = useState<string[]>(['']);
   const [newDistanceKm, setNewDistanceKm] = useState('10.0');
 
@@ -123,65 +121,76 @@ export const AdminCompaniesTab: React.FC = () => {
   // Open Financials Modal
   const handleOpenFinancials = (company: ExtendedCompany) => {
     setEditingCompany(company);
-    setSubsidyInput(String(company.mealSubsidyAmount ?? 0));
-    setDiscountTypeInput((company.discountType as any) || 'percentage');
-    setDiscountValInput(String(company.discountValue ?? 10));
+    setBillingEmailInput(company.billingEmail || '');
+    setDiscountTypeInput(!company.discountValue ? 'none' : company.discountType === 'fixed_zar' ? 'fixed_zar' : 'percentage');
+    setDiscountValInput(String(company.discountValue ?? 0));
     setIsFinancialsModalOpen(true);
   };
 
-  // Save Financials & Broadcast Alert to Company members
+  // Saves the discount and billing email; tells the company's staff only if the discount changed.
   const handleSaveFinancials = async () => {
     if (!editingCompany) return;
-    const subsidy = parseFloat(subsidyInput) || 0;
-    const discountVal = parseFloat(discountValInput) || 0;
-
-    const updatedCompanies = companies.map((c) => {
-      if (c.id === editingCompany.id) {
-        return {
-          ...c,
-          mealSubsidyAmount: subsidy,
-          discountType: discountTypeInput === 'none' ? undefined : discountTypeInput,
-          discountValue: discountTypeInput === 'none' ? 0 : discountVal,
-        };
+    const discountVal = discountTypeInput === 'none' ? 0 : parseFloat(discountValInput);
+    if (discountTypeInput !== 'none') {
+      const max = discountTypeInput === 'percentage' ? 100 : 1000;
+      if (!Number.isFinite(discountVal) || discountVal <= 0 || discountVal > max) {
+        Alert.alert(
+          'Check the Discount',
+          discountTypeInput === 'percentage'
+            ? 'Enter a percentage above 0 and up to 100, or choose None.'
+            : 'Enter a Rand amount above 0, or choose None.'
+        );
+        return;
       }
-      return c;
-    });
+    }
+    const billing = billingEmailInput.trim();
+    if (billing && !EMAIL_PATTERN.test(billing)) {
+      Alert.alert('Check the Billing Email', 'Enter a valid email address, or leave it empty.');
+      return;
+    }
 
-    setCompanies(updatedCompanies);
-    setIsFinancialsModalOpen(false);
-
-    // Persist discount & financials to Supabase DB + CartContext
     const effectiveType = discountTypeInput === 'fixed_zar' ? 'fixed_zar' : 'percentage';
-    const effectiveVal = discountTypeInput === 'none' ? 0 : discountVal;
-    const financialsSaved = await saveOrRestore(async () => {
-      await updateCorporateAccountDiscount(editingCompany.id, effectiveType, effectiveVal);
-      await updateCorporateAccountDetails(editingCompany.id, {
-        mealSubsidyAmount: subsidy,
+    const discountChanged =
+      discountVal !== (editingCompany.discountValue || 0) ||
+      (discountVal > 0 && effectiveType !== (editingCompany.discountType || 'percentage'));
+
+    setIsFinancialsModalOpen(false);
+    const financialsSaved = await saveOrRestore(() =>
+      updateCorporateAccountDetails(editingCompany.id, {
         discountType: effectiveType,
-        discountValue: effectiveVal,
-      });
-    });
+        discountValue: discountVal,
+        billingEmail: billing,
+      })
+    );
     if (!financialsSaved) return;
+    setCompanies((prev) =>
+      prev.map((c) =>
+        c.id === editingCompany.id
+          ? { ...c, discountType: effectiveType, discountValue: discountVal, billingEmail: billing }
+          : c
+      )
+    );
 
     const discountSummary =
-      discountTypeInput === 'percentage'
-        ? `${discountVal}% order discount`
-        : discountTypeInput === 'fixed_zar'
-        ? `R${discountVal.toFixed(2)} order discount`
-        : 'no discount';
+      discountVal === 0
+        ? 'no corporate discount'
+        : effectiveType === 'percentage'
+        ? `${discountVal}% off the meals in each order`
+        : `R${discountVal.toFixed(2)} off the meals in each order`;
 
-    // Dispatch live broadcast alert to company members in Supabase
-    await sendBroadcastMessageToDb(
-      `Updated Corporate Meal Benefits — ${editingCompany.companyName}`,
-      `Per-Meal Subsidy: R${subsidy.toFixed(2)} • Corporate Discount: ${discountSummary}. Automatically applied at checkout.`,
-      editingCompany.companyName
-    );
-    await refreshBroadcasts();
+    if (discountChanged) {
+      await sendBroadcastMessageToDb(
+        'Your meal discount has changed',
+        `${editingCompany.companyName} now has ${discountSummary}. It applies automatically to new orders at checkout; orders already paid keep their price.`,
+        editingCompany.companyName
+      );
+      await refreshBroadcasts();
+    }
 
     Alert.alert(
-      'Financials Updated & Broadcast Dispatched 📢',
-      `Corporate benefit updated for ${editingCompany.companyName}:\n• Per-Meal Subsidy: R${subsidy.toFixed(2)}\n• Corporate Discount: ${discountSummary}\n\n✓ An alert notification has been sent to all registered staff members of ${editingCompany.companyName} announcing their updated meal benefits!`,
-      [{ text: 'OK' }]
+      'Saved',
+      `${editingCompany.companyName}: ${discountSummary}. Billing email: ${billing || 'not set'}.` +
+        (discountChanged ? "\n\nThe company's staff were sent an in-app message about the new discount." : '')
     );
   };
 
@@ -295,11 +304,28 @@ export const AdminCompaniesTab: React.FC = () => {
       Alert.alert('Error', 'Please enter a valid company name.');
       return;
     }
-    const cleanDomain = `${newCompanyName.toLowerCase().replace(/[^a-z0-9]/g, '')}.co.za`;
-    const validLocations = newLocations.map((l) => l.trim()).filter(Boolean);
-    const finalLocations = validLocations.length > 0 ? validLocations : ['Head Office Reception'];
-    const dist = parseFloat(newDistanceKm) || 12.0;
-    const billing = newBillingEmail.trim() || `accounts@${cleanDomain}`;
+    // Optional and for reference only: registration is open to any email (client decision).
+    // Never guessed from the name, so the record holds only what an admin typed.
+    const cleanDomain = newDomain.trim().toLowerCase().replace(/^@/, '');
+    if (cleanDomain && !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(cleanDomain)) {
+      Alert.alert('Check the Email Domain', 'Enter a domain such as discovery.co.za, or leave it empty.');
+      return;
+    }
+    const finalLocations = newLocations.map((l) => l.trim()).filter(Boolean);
+    if (finalLocations.length === 0) {
+      Alert.alert('Location Required', 'Enter at least one delivery location.');
+      return;
+    }
+    const dist = parseFloat(newDistanceKm);
+    if (!Number.isFinite(dist) || dist < 0) {
+      Alert.alert('Check the Distance', 'Enter the distance from the kitchen in km.');
+      return;
+    }
+    const billing = newBillingEmail.trim();
+    if (billing && !EMAIL_PATTERN.test(billing)) {
+      Alert.alert('Check the Billing Email', 'Enter a valid email address, or leave it empty.');
+      return;
+    }
 
     let created;
     try {
@@ -332,6 +358,7 @@ export const AdminCompaniesTab: React.FC = () => {
     setIsAddCompanyModalOpen(false);
     setNewCompanyName('');
     setNewBillingEmail('');
+    setNewDomain('');
     setNewLocations(['']);
     setNewDistanceKm('10.0');
     Alert.alert(
@@ -381,9 +408,7 @@ export const AdminCompaniesTab: React.FC = () => {
             ? company.discountType === 'fixed_zar'
               ? `R${company.discountValue} Off`
               : `${company.discountValue}% Off`
-            : company.mealSubsidyAmount
-            ? `R${company.mealSubsidyAmount} Subsidy`
-            : 'Standard Rate';
+            : 'No discount';
 
           return (
             <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
@@ -439,17 +464,17 @@ export const AdminCompaniesTab: React.FC = () => {
               {isExpanded && (
                 <View style={[styles.expandedContent, { borderTopColor: theme.surfaceBorder }]}>
                   <Text style={[styles.billingEmail, { color: theme.textSecondary }]}>
-                    📧 Billing: {company.billingEmail || `accounts@${company.companyName.toLowerCase().replace(/[^a-z0-9]/g, '')}.co.za`}
+                    📧 Billing: {company.billingEmail || 'Not set (add it under Financials)'}
+                  </Text>
+                  <Text style={[styles.billingEmail, { color: theme.textSecondary }]}>
+                    🌐 Email domains (reference only): {company.domains.length > 0 ? company.domains.map((d) => `@${d}`).join(', ') : 'None recorded'}
+                  </Text>
+                  <Text style={[styles.billingEmail, { color: theme.textSecondary }]}>
+                    👥 {company.activeUsersCount} registered {company.activeUsersCount === 1 ? 'customer' : 'customers'}
                   </Text>
 
                   {/* Financials & Delivery Information Banner */}
                   <View style={[styles.benefitBanner, { backgroundColor: theme.chipBg }]}>
-                    <View style={styles.benefitCol}>
-                      <Text style={[styles.benefitLabel, { color: theme.textSecondary }]}>Company Subsidy:</Text>
-                      <Text style={[styles.benefitValue, { color: theme.primary }]}>
-                        R {(company.mealSubsidyAmount || 0).toFixed(2)} / meal
-                      </Text>
-                    </View>
                     <View style={styles.benefitCol}>
                       <Text style={[styles.benefitLabel, { color: theme.textSecondary }]}>Corporate Discount:</Text>
                       <Text style={[styles.benefitValue, { color: theme.brandGold }]}>
@@ -567,16 +592,21 @@ export const AdminCompaniesTab: React.FC = () => {
               {editingCompany?.companyName}
             </Text>
 
-            {/* Per Meal Subsidy Input */}
+            <Text style={[styles.modalSub, { color: theme.textMuted }]}>
+              The discount comes off the meals in each new order, not the delivery fee. Orders already paid keep their price.
+            </Text>
+
+            {/* Billing contact */}
             <View style={styles.inputGroup}>
               <Text style={[styles.inputLabel, { color: theme.brandGold }]}>
-                Per-Meal Subsidy (Rand covered by company):
+                Company Billing Email:
               </Text>
               <TextInput
-                value={subsidyInput}
-                onChangeText={setSubsidyInput}
-                keyboardType="decimal-pad"
-                placeholder="25.00"
+                value={billingEmailInput}
+                onChangeText={setBillingEmailInput}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                placeholder="accounts@company.co.za"
                 placeholderTextColor={theme.textMuted}
                 style={[styles.inputField, { backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.surfaceBorder }]}
               />
@@ -634,7 +664,7 @@ export const AdminCompaniesTab: React.FC = () => {
                 style={[styles.modalSaveBtn, { backgroundColor: theme.primary }]}
               >
                 <Text style={{ color: theme.textInverse, fontWeight: '800', fontSize: 12 }}>
-                  Save &amp; Broadcast
+                  Save
                 </Text>
               </TouchableOpacity>
             </View>
@@ -767,7 +797,7 @@ export const AdminCompaniesTab: React.FC = () => {
                 <View style={{ flex: 1 }}>
                   <Text style={[styles.feeOptionTitle, { color: theme.textPrimary }]}>3. Distance Tiers (Default)</Text>
                   <Text style={[styles.feeOptionDesc, { color: theme.textSecondary }]}>
-                    Tiered pricing: 0-15km (R100), 15-20km (R140), 20-30km (R200)
+                    Tiered pricing: up to 15 km R100, up to 20 km R140, up to 30 km R200, over 30 km R350
                   </Text>
                 </View>
                 {selectedFeeMode === 'distance' && (
@@ -911,6 +941,19 @@ export const AdminCompaniesTab: React.FC = () => {
                   value={newCompanyName}
                   onChangeText={setNewCompanyName}
                   placeholder="e.g. Discovery Health Sandton"
+                  placeholderTextColor={theme.textMuted}
+                  style={[styles.inputField, { backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.surfaceBorder }]}
+                />
+              </View>
+
+              <View style={styles.inputGroup}>
+                <Text style={[styles.inputLabel, { color: theme.brandGold }]}>Company Email Domain (optional, reference only):</Text>
+                <TextInput
+                  value={newDomain}
+                  onChangeText={setNewDomain}
+                  placeholder="e.g. discovery.co.za"
+                  autoCapitalize="none"
+                  keyboardType="email-address"
                   placeholderTextColor={theme.textMuted}
                   style={[styles.inputField, { backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.surfaceBorder }]}
                 />

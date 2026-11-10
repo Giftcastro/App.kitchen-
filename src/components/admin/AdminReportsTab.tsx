@@ -6,6 +6,7 @@ import {
   ScrollView,
   TouchableOpacity,
   Alert,
+  Linking,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../theme/ThemeContext';
@@ -15,8 +16,9 @@ import { XlsxWriter, shareXlsx } from '../../services/export';
 import {
   CustomerComplaint,
   fetchComplaintsFromDb,
-  resolveComplaintInDb,
+  setComplaintStatusInDb,
 } from '../../services/supabaseDataService';
+import { complaintCategoryLabel } from '../../utils/complaints';
 import {
   ReportTimeframe,
   addDaysIso,
@@ -44,18 +46,36 @@ export const AdminReportsTab: React.FC = () => {
   const { currentUser } = useAuth();
   const isAdmin = currentUser?.role === 'admin';
   const [complaints, setComplaints] = useState<CustomerComplaint[]>([]);
+  const [complaintFilter, setComplaintFilter] = useState<'open' | 'resolved' | 'all'>('open');
 
+  // Reloaded whenever Issues is opened, so new complaints appear without leaving the portal.
   useEffect(() => {
-    fetchComplaintsFromDb().then(setComplaints);
-  }, []);
+    if (activeTab === 'complaints' || complaints.length === 0) {
+      fetchComplaintsFromDb().then(setComplaints);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab]);
 
-  const handleResolveComplaint = async (id: string) => {
-    if (!(await resolveComplaintInDb(id))) {
-      Alert.alert('Not Saved', 'The complaint could not be updated. Please try again.');
+  const handleComplaintStatus = async (id: string, status: 'open' | 'resolved') => {
+    if (!(await setComplaintStatusInDb(id, status))) {
+      Alert.alert('Not Saved', 'The complaint could not be updated. Only an admin can change it.');
       return;
     }
     setComplaints(await fetchComplaintsFromDb());
   };
+
+  const emailCustomer = (c: CustomerComplaint) => {
+    const subject = encodeURIComponent(`Your Kitchen Co. complaint ${c.ticketRef}`);
+    Linking.openURL(`mailto:${c.customerEmail}?subject=${subject}`).catch(() =>
+      Alert.alert('No Email App', `Please email ${c.customerEmail} and quote ${c.ticketRef}.`)
+    );
+  };
+
+  const orderNumberById = useMemo(
+    () => new Map(orderHistory.map((o) => [o.id, o.orderNumber])),
+    [orderHistory]
+  );
+  const visibleComplaints = complaints.filter((c) => complaintFilter === 'all' || c.status === complaintFilter);
 
   // Paid orders whose delivery date falls in the chosen period.
   const periodOrders = useMemo(
@@ -139,6 +159,10 @@ export const AdminReportsTab: React.FC = () => {
       ? ratedOrders.reduce((sum, o) => sum + (o.rating?.rating || 0), 0) / ratedOrders.length
       : null;
   const openComplaints = complaints.filter((c) => c.status === 'open').length;
+  const starCounts = [5, 4, 3, 2, 1].map((stars) => ({
+    stars,
+    count: ratedOrders.filter((o) => o.rating?.rating === stars).length,
+  }));
 
   // Export report summary
   const handleExportReport = async () => {
@@ -365,26 +389,58 @@ export const AdminReportsTab: React.FC = () => {
             <Text style={[styles.chartHeading, { color: theme.textPrimary }]}>Customer Ratings</Text>
             <Text style={[styles.chartSub, { color: theme.textSecondary }]}>
               {averageRating === null
-                ? 'No ratings for deliveries in this period yet.'
-                : `Average ${averageRating.toFixed(1)} of 5 from ${ratedOrders.length} rated order(s) in this period.`}
+                ? `No ratings for deliveries in ${timeframe.toLowerCase()}. Customers rate a meal from the Orders screen once it is marked Delivered.`
+                : `Average ${averageRating.toFixed(1)} of 5 from ${ratedOrders.length} rated order(s), ${timeframe.toLowerCase()}. Ratings of 2 stars or less are highlighted.`}
             </Text>
-            <View style={styles.barsList}>
-              {ratedOrders.map((o) => (
-                <View key={o.id} style={styles.barItem}>
-                  <View style={styles.barLabelRow}>
-                    <Text style={[styles.barName, { color: theme.textPrimary }]}>
-                      {o.customerName || 'Anonymised customer'}{o.companyName ? ` · ${o.companyName}` : ''}
-                    </Text>
-                    <Text style={[styles.barAmount, { color: theme.brandGold }]}>{'★'.repeat(o.rating?.rating || 0)}</Text>
+
+            {ratedOrders.length > 0 && (
+              <View style={[styles.barsList, { marginBottom: 12 }]}>
+                {starCounts.map(({ stars, count }) => (
+                  <View key={stars} style={styles.barLabelRow}>
+                    <Text style={{ width: 70, fontSize: 12, color: theme.brandGold }}>{'★'.repeat(stars)}</Text>
+                    <View style={[styles.barTrack, { flex: 1, marginHorizontal: 8, backgroundColor: theme.chipBg }]}>
+                      <View
+                        style={[
+                          styles.barFill,
+                          { width: `${(count / ratedOrders.length) * 100}%`, backgroundColor: stars <= 2 ? '#E53935' : theme.brandGold },
+                        ]}
+                      />
+                    </View>
+                    <Text style={{ width: 24, textAlign: 'right', fontSize: 12, color: theme.textPrimary }}>{count}</Text>
                   </View>
-                  <Text style={{ fontSize: 11, color: theme.textSecondary }}>
-                    {o.deliveryDateFormatted} · {o.items.map((i) => `${i.quantity}x ${i.menuItem.name}`).join(', ')}
-                  </Text>
-                  {o.rating?.feedback ? (
-                    <Text style={{ fontSize: 12, color: theme.textPrimary }}>&quot;{o.rating.feedback}&quot;</Text>
-                  ) : null}
-                </View>
-              ))}
+                ))}
+              </View>
+            )}
+
+            <View style={styles.barsList}>
+              {ratedOrders.map((o) => {
+                const stars = o.rating?.rating || 0;
+                const isLow = stars <= 2;
+                return (
+                  <View
+                    key={o.id}
+                    style={[
+                      styles.barItem,
+                      isLow && { borderLeftWidth: 3, borderLeftColor: '#E53935', paddingLeft: 8 },
+                    ]}
+                  >
+                    <View style={styles.barLabelRow}>
+                      <Text style={[styles.barName, { color: theme.textPrimary }]}>
+                        {o.customerName || 'Anonymised customer'}{o.companyName ? ` · ${o.companyName}` : ''}
+                      </Text>
+                      <Text style={[styles.barAmount, { color: isLow ? '#E53935' : theme.brandGold }]}>
+                        {'★'.repeat(stars)}{'☆'.repeat(5 - stars)} {stars}/5
+                      </Text>
+                    </View>
+                    <Text style={{ fontSize: 11, color: theme.textSecondary }}>
+                      {o.orderNumber} · {o.deliveryDateFormatted} · {o.items.map((i) => `${i.quantity}x ${i.menuItem.name}`).join(', ')}
+                    </Text>
+                    <Text style={{ fontSize: 12, color: o.rating?.feedback ? theme.textPrimary : theme.textMuted }}>
+                      {o.rating?.feedback ? `"${o.rating.feedback}"` : 'No comment left'}
+                    </Text>
+                  </View>
+                );
+              })}
             </View>
           </View>
         </View>
@@ -395,29 +451,83 @@ export const AdminReportsTab: React.FC = () => {
           <View style={[styles.chartCard, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
             <Text style={[styles.chartHeading, { color: theme.textPrimary }]}>Customer Complaints</Text>
             <Text style={[styles.chartSub, { color: theme.textSecondary }]}>
-              {openComplaints} open · {complaints.length} in total
+              {openComplaints} open · {complaints.length} in total. Customers send these from Profile, Report a Problem.
+              {isAdmin ? ' Contact the customer, then mark it resolved.' : ' Only an admin can mark one resolved.'}
             </Text>
-            <View style={styles.barsList}>
-              {complaints.map((c) => (
-                <View key={c.id} style={styles.barItem}>
-                  <View style={styles.barLabelRow}>
-                    <Text style={[styles.barName, { color: theme.textPrimary }]}>{c.ticketRef} · {c.customerName}</Text>
-                    <Text style={[styles.barAmount, { color: c.status === 'open' ? '#E53935' : '#43A047' }]}>
-                      {c.status === 'open' ? 'Open' : 'Resolved'}
-                    </Text>
-                  </View>
-                  <Text style={{ fontSize: 11, color: theme.textSecondary }}>
-                    {new Date(c.createdAt).toLocaleString('en-ZA')} · {c.category}
-                    {c.companyName ? ` · ${c.companyName}` : ''}{c.customerEmail ? ` · ${c.customerEmail}` : ''}
+
+            <View style={{ flexDirection: 'row', gap: 6, marginBottom: 10 }}>
+              {(['open', 'resolved', 'all'] as const).map((f) => (
+                <TouchableOpacity
+                  key={f}
+                  onPress={() => setComplaintFilter(f)}
+                  style={[
+                    styles.timeframePill,
+                    complaintFilter === f
+                      ? { backgroundColor: theme.primary, borderColor: theme.primary }
+                      : { backgroundColor: theme.surface, borderColor: theme.surfaceBorder },
+                  ]}
+                >
+                  <Text style={{ fontSize: 11, fontWeight: '700', color: complaintFilter === f ? theme.textInverse : theme.textPrimary }}>
+                    {f === 'open' ? `Open (${openComplaints})` : f === 'resolved' ? 'Resolved' : 'All'}
                   </Text>
-                  <Text style={{ fontSize: 12, color: theme.textPrimary }}>{c.body}</Text>
-                  {isAdmin && c.status === 'open' && (
-                    <TouchableOpacity onPress={() => handleResolveComplaint(c.id)} style={{ marginTop: 4 }}>
-                      <Text style={{ fontSize: 12, fontWeight: '700', color: theme.primary }}>Mark Resolved</Text>
-                    </TouchableOpacity>
-                  )}
-                </View>
+                </TouchableOpacity>
               ))}
+            </View>
+
+            {visibleComplaints.length === 0 && (
+              <Text style={{ fontSize: 12, color: theme.textMuted }}>
+                {complaintFilter === 'open' ? 'No open complaints.' : 'Nothing to show.'}
+              </Text>
+            )}
+
+            <View style={styles.barsList}>
+              {visibleComplaints.map((c) => {
+                const orderNumber = c.orderId ? orderNumberById.get(c.orderId) : null;
+                return (
+                  <View key={c.id} style={styles.barItem}>
+                    <View style={styles.barLabelRow}>
+                      <Text style={[styles.barName, { color: theme.textPrimary }]}>
+                        {complaintCategoryLabel(c.category)} · {c.customerName}
+                      </Text>
+                      <Text style={[styles.barAmount, { color: c.status === 'open' ? '#E53935' : '#43A047' }]}>
+                        {c.status === 'open' ? 'Open' : 'Resolved'}
+                      </Text>
+                    </View>
+                    <Text style={{ fontSize: 11, color: theme.textSecondary }}>
+                      {c.ticketRef} · {new Date(c.createdAt).toLocaleString('en-ZA')}
+                      {c.companyName ? ` · ${c.companyName}` : ''}
+                    </Text>
+                    <Text style={{ fontSize: 11, color: theme.textSecondary }}>
+                      {orderNumber ? `Order ${orderNumber}` : c.orderId ? 'Order no longer listed' : 'Not about one order'}
+                      {c.status === 'resolved' && c.resolvedAt ? ` · Resolved ${new Date(c.resolvedAt).toLocaleString('en-ZA')}` : ''}
+                    </Text>
+                    <Text style={{ fontSize: 12, color: theme.textPrimary, marginTop: 2 }}>{c.body}</Text>
+                    <Text style={{ fontSize: 11, marginTop: 2, color: c.alertSentAt ? theme.textMuted : '#E53935' }}>
+                      {c.alertSentAt
+                        ? `Team emailed ${new Date(c.alertSentAt).toLocaleString('en-ZA')}${c.alertStatus ? ` (${c.alertStatus.replace(/^sent to /, 'to ')})` : ''}`
+                        : c.alertStatus
+                        ? `Team email ${c.alertStatus}. Retried every 15 minutes for 7 days.`
+                        : 'Team email pending'}
+                    </Text>
+                    <View style={{ flexDirection: 'row', gap: 16, marginTop: 6 }}>
+                      {c.customerEmail ? (
+                        <TouchableOpacity onPress={() => emailCustomer(c)}>
+                          <Text style={{ fontSize: 12, fontWeight: '700', color: theme.primary }}>Email customer</Text>
+                        </TouchableOpacity>
+                      ) : null}
+                      {isAdmin && (
+                        <TouchableOpacity
+                          onPress={() => handleComplaintStatus(c.id, c.status === 'open' ? 'resolved' : 'open')}
+                        >
+                          <Text style={{ fontSize: 12, fontWeight: '700', color: c.status === 'open' ? '#43A047' : theme.textSecondary }}>
+                            {c.status === 'open' ? 'Mark resolved' : 'Reopen'}
+                          </Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                  </View>
+                );
+              })}
             </View>
           </View>
         </View>

@@ -28,8 +28,8 @@ import {
   wrapPdfText,
   sharePdf,
   shareXlsx,
-  INVOICE_SUPPORT_EMAIL,
 } from './export';
+import { getContactEmails } from './contactEmails';
 import { OrderHistoryItem, CartItem } from '../types';
 
 export interface AdminActiveOrderRow {
@@ -546,7 +546,7 @@ export function renderInvoicePageToPdf(pdf: PdfWriter, row: AdminActiveOrderRow,
   const qX = leftX + halfW + 10;
   pdf.textAt(qX, curY + 16, 'QUERIES', 7.5, 'Bold', PDF_COLORS.midGrey);
   pdf.textAt(qX, curY + 32, 'Billing, orders & deliveries:', 9, 'Normal', PDF_COLORS.black);
-  pdf.textAt(qX, curY + 46, INVOICE_SUPPORT_EMAIL, 9.5, 'Bold', PDF_COLORS.black);
+  pdf.textAt(qX, curY + 46, getContactEmails().helpSupport, 9.5, 'Bold', PDF_COLORS.black);
 
   curY += footerBoxH + 16;
   pdf.textAt(
@@ -1707,7 +1707,7 @@ export class KitchenExports {
         pdf.textAt(
           leftX,
           PAGE_H - 28,
-          `Your KitchenCO \xB7 Delivery report \xB7 ${dateSlash} \xB7 queries: ${INVOICE_SUPPORT_EMAIL}`,
+          `Your KitchenCO \xB7 Delivery report \xB7 ${dateSlash} \xB7 queries: ${getContactEmails().helpSupport}`,
           7.5,
           'Normal',
           PDF_COLORS.midGrey
@@ -1955,7 +1955,7 @@ export class KitchenExports {
       pdf.textAt(
         leftX,
         signTop + 62,
-        `Your KitchenCO \xB7 Paid via PayFast \xB7 Queries: ${INVOICE_SUPPORT_EMAIL} - please quote invoice ${rec.orderNo}`,
+        `Your KitchenCO \xB7 Paid via PayFast \xB7 Queries: ${getContactEmails().helpSupport} - please quote invoice ${rec.orderNo}`,
         7.5,
         'Normal',
         PDF_COLORS.midGrey

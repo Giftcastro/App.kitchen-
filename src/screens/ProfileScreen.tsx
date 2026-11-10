@@ -21,6 +21,8 @@ import { useCart } from '../context/CartContext';
 import { BrandTheme, BroadcastNotification } from '../types';
 import { FloorPickerModal } from '../components/FloorPickerModal';
 import { submitComplaintToDb } from '../services/supabaseDataService';
+import { useContactEmails } from '../services/contactEmails';
+import { COMPLAINT_CATEGORIES, ComplaintCategory, complaintEligibleOrders } from '../utils/complaints';
 import { CancellationPolicyModal } from '../components/CancellationPolicyModal';
 
 interface ProfileScreenProps {
@@ -60,6 +62,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   } = useCart();
 
   const isAdminOrStaff = currentUser?.role === 'admin' || currentUser?.role === 'chef';
+  const contact = useContactEmails();
 
   // Modals
   const [isAvatarModalOpen, setIsAvatarModalOpen] = useState<boolean>(false);
@@ -77,9 +80,19 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [messageChannel, setMessageChannel] = useState<'kitchenco' | 'company' | 'me'>('kitchenco');
 
   // Complaint Form
-  const [complaintType, setComplaintType] = useState<'order_not_arrived' | 'cancellation' | 'quality_issue'>('order_not_arrived');
-  const [selectedOrderId, setSelectedOrderId] = useState<string>(orderHistory[0]?.id || '');
+  const [complaintType, setComplaintType] = useState<ComplaintCategory | 'cancellation'>('order_not_arrived');
+  const complaintOrders = useMemo(() => complaintEligibleOrders(orderHistory), [orderHistory]);
+  // '' means the complaint is not about one order.
+  const [selectedOrderId, setSelectedOrderId] = useState<string>('');
   const [complaintBody, setComplaintBody] = useState<string>('');
+  const [isSubmittingComplaint, setIsSubmittingComplaint] = useState<boolean>(false);
+
+  const openComplaintForm = () => {
+    setComplaintType('order_not_arrived');
+    setSelectedOrderId(complaintOrders[0]?.id || '');
+    setComplaintBody('');
+    setIsComplaintModalOpen(true);
+  };
 
   // Dynamic corporate floor configuration
   const userCompany =
@@ -121,26 +134,16 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         );
       }
       if (messageChannel === 'company') {
-        if (!userCompany?.companyName) return m.channel === 'company';
         return (
-          audLower.includes(userCompany.companyName.toLowerCase()) ||
-          (m.channel === 'company' && audLower === userCompany.companyName.toLowerCase())
+          m.channel === 'company' &&
+          Boolean(userCompany?.companyName) &&
+          audLower === (userCompany?.companyName || '').toLowerCase()
         );
       }
-      if (messageChannel === 'me') {
-        const userEmailLower = (currentUser?.email || '').toLowerCase();
-        const userNameLower = (currentUser?.fullName || '').toLowerCase();
-        return (
-          m.channel === 'me' ||
-          audLower.startsWith('active') ||
-          audLower.startsWith('user:') ||
-          (Boolean(userEmailLower) && audLower.includes(userEmailLower)) ||
-          (Boolean(userNameLower) && audLower.includes(userNameLower))
-        );
-      }
-      return true;
+      // Personal: the database returns only this customer's own messages.
+      return !isAdminOrStaff && m.channel === 'me';
     });
-  }, [broadcastMessages, messageChannel, userCompany, currentUser]);
+  }, [broadcastMessages, messageChannel, userCompany, isAdminOrStaff]);
 
   // Avatar helper
   const selectedAvatar = AVATARS.find((a) => a.id === currentUser?.avatarId) || AVATARS[0];
@@ -153,11 +156,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const handleSupportContact = () => {
     Alert.alert(
       'Kitchen Co. Support Desk',
-      'Sandton Central Culinary Concierge:\n\nEmail: supportykc@csggroup.co.za\nTel: +27 11 883 0000',
+      `Sandton Central Culinary Concierge:\n\nEmail: ${contact.helpSupport}\nTel: +27 11 883 0000`,
       [
         {
           text: 'Send Email',
-          onPress: () => Linking.openURL('mailto:supportykc@csggroup.co.za?subject=Kitchen%20Co%20Inquiry'),
+          onPress: () => Linking.openURL(`mailto:${contact.helpSupport}?subject=Kitchen%20Co%20Inquiry`),
         },
         { text: 'Cancel', style: 'cancel' },
       ]
@@ -172,12 +175,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     }
 
     if (!complaintBody.trim()) {
-      Alert.alert('Details Required', 'Please describe the issue so our kitchen operations team can investigate.');
+      Alert.alert('Details Required', 'Please describe what happened so the kitchen team can look into it.');
       return;
     }
 
-    if (!currentUser?.id) return;
-    const ticketRef = await submitComplaintToDb(currentUser.id, complaintType, complaintBody, orderHistory[0]?.id);
+    if (!currentUser?.id || isSubmittingComplaint) return;
+    setIsSubmittingComplaint(true);
+    const ticketRef = await submitComplaintToDb(currentUser.id, complaintType, complaintBody, selectedOrderId || undefined);
+    setIsSubmittingComplaint(false);
     if (!ticketRef) {
       Alert.alert('Not Sent', 'Your complaint could not be saved. Please try again.');
       return;
@@ -185,8 +190,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     setIsComplaintModalOpen(false);
     setComplaintBody('');
     Alert.alert(
-      'Complaint Ticket Lodged',
-      `Ticket reference ${ticketRef} has been assigned.\nOur culinary dispatch officer will contact you directly at ${currentUser?.email} (CC: supportykc@csggroup.co.za).`,
+      'Complaint Received',
+      `Your reference is ${ticketRef}.\nThe kitchen team will contact you at ${currentUser?.email}. You can also email ${contact.helpSupport} and quote this reference.`,
       [{ text: 'OK' }]
     );
   };
@@ -334,13 +339,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             <View style={styles.fieldLeft}>
               <Ionicons name="pricetag-outline" size={18} color={theme.primary} />
               <View style={{ marginLeft: 10, flex: 1, minWidth: 0 }}>
-                <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Meal Subsidy Benefit</Text>
+                <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Company Meal Discount</Text>
                 <Text style={[styles.fieldValue, { color: theme.primary, fontWeight: '700' }]}>
                   {userCompany?.discountValue
                     ? userCompany.discountType === 'fixed_zar'
-                      ? `R${userCompany.discountValue.toFixed(2)} off per order`
-                      : `${userCompany.discountValue}% corporate discount applied`
-                    : `R${(userCompany?.mealSubsidyAmount ?? 25).toFixed(2)} covered per meal by company`}
+                      ? `R${userCompany.discountValue.toFixed(2)} off the meals in each order`
+                      : `${userCompany.discountValue}% off the meals in each order`
+                    : 'No company discount'}
                 </Text>
               </View>
             </View>
@@ -448,16 +453,16 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         <Text style={[styles.sectionTitle, { color: theme.textSecondary }]}>SUPPORT &amp; COMPLAINTS</Text>
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
           <TouchableOpacity
-            onPress={() => setIsComplaintModalOpen(true)}
+            onPress={openComplaintForm}
             style={styles.menuNavRow}
             activeOpacity={0.7}
           >
             <View style={styles.fieldLeft}>
               <Ionicons name="document-text-outline" size={18} color="#D53220" />
               <View style={{ marginLeft: 10, flex: 1, minWidth: 0 }}>
-                <Text style={[styles.menuNavTitle, { color: theme.textPrimary }]}>File a Complaint / Report Issue</Text>
+                <Text style={[styles.menuNavTitle, { color: theme.textPrimary }]}>Report a Problem</Text>
                 <Text style={[styles.menuNavSubtitle, { color: theme.textSecondary }]}>
-                  Order not arrived, missing meal, or delivery inquiry
+                  Order not arrived, missing or wrong meal, food quality, anything else
                 </Text>
               </View>
             </View>
@@ -495,7 +500,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               <View style={{ marginLeft: 10, flex: 1, minWidth: 0 }}>
                 <Text style={[styles.menuNavTitle, { color: theme.textPrimary }]}>Contact Kitchen Desk</Text>
                 <Text style={[styles.menuNavSubtitle, { color: theme.textSecondary }]}>
-                  supportykc@csggroup.co.za • +27 11 883 0000
+                  {contact.helpSupport} • +27 11 883 0000
                 </Text>
               </View>
             </View>
@@ -599,15 +604,23 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 </Text>
               </TouchableOpacity>
 
-              <TouchableOpacity
-                onPress={() => setMessageChannel('me')}
-                style={[styles.channelBtn, messageChannel === 'me' && [styles.channelBtnActive, { backgroundColor: theme.primary }]]}
-              >
-                <Text style={[styles.channelBtnText, { color: messageChannel === 'me' ? theme.textInverse : theme.textSecondary }]}>
-                  Me (Personal)
-                </Text>
-              </TouchableOpacity>
+              {!isAdminOrStaff && (
+                <TouchableOpacity
+                  onPress={() => setMessageChannel('me')}
+                  style={[styles.channelBtn, messageChannel === 'me' && [styles.channelBtnActive, { backgroundColor: theme.primary }]]}
+                >
+                  <Text style={[styles.channelBtnText, { color: messageChannel === 'me' ? theme.textInverse : theme.textSecondary }]}>
+                    Me (Personal)
+                  </Text>
+                </TouchableOpacity>
+              )}
             </View>
+
+            {isAdminOrStaff && (
+              <Text style={{ marginTop: 8, fontSize: 11, color: theme.textMuted }}>
+                Admin preview shows KitchenCo messages and those for the company you pick. Messages to one customer stay private; see them in Admin › Notifications.
+              </Text>
+            )}
 
             {/* Admin-Only Company Simulation Bar inside Messages Modal */}
             {isAdminOrStaff && messageChannel === 'company' && (
@@ -676,27 +689,34 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         <View style={styles.modalOverlayBottom}>
           <View style={[styles.modalSheet, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
             <View style={styles.sheetHeaderRow}>
-              <Text style={[styles.sheetTitle, { color: theme.textPrimary }]}>File a Complaint / Report</Text>
+              <Text style={[styles.sheetTitle, { color: theme.textPrimary }]}>Report a Problem</Text>
               <TouchableOpacity onPress={() => setIsComplaintModalOpen(false)} style={styles.sheetCloseBtn}>
                 <Ionicons name="close" size={20} color={theme.textPrimary} />
               </TouchableOpacity>
             </View>
 
             <ScrollView showsVerticalScrollIndicator={false}>
-              <Text style={[styles.formLabel, { color: theme.textSecondary }]}>Problem Category</Text>
+              <Text style={[styles.formLabel, { color: theme.textSecondary }]}>1. What went wrong?</Text>
               <View style={styles.complaintOptionsRow}>
-                <TouchableOpacity
-                  onPress={() => setComplaintType('order_not_arrived')}
-                  style={[
-                    styles.complaintTypeBtn,
-                    {
-                      backgroundColor: complaintType === 'order_not_arrived' ? theme.primaryMuted : theme.chipBg,
-                      borderColor: complaintType === 'order_not_arrived' ? theme.primary : theme.surfaceBorder,
-                    },
-                  ]}
-                >
-                  <Text style={[styles.complaintTypeBtnText, { color: theme.textPrimary }]}>Order Not Arrived</Text>
-                </TouchableOpacity>
+                {COMPLAINT_CATEGORIES.map((c) => (
+                  <TouchableOpacity
+                    key={c.key}
+                    onPress={() => {
+                      setComplaintType(c.key);
+                      if (!c.needsOrder) setSelectedOrderId('');
+                      else if (!selectedOrderId) setSelectedOrderId(complaintOrders[0]?.id || '');
+                    }}
+                    style={[
+                      styles.complaintTypeBtn,
+                      {
+                        backgroundColor: complaintType === c.key ? theme.primaryMuted : theme.chipBg,
+                        borderColor: complaintType === c.key ? theme.primary : theme.surfaceBorder,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.complaintTypeBtnText, { color: theme.textPrimary }]}>{c.label}</Text>
+                  </TouchableOpacity>
+                ))}
 
                 <TouchableOpacity
                   onPress={() => setComplaintType('cancellation')}
@@ -708,7 +728,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                     },
                   ]}
                 >
-                  <Text style={[styles.complaintTypeBtnText, { color: theme.textPrimary }]}>Cancellation Request</Text>
+                  <Text style={[styles.complaintTypeBtnText, { color: theme.textPrimary }]}>Cancel an order</Text>
                 </TouchableOpacity>
               </View>
 
@@ -733,36 +753,57 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               ) : (
                 <>
                   <Text style={[styles.formLabel, { color: theme.textSecondary, marginTop: 14 }]}>
-                    Related Order ID
+                    2. Which order is it about?
                   </Text>
-                  <View style={[styles.orderPickerContainer, { backgroundColor: theme.chipBg, borderColor: theme.surfaceBorder }]}>
-                    <Text style={{ color: theme.textPrimary, fontWeight: '700' }}>
-                      {orderHistory[0]?.orderNumber || 'ORD-2026-TODAY'}
-                    </Text>
-                    <Text style={{ color: theme.textMuted, fontSize: 11 }}>
-                      {orderHistory[0]?.deliveryDateFormatted || 'Latest Order'}
-                    </Text>
-                  </View>
+                  {[...complaintOrders, null].map((o) => {
+                    const id = o?.id || '';
+                    const isSelected = selectedOrderId === id;
+                    return (
+                      <TouchableOpacity
+                        key={id || 'none'}
+                        onPress={() => setSelectedOrderId(id)}
+                        style={[
+                          styles.orderPickerContainer,
+                          {
+                            backgroundColor: isSelected ? theme.primaryMuted : theme.chipBg,
+                            borderColor: isSelected ? theme.primary : theme.surfaceBorder,
+                            marginBottom: 6,
+                          },
+                        ]}
+                      >
+                        <Text style={{ color: theme.textPrimary, fontWeight: '700' }}>
+                          {o ? `${o.deliveryDateFormatted || o.targetDeliveryDate}` : 'Not about one order'}
+                        </Text>
+                        <Text style={{ color: theme.textMuted, fontSize: 11 }}>
+                          {o
+                            ? `${o.orderNumber} · ${o.items.reduce((s, i) => s + i.quantity, 0)} meal(s)`
+                            : 'A general question or problem'}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
 
                   <Text style={[styles.formLabel, { color: theme.textSecondary, marginTop: 14 }]}>
-                    Details of the Issue
+                    3. Tell us what happened
                   </Text>
                   <TextInput
                     value={complaintBody}
                     onChangeText={setComplaintBody}
-                    placeholder="Describe what occurred with your delivery or drop-off floor..."
+                    placeholder="For example: one of the two meals was missing at reception."
                     placeholderTextColor={theme.textMuted}
                     multiline
                     numberOfLines={4}
+                    maxLength={2000}
                     style={[styles.complaintInput, { backgroundColor: theme.inputBackground, borderColor: theme.inputBorder, color: theme.textPrimary }]}
                   />
 
                   <TouchableOpacity
                     onPress={handleSubmitComplaint}
-                    style={[styles.submitComplaintBtn, { backgroundColor: theme.primary }]}
+                    disabled={isSubmittingComplaint}
+                    style={[styles.submitComplaintBtn, { backgroundColor: theme.primary, opacity: isSubmittingComplaint ? 0.6 : 1 }]}
                   >
                     <Text style={[styles.submitComplaintBtnText, { color: theme.textInverse }]}>
-                      LODGE TICKET FOR INVESTIGATION
+                      {isSubmittingComplaint ? 'SENDING…' : 'SEND TO THE KITCHEN TEAM'}
                     </Text>
                   </TouchableOpacity>
                 </>
@@ -1258,11 +1299,13 @@ const styles = StyleSheet.create({
   },
   complaintOptionsRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
     marginBottom: 10,
   },
   complaintTypeBtn: {
-    flex: 1,
+    flexGrow: 1,
+    flexBasis: '45%',
     paddingVertical: 10,
     paddingHorizontal: 8,
     borderRadius: 10,
