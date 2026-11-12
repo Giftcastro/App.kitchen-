@@ -47,6 +47,15 @@ export function verifySignature(pairs: Pair[], passphrase: string): boolean {
   return diff === 0;
 }
 
+/**
+ * Sandbox unless PAYFAST_SANDBOX says otherwise. "false", "False", "0", "no" and "live" all
+ * mean live. Sandbox and live are separate PayFast accounts: live merchant details sent to
+ * the sandbox fail with "Invalid merchant ID", and the other way round.
+ */
+export function isSandbox(flag: string | undefined): boolean {
+  return !['false', '0', 'no', 'off', 'live'].includes((flag ?? '').trim().toLowerCase());
+}
+
 export function payfastHost(sandbox: boolean): string {
   return sandbox ? 'sandbox.payfast.co.za' : 'www.payfast.co.za';
 }

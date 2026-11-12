@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo, useRef } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   CartItem,
@@ -20,6 +20,7 @@ import {
   EIGHT_WEEK_CYCLE_DATA,
 } from '../data/mockData';
 import { useAuth } from './AuthContext';
+import { resetSelectedDeliveryDate } from '../hooks/useDeliveryCalendar';
 import { supabase, isSupabaseConfigured } from '../config/supabase';
 import {
   fetchCategoriesFromDb,
@@ -175,6 +176,18 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isCartModalOpen, setIsCartModalOpen] = useState<boolean>(false);
   const [broadcastMessages, setBroadcastMessages] = useState<BroadcastNotification[]>([]);
   const [unreadBroadcastCount, setUnreadBroadcastCount] = useState<number>(0);
+
+  // The cart and the chosen delivery day belong to the signed-in person's session. When
+  // they sign out, or someone else signs in on the same device, both start empty again.
+  const cartOwnerId = currentUser?.id ?? null;
+  const previousCartOwnerId = useRef<string | null>(cartOwnerId);
+  useEffect(() => {
+    if (previousCartOwnerId.current === cartOwnerId) return;
+    previousCartOwnerId.current = cartOwnerId;
+    setCartItems([]);
+    setIsCartModalOpen(false);
+    resetSelectedDeliveryDate();
+  }, [cartOwnerId]);
 
   const ensureCorporateAccountsLoaded = async (force = false) => {
     if ((corporateAccounts.length > 0 && !force) || !isSupabaseConfigured()) return;

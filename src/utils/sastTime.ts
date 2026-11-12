@@ -74,6 +74,31 @@ export function calculateCutoffDate(deliveryDate: Date): Date {
   return cutoff;
 }
 
+/** Minutes left before a delivery date's cutoff. Zero or less once it has closed. */
+export function minutesUntilCutoff(dateString: string, now: Date = getNowInSAST()): number {
+  const cutoff = calculateCutoffDate(parseDateISO(dateString));
+  return Math.floor((cutoff.getTime() - now.getTime()) / 60000);
+}
+
+/** Time left before a delivery date's cutoff, e.g. "2 days 3 hrs" or "40 min". Empty once closed. */
+export function timeUntilCutoff(dateString: string, now: Date = getNowInSAST()): string {
+  const totalMin = minutesUntilCutoff(dateString, now);
+  if (totalMin <= 0) return '';
+  const days = Math.floor(totalMin / 1440);
+  const hrs = Math.floor((totalMin % 1440) / 60);
+  const mins = totalMin % 60;
+  const unit = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  if (days > 0) return hrs > 0 ? `${unit(days, 'day')} ${unit(hrs, 'hr')}` : unit(days, 'day');
+  if (hrs > 0) return mins > 0 ? `${unit(hrs, 'hr')} ${mins} min` : unit(hrs, 'hr');
+  return `${Math.max(mins, 1)} min`;
+}
+
+/** Short cutoff for a delivery date, e.g. "Mon 16 Nov, 9:00 AM". */
+export function shortCutoffLabel(option: Pick<DeliveryDateOption, 'dateString'>): string {
+  const cutoff = calculateCutoffDate(parseDateISO(option.dateString));
+  return `${DAY_NAMES[cutoff.getDay()]} ${cutoff.getDate()} ${MONTH_NAMES[cutoff.getMonth()]}, 9:00 AM`;
+}
+
 /**
  * Generates the list of valid upcoming weekdays (Monday to Friday) in SAST for up to 2 weeks in advance (10 weekdays),
  * evaluating 48-hour 9:00 AM SAST cutoff and public holidays.

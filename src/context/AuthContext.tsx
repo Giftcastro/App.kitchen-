@@ -7,6 +7,7 @@ import { supabase, isSupabaseConfigured } from '../config/supabase';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { reportError } from '../services/errorReporting';
 import { redeemStaffInviteInDb } from '../services/supabaseDataService';
+import { chooseAvatar } from '../services/avatars';
 
 const INCOMPLETE_REGISTRATION_MESSAGE =
   'Your registration is not finished. Please sign up with this email to complete it.';
@@ -34,6 +35,7 @@ const profileFromRow = (sbUser: any, row: any): UserProfile => {
     locationName: row?.location_name || '',
     buildingName: row?.building_name || row?.location_name || '',
     deliveryFloor: row?.delivery_floor || '',
+    avatarUrl: chooseAvatar(row?.avatar_url, sbUser),
     createdAt: row?.created_at || new Date().toISOString(),
   };
 };
@@ -437,16 +439,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return false;
       }
 
-      const redirectUrl =
-        Platform.OS === 'web' && typeof window !== 'undefined'
-          ? `${window.location.origin}/auth/verify`
-          : Linking.createURL('auth/verify');
-
+      // Sign-up is verified by the 8-digit code only. No redirect link is requested; the
+      // email template should carry {{ .Token }} and no confirmation link.
       const { error: otpError } = await supabase.auth.signInWithOtp({
         email: cleanEmail,
         options: {
           shouldCreateUser: true,
-          emailRedirectTo: redirectUrl,
         },
       });
 

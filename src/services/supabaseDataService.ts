@@ -1,4 +1,5 @@
 import { supabase, isSupabaseConfigured } from '../config/supabase';
+import { deleteAllAvatarsFor } from './avatars';
 import {
   MenuCategory,
   MenuItem,
@@ -350,7 +351,8 @@ export async function fetchUserOrdersFromDb(userId: string): Promise<OrderHistor
         )
       `)
       .eq('user_id', userId)
-      .neq('status', 'pending_payment')
+      // Customers never see unpaid or cancelled orders.
+      .not('status', 'in', '(pending_payment,cancelled)')
       .order('created_at', { ascending: false }),
     supabase
       .from('profiles')
@@ -947,7 +949,10 @@ export async function adminDeleteUserFromDb(userId: string): Promise<string | nu
   if (!isSupabaseConfigured() || !userId) return 'The database is not available.';
 
   const { error } = await supabase.rpc('anonymise_customer', { p_user: userId });
-  return error ? error.message : null;
+  if (error) return error.message;
+  // Storage files are not removed by the database; delete the person's photos here.
+  await deleteAllAvatarsFor(userId).catch(() => undefined);
+  return null;
 }
 
 /** Marks orders Out for Delivery and notifies each customer. Returns the number moved, or null. */
