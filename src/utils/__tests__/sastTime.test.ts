@@ -139,3 +139,26 @@ describe('sastTime utilities', () => {
     });
   });
 });
+
+describe('cutoff countdown', () => {
+  // Wednesday 18 Nov 2026 closes Monday 16 Nov at 09:00.
+  const { minutesUntilCutoff, timeUntilCutoff, shortCutoffLabel, generateWeekdayOptions: gen } = require('../sastTime');
+
+  it('counts days and hours to the cutoff', () => {
+    expect(timeUntilCutoff('2026-11-18', new Date(2026, 10, 14, 6, 0))).toBe('2 days 3 hrs');
+  });
+
+  it('counts minutes in the last hour', () => {
+    expect(minutesUntilCutoff('2026-11-18', new Date(2026, 10, 16, 8, 20))).toBe(40);
+    expect(timeUntilCutoff('2026-11-18', new Date(2026, 10, 16, 8, 20))).toBe('40 min');
+  });
+
+  it('is empty once the cutoff has passed', () => {
+    expect(timeUntilCutoff('2026-11-18', new Date(2026, 10, 16, 9, 0))).toBe('');
+  });
+
+  it('shortens the cutoff label', () => {
+    const wed = gen(new Date(2026, 10, 12, 10, 0), 10).find((d: { dateString: string }) => d.dateString === '2026-11-18');
+    expect(shortCutoffLabel(wed)).toBe('Mon 16 Nov, 9:00 AM');
+  });
+});

@@ -36,3 +36,14 @@ describe('PayFast signature helpers', () => {
     expect(verifySignature(fields, 'pw')).toBe(false);
   });
 });
+
+describe('PayFast environment flag', () => {
+  const { isSandbox } = require('./payfast');
+  it('treats unset or "true" as sandbox', () => {
+    expect(isSandbox(undefined)).toBe(true);
+    expect(isSandbox('true')).toBe(true);
+  });
+  it('accepts the usual ways of writing false as live', () => {
+    ['false', 'False', ' FALSE ', '0', 'no', 'live'].forEach((v) => expect(isSandbox(v)).toBe(false));
+  });
+});

@@ -22,7 +22,8 @@ export interface UserProfile {
   locationName: string;
   buildingName: string;
   deliveryFloor: string;
-  avatarId?: string;
+  /** Uploaded photo path, Google photo link, or undefined for initials. See services/avatars.ts */
+  avatarUrl?: string;
   createdAt: string;
 }
 

@@ -24,27 +24,14 @@ import { submitComplaintToDb } from '../services/supabaseDataService';
 import { useContactEmails } from '../services/contactEmails';
 import { COMPLAINT_CATEGORIES, ComplaintCategory, complaintEligibleOrders } from '../utils/complaints';
 import { CancellationPolicyModal } from '../components/CancellationPolicyModal';
+import { ProfileAvatar } from '../components/ProfileAvatar';
+import { pickAndUploadAvatar, removeAvatar } from '../services/avatars';
 
 interface ProfileScreenProps {
   onNavigateToOrders?: () => void;
   onNavigateToHistory?: () => void;
   onNavigateToAdmin?: () => void;
 }
-
-const AVATARS = [
-  { id: 'av_1', emoji: '🧑‍🍳' },
-  { id: 'av_2', emoji: '👩‍💼' },
-  { id: 'av_3', emoji: '🧑‍💻' },
-  { id: 'av_4', emoji: '🥗' },
-  { id: 'av_5', emoji: '🍱' },
-  { id: 'av_6', emoji: '🍲' },
-  { id: 'av_7', emoji: '🥑' },
-  { id: 'av_8', emoji: '☕' },
-  { id: 'av_9', emoji: '🍎' },
-  { id: 'av_10', emoji: '🍋' },
-  { id: 'av_11', emoji: '🍜' },
-  { id: 'av_12', emoji: '🥐' },
-];
 
 export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onNavigateToOrders,
@@ -145,12 +132,36 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     });
   }, [broadcastMessages, messageChannel, userCompany, isAdminOrStaff]);
 
-  // Avatar helper
-  const selectedAvatar = AVATARS.find((a) => a.id === currentUser?.avatarId) || AVATARS[0];
+  // Profile photo: upload, replace or remove
+  const [isSavingPhoto, setIsSavingPhoto] = useState<boolean>(false);
+  const [photoError, setPhotoError] = useState<string>('');
 
-  const handleAvatarSelect = async (avatarId: string) => {
-    await updateUserProfile({ avatarId });
-    setIsAvatarModalOpen(false);
+  const handleUploadPhoto = async () => {
+    if (!currentUser?.id || isSavingPhoto) return;
+    setPhotoError('');
+    setIsSavingPhoto(true);
+    const result = await pickAndUploadAvatar(currentUser.id, currentUser.avatarUrl);
+    setIsSavingPhoto(false);
+    if (result.status === 'saved') {
+      await updateUserProfile({ avatarUrl: result.avatarUrl });
+      setIsAvatarModalOpen(false);
+    } else if (result.status === 'error') {
+      setPhotoError(result.message);
+    }
+  };
+
+  const handleRemovePhoto = async () => {
+    if (!currentUser?.id || isSavingPhoto) return;
+    setPhotoError('');
+    setIsSavingPhoto(true);
+    const removed = await removeAvatar(currentUser.id, currentUser.avatarUrl);
+    setIsSavingPhoto(false);
+    if (removed) {
+      await updateUserProfile({ avatarUrl: undefined });
+      setIsAvatarModalOpen(false);
+    } else {
+      setPhotoError('Your photo could not be removed. Please try again.');
+    }
   };
 
   const handleSupportContact = () => {
@@ -226,11 +237,20 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           <View style={styles.profileHeaderRow}>
             {/* Avatar with edit badge */}
             <TouchableOpacity
-              onPress={() => setIsAvatarModalOpen(true)}
+              onPress={() => {
+                setPhotoError('');
+                setIsAvatarModalOpen(true);
+              }}
               activeOpacity={0.8}
+              accessibilityLabel="Change profile photo"
               style={[styles.avatarCircle, { backgroundColor: theme.chipBg, borderColor: theme.brandGold }]}
             >
-              <Text style={{ fontSize: 36 }}>{selectedAvatar.emoji}</Text>
+              <ProfileAvatar
+                avatarUrl={currentUser?.avatarUrl}
+                name={currentUser?.fullName}
+                email={currentUser?.email}
+                size={64}
+              />
               <View style={[styles.cameraBadge, { backgroundColor: theme.primary }]}>
                 <Ionicons name="camera" size={10} color={theme.textInverse} />
               </View>
@@ -522,47 +542,57 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       </ScrollView>
 
       {/* ═══════════════════════════════════════════════
-          MODAL 1: AVATAR PICKER
+          MODAL 1: PROFILE PHOTO
          ═══════════════════════════════════════════════ */}
       <Modal visible={isAvatarModalOpen} transparent animationType="fade" onRequestClose={() => setIsAvatarModalOpen(false)}>
         <View style={styles.modalOverlay}>
           <View style={[styles.modalCard, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
-            <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>Choose Profile Avatar</Text>
+            <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>Profile Photo</Text>
             <Text style={[styles.modalSubtitle, { color: theme.textSecondary }]}>
-              Pick a lightweight avatar preset for your culinary profile:
+              Choose a photo from your phone. It is cropped to a square and only you and Kitchen Co. admins can see it.
             </Text>
 
-            <View style={styles.avatarGrid}>
-              {AVATARS.map((av) => {
-                const isSelected = selectedAvatar.id === av.id;
-                return (
-                  <TouchableOpacity
-                    key={av.id}
-                    onPress={() => handleAvatarSelect(av.id)}
-                    style={[
-                      styles.avatarGridTile,
-                      {
-                        backgroundColor: isSelected ? theme.primaryMuted : theme.chipBg,
-                        borderColor: isSelected ? theme.primary : theme.surfaceBorder,
-                      },
-                    ]}
-                  >
-                    <Text style={{ fontSize: 36 }}>{av.emoji}</Text>
-                    {isSelected && (
-                      <View style={[styles.avatarSelectedBadge, { backgroundColor: theme.primary }]}>
-                        <Ionicons name="checkmark" size={10} color={theme.textInverse} />
-                      </View>
-                    )}
-                  </TouchableOpacity>
-                );
-              })}
+            <View style={styles.photoPreview}>
+              <ProfileAvatar
+                avatarUrl={currentUser?.avatarUrl}
+                name={currentUser?.fullName}
+                email={currentUser?.email}
+                size={96}
+              />
             </View>
 
+            {photoError ? (
+              <Text style={[styles.photoErrorText, { color: theme.error }]}>{photoError}</Text>
+            ) : null}
+
             <TouchableOpacity
-              onPress={() => setIsAvatarModalOpen(false)}
-              style={[styles.modalCloseBtn, { backgroundColor: theme.primary }]}
+              testID="upload-photo"
+              disabled={isSavingPhoto}
+              onPress={handleUploadPhoto}
+              style={[styles.modalCloseBtn, { backgroundColor: theme.primary, opacity: isSavingPhoto ? 0.6 : 1 }]}
             >
-              <Text style={[styles.modalCloseBtnText, { color: theme.textInverse }]}>Done</Text>
+              <Text style={[styles.modalCloseBtnText, { color: theme.textInverse }]}>
+                {isSavingPhoto ? 'Saving…' : currentUser?.avatarUrl ? 'Choose a New Photo' : 'Upload a Photo'}
+              </Text>
+            </TouchableOpacity>
+
+            {currentUser?.avatarUrl ? (
+              <TouchableOpacity
+                testID="remove-photo"
+                disabled={isSavingPhoto}
+                onPress={handleRemovePhoto}
+                style={[styles.photoSecondaryBtn, { borderColor: theme.surfaceBorder }]}
+              >
+                <Text style={[styles.photoSecondaryBtnText, { color: theme.error }]}>Remove Photo</Text>
+              </TouchableOpacity>
+            ) : null}
+
+            <TouchableOpacity
+              disabled={isSavingPhoto}
+              onPress={() => setIsAvatarModalOpen(false)}
+              style={[styles.photoSecondaryBtn, { borderColor: theme.surfaceBorder }]}
+            >
+              <Text style={[styles.photoSecondaryBtnText, { color: theme.textSecondary }]}>Cancel</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -1192,24 +1222,27 @@ const styles = StyleSheet.create({
     marginBottom: 16,
     textAlign: 'center',
   },
-  avatarGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-    justifyContent: 'center',
-    marginBottom: 20,
+  photoPreview: {
+    alignItems: 'center',
+    marginBottom: 16,
   },
-  avatarGridTile: {
-    width: 68,
-    height: 68,
-    borderRadius: 14,
-    borderWidth: 1.5,
+  photoErrorText: {
+    fontSize: 12,
+    textAlign: 'center',
+    marginBottom: 12,
+  },
+  photoSecondaryBtn: {
+    width: '100%',
+    height: 42,
+    borderRadius: 21,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    marginTop: 8,
   },
-  avatarTileLabel: {
-    fontSize: 9,
-    marginTop: 2,
+  photoSecondaryBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
   },
   modalCloseBtn: {
     width: '100%',
@@ -1372,16 +1405,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     letterSpacing: 0.5,
-  },
-  avatarSelectedBadge: {
-    position: 'absolute',
-    top: 4,
-    right: 4,
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   confirmModalCard: {
     width: '100%',

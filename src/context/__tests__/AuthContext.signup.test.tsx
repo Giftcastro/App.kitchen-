@@ -21,6 +21,7 @@ jest.mock('../../config/supabase', () => ({
       getUser: jest.fn(),
       onAuthStateChange: jest.fn(() => ({ data: { subscription: { unsubscribe: jest.fn() } } })),
       verifyOtp: jest.fn(),
+      signInWithOtp: jest.fn(),
       updateUser: jest.fn(),
       signInWithPassword: jest.fn(),
       signOut: jest.fn().mockResolvedValue({ error: null }),
@@ -333,5 +334,75 @@ describe('email code sign-in routing', () => {
     await mount();
     expect(await enterCode('123456')).toBe(false);
     expect(supabase.auth.verifyOtp).not.toHaveBeenCalled();
+  });
+});
+
+describe('sign-up email code (PIN only)', () => {
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    await require('@react-native-async-storage/async-storage').clear();
+    (supabase.auth.getSession as jest.Mock).mockResolvedValue({ data: { session: null } });
+    (supabase.auth.getUser as jest.Mock).mockResolvedValue({ data: { user: null }, error: null });
+    (supabase.auth.signInWithOtp as jest.Mock).mockResolvedValue({ data: {}, error: null });
+    setProfile(null);
+  });
+
+  const sendCode = async (email: string) => {
+    let sent = false;
+    await act(async () => {
+      sent = await auth.sendPin(email);
+    });
+    return sent;
+  };
+
+  it('sends a code without asking Supabase for a sign-in link', async () => {
+    await mount();
+    expect(await sendCode('  Person@Example.com ')).toBe(true);
+    expect(supabase.auth.signInWithOtp).toHaveBeenCalledTimes(1);
+    const [{ email, options }] = (supabase.auth.signInWithOtp as jest.Mock).mock.calls[0];
+    expect(email).toBe('person@example.com');
+    expect(options.shouldCreateUser).toBe(true);
+    expect(options).not.toHaveProperty('emailRedirectTo');
+  });
+
+  it('sends nothing for an invalid email', async () => {
+    await mount();
+    expect(await sendCode('not-an-email')).toBe(false);
+    expect(supabase.auth.signInWithOtp).not.toHaveBeenCalled();
+  });
+
+  it('reports a failure from Supabase', async () => {
+    (supabase.auth.signInWithOtp as jest.Mock).mockResolvedValue({ data: {}, error: { message: 'rate limited' } });
+    await mount();
+    expect(await sendCode('person@example.com')).toBe(false);
+    expect(auth.error).toContain('rate limited');
+  });
+
+  it('rejects a code that is not 8 digits before asking Supabase', async () => {
+    await mount();
+    let ok = true;
+    await act(async () => {
+      ok = await auth.verifyPin('person@example.com', '1234');
+    });
+    expect(ok).toBe(false);
+    expect(supabase.auth.verifyOtp).not.toHaveBeenCalled();
+  });
+
+  it('locks verification after five wrong codes', async () => {
+    (supabase.auth.verifyOtp as jest.Mock).mockResolvedValue({ data: { user: null }, error: { message: 'bad code' } });
+    await mount();
+    for (let i = 0; i < 5; i++) {
+      await act(async () => {
+        await auth.verifyPin('person@example.com', '12345678');
+      });
+    }
+    const callsBefore = (supabase.auth.verifyOtp as jest.Mock).mock.calls.length;
+    let ok = true;
+    await act(async () => {
+      ok = await auth.verifyPin('person@example.com', '12345678');
+    });
+    expect(ok).toBe(false);
+    expect(auth.error).toMatch(/Too many failed PIN attempts/);
+    expect((supabase.auth.verifyOtp as jest.Mock).mock.calls.length).toBe(callsBefore);
   });
 });

@@ -20,6 +20,12 @@ import { TaxInvoiceModal } from '../components/TaxInvoiceModal';
 import { generateWeekdayOptions } from '../utils/sastTime';
 import { getCategoryHeroImage } from '../data/mockData';
 import { canRateOrder } from '../utils/complaints';
+import {
+  splitCustomerOrders,
+  customerViewStatus,
+  customerStatusStage,
+  todaySAST,
+} from '../utils/customerOrders';
 
 interface OrdersScreenProps {
   onNavigateToMenu?: () => void;
@@ -103,21 +109,13 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onNavigateToMenu }) 
     return urls.length > 0 ? urls : [getCategoryHeroImage()];
   };
 
-  // Split into active orders (preparing, out for delivery, paid scheduled) vs history (delivered, etc.)
-  const { activeOrders, pastOrders } = useMemo(() => {
-    const active: OrderHistoryItem[] = [];
-    const past: OrderHistoryItem[] = [];
-
-    orderHistory.forEach((o) => {
-      if (o.status === 'delivered' || o.status === 'cancelled' || o.status === 'unfulfilled') {
-        past.push(o);
-      } else {
-        active.push(o);
-      }
-    });
-
-    return { activeOrders: active, pastOrders: past };
-  }, [orderHistory]);
+  // History holds delivered orders only; everything not yet delivered is Active.
+  // Cancelled and unpaid orders are never shown. See splitCustomerOrders.
+  const today = todaySAST();
+  const { activeOrders, pastOrders } = useMemo(
+    () => splitCustomerOrders(orderHistory, today),
+    [orderHistory, today]
+  );
 
   const toggleExpand = (id: string) => {
     setExpandedOrders((prev) => {
@@ -307,15 +305,9 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onNavigateToMenu }) 
             const totalMealCount = order.items.reduce((s, i) => s + i.quantity, 0);
             const categoryImages = resolveOrderCategoryImages(order);
 
-            // Compute stage
-            const stageIndex =
-              order.status === 'delivered'
-                ? 4
-                : order.status === 'out_for_delivery'
-                ? 3
-                : order.status === 'kitchen_prepping'
-                ? 2
-                : 1;
+            // What the customer sees: never "delivered" before the delivery day.
+            const viewStatus = customerViewStatus(order, today);
+            const stageIndex = customerStatusStage(viewStatus);
 
             return (
               <View
@@ -356,34 +348,31 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onNavigateToMenu }) 
                     )}
                   </View>
 
-                  <View style={{ flex: 1, marginLeft: 10 }}>
+                  <View style={styles.headerTextCol}>
                     <Text style={[styles.dishName, { color: theme.textPrimary }]} numberOfLines={1}>
                       {totalMealCount > 1 ? `${totalMealCount}x ${primaryDishName}` : primaryDishName}
                     </Text>
-                    <View style={styles.orderMetaRow}>
-                      <Text style={[styles.orderMetaText, { color: theme.textSecondary }]}>
-                        {order.deliveryDateFormatted}
-                      </Text>
-                      <Text style={[styles.orderMetaBullet, { color: theme.textMuted }]}>•</Text>
-                      <Text style={[styles.orderMetaText, { color: theme.textSecondary }]}>
-                        #{order.orderNumber.replace('ORD-', '')}
-                      </Text>
-                    </View>
+                    <Text style={[styles.orderMetaText, { color: theme.textSecondary }]} numberOfLines={1}>
+                      {order.deliveryDateFormatted}
+                    </Text>
+                    <Text
+                      style={[styles.orderMetaText, { color: theme.textMuted }]}
+                      numberOfLines={1}
+                      ellipsizeMode="middle"
+                    >
+                      #{order.orderNumber.replace('ORD-', '')}
+                    </Text>
                   </View>
 
                   <View style={styles.rightHeaderCol}>
-                    <Text style={[styles.orderPrice, { color: theme.primary }]}>
+                    <Text style={[styles.orderPrice, { color: theme.primary }]} numberOfLines={1}>
                       R{order.totalPaid.toFixed(2)}
                     </Text>
                     <View style={styles.expandPill}>
-                      <Text style={[styles.statusChip, { color: theme.textSecondary }]}>
-                        {order.status === 'delivered' ? 'Delivered' : order.status === 'out_for_delivery' ? 'Out for Delivery' : 'Preparing'}
-                      </Text>
                       <Ionicons
                         name={isExpanded ? 'chevron-up' : 'chevron-down'}
-                        size={14}
+                        size={16}
                         color={theme.textMuted}
-                        style={{ marginLeft: 4 }}
                       />
                     </View>
                   </View>
@@ -787,20 +776,20 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '700',
   },
-  orderMetaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 2,
+  headerTextCol: {
+    flex: 1,
+    minWidth: 0,
+    marginLeft: 10,
+    marginRight: 8,
   },
   orderMetaText: {
     fontSize: 11,
-  },
-  orderMetaBullet: {
-    marginHorizontal: 4,
-    fontSize: 10,
+    marginTop: 2,
   },
   rightHeaderCol: {
+    flexShrink: 0,
     alignItems: 'flex-end',
+    maxWidth: '42%',
   },
   orderPrice: {
     fontSize: 14,
@@ -811,10 +800,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: 3,
   },
-  statusChip: {
-    fontSize: 10,
-    fontWeight: '600',
-  },
+
   expandedContent: {
     paddingHorizontal: 14,
     paddingBottom: 14,

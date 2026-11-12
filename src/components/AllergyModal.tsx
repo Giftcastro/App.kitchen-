@@ -16,7 +16,13 @@ import { Ionicons } from '@expo/vector-icons';
 import { MenuItem, DeliveryDateOption, MenuAddOn } from '../types';
 import { useTheme } from '../theme/ThemeContext';
 import { typography } from '../theme';
-import { generateWeekdayOptions, groupWeekdaysByWeek } from '../utils/sastTime';
+import {
+  generateWeekdayOptions,
+  groupWeekdaysByWeek,
+  minutesUntilCutoff,
+  shortCutoffLabel,
+  timeUntilCutoff,
+} from '../utils/sastTime';
 import { MENU_CATEGORIES, getCategoryHeroImage } from '../data/mockData';
 
 interface AllergyModalProps {
@@ -39,8 +45,11 @@ interface AllergyModalProps {
   onOpenDateSelector?: () => void;
 }
 
-// Session tracker so user is only notified once per session
+// The cutoff notice shows once per session, and again (once per date) when the date being
+// ordered closes in under two hours.
 let hasSeenCutoffSession = false;
+const warnedClosingDates = new Set<string>();
+const CLOSING_SOON_MINUTES = 120;
 
 export const AllergyModal: React.FC<AllergyModalProps> = ({
   visible,
@@ -59,8 +68,9 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
 
   const isStandardMenu = activeDish?.menuType === 'standard';
 
-  // 9:00 AM cutoff banner popup state
+  // Cutoff notice popup state, and the delivery date it describes
   const [showCutoffNotice, setShowCutoffNotice] = useState<boolean>(false);
+  const [cutoffNoticeDate, setCutoffNoticeDate] = useState<string>('');
 
   // Post-add 3-choice bottom modal state
   const [showPostAddChoice, setShowPostAddChoice] = useState<boolean>(false);
@@ -98,18 +108,24 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
       setSelectedAddOns([]);
       setShowPostAddChoice(false);
 
-      // Check if cutoff notice has been shown
-      if (!hasSeenCutoffSession) {
-        setShowCutoffNotice(true);
-        hasSeenCutoffSession = true;
-      } else {
-        setShowCutoffNotice(false);
-      }
-
       const activeOrderableDate =
         selectedDateOption && selectedDateOption.isAvailable && !selectedDateOption.isLocked
           ? selectedDateOption.dateString
           : orderableWeekdays[0]?.dateString || '';
+
+      // Cutoff notice for the date being ordered
+      const closingSoon =
+        Boolean(activeOrderableDate) &&
+        !warnedClosingDates.has(activeOrderableDate) &&
+        minutesUntilCutoff(activeOrderableDate) <= CLOSING_SOON_MINUTES;
+      if (!hasSeenCutoffSession || closingSoon) {
+        hasSeenCutoffSession = true;
+        if (closingSoon) warnedClosingDates.add(activeOrderableDate);
+        setCutoffNoticeDate(activeOrderableDate);
+        setShowCutoffNotice(true);
+      } else {
+        setShowCutoffNotice(false);
+      }
       setSelectedDates(activeOrderableDate ? [activeOrderableDate] : []);
       setDateQuantities(activeOrderableDate ? { [activeOrderableDate]: 1 } : {});
 
@@ -123,7 +139,18 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
         }
       }
     }
-  }, [visible, activeDish, selectedDateOption, orderableWeekdays, dateWeekGroups]);
+    // Runs when the modal opens or the dish changes. The calendar refreshes every minute, and
+    // re-running on that would wipe the customer's notes, quantity and chosen days mid-order.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, activeDish]);
+
+  // Cutoff details for the notice and under the date picker
+  const cutoffNoticeOption =
+    orderableWeekdays.find((d) => d.dateString === cutoffNoticeDate) || orderableWeekdays[0];
+  const cutoffNoticeCountdown = cutoffNoticeOption ? timeUntilCutoff(cutoffNoticeOption.dateString) : '';
+  const upcomingCutoffs = orderableWeekdays.slice(0, 5);
+  const earliestSelectedOption = orderableWeekdays.find((d) => selectedDates.includes(d.dateString));
+  const earliestSelectedCountdown = earliestSelectedOption ? timeUntilCutoff(earliestSelectedOption.dateString) : '';
 
   const hasLargeOption = !!activeDish?.prices?.large;
   const standardPrice = activeDish?.prices?.standard || activeDish?.price || 0;
@@ -373,6 +400,20 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
                     );
                   })}
                 </View>
+
+                {earliestSelectedOption && (
+                  <View testID="selected-date-cutoff" style={styles.selectedCutoffRow}>
+                    <Ionicons name="time-outline" size={13} color={theme.textSecondary} />
+                    <Text style={[styles.selectedCutoffText, { color: theme.textSecondary }]}>
+                      {selectedDates.length > 1 ? 'Earliest cutoff: ' : 'Order by '}
+                      <Text style={{ fontWeight: '700', color: theme.textPrimary }}>
+                        {shortCutoffLabel(earliestSelectedOption)}
+                      </Text>
+                      {` for ${earliestSelectedOption.dayName} ${earliestSelectedOption.dayNumber} ${earliestSelectedOption.monthName}`}
+                      {earliestSelectedCountdown ? ` · closes in ${earliestSelectedCountdown}` : ''}
+                    </Text>
+                  </View>
+                )}
               </View>
             ) : (
               <View style={styles.sectionContainer}>
@@ -583,7 +624,7 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
       </View>
 
       {/* ═══════════════════════════════════════════════
-          POP-UP 1: 9:00 AM CUTOFF REMINDER
+          POP-UP 1: CUTOFF NOTICE (built from the live delivery calendar)
          ═══════════════════════════════════════════════ */}
       <Modal visible={showCutoffNotice} transparent animationType="fade">
         <View style={styles.cutoffOverlay}>
@@ -592,12 +633,47 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
               <Ionicons name="time" size={28} color={theme.error} />
             </View>
 
-            <Text style={[styles.cutoffTitle, { color: theme.textPrimary }]}>
-              Order cutoff: 9:00 AM
+            <Text testID="cutoff-notice-title" style={[styles.cutoffTitle, { color: theme.textPrimary }]}>
+              {cutoffNoticeCountdown ? `Closes in ${cutoffNoticeCountdown}` : 'Order cutoff'}
             </Text>
 
-            <Text style={[styles.cutoffMessage, { color: theme.textSecondary }]}>
-              Orders must be placed by 9:00 AM to make the earliest available delivery slot. Anything placed after 9:00 AM rolls over to the next cutoff window.
+            <Text testID="cutoff-notice-message" style={[styles.cutoffMessage, { color: theme.textSecondary }]}>
+              {cutoffNoticeOption
+                ? `Orders for ${cutoffNoticeOption.fullFormattedDate} must be placed by ${cutoffNoticeOption.cutoffDeadlineFormatted}.`
+                : 'There are no open delivery days right now. Please check back later.'}
+            </Text>
+
+            {upcomingCutoffs.length > 0 && (
+              <View style={[styles.cutoffList, { borderColor: theme.surfaceBorder }]}>
+                <View style={styles.cutoffListRow}>
+                  <Text style={[styles.cutoffListHead, { color: theme.textMuted }]}>DELIVERY</Text>
+                  <Text style={[styles.cutoffListHead, { color: theme.textMuted }]}>ORDER BY</Text>
+                </View>
+                {upcomingCutoffs.map((d) => {
+                  const isCurrent = d.dateString === cutoffNoticeOption?.dateString;
+                  const tone = isCurrent ? theme.primary : theme.textSecondary;
+                  return (
+                    <View key={d.dateString} style={styles.cutoffListRow}>
+                      <Text
+                        style={[styles.cutoffListDay, { color: isCurrent ? theme.primary : theme.textPrimary }, isCurrent && styles.cutoffListCurrent]}
+                        numberOfLines={1}
+                      >
+                        {d.dayName} {d.dayNumber} {d.monthName}
+                      </Text>
+                      <Text
+                        style={[styles.cutoffListTime, { color: tone }, isCurrent && styles.cutoffListCurrent]}
+                        numberOfLines={1}
+                      >
+                        {shortCutoffLabel(d)}
+                      </Text>
+                    </View>
+                  );
+                })}
+              </View>
+            )}
+
+            <Text style={[styles.cutoffFootnote, { color: theme.textMuted }]}>
+              Each delivery day closes at 9:00 AM SAST, two working days before. Weekends and public holidays are skipped.
             </Text>
 
             <TouchableOpacity
@@ -1026,7 +1102,56 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 19,
     textAlign: 'center',
-    marginBottom: 20,
+    marginBottom: 14,
+  },
+  cutoffList: {
+    width: '100%',
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    marginBottom: 12,
+  },
+  cutoffListRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 4,
+    gap: 12,
+  },
+  cutoffListHead: {
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.6,
+  },
+  cutoffListDay: {
+    fontSize: 13,
+    flexShrink: 1,
+  },
+  cutoffListTime: {
+    fontSize: 13,
+    flexShrink: 1,
+    textAlign: 'right',
+  },
+  cutoffListCurrent: {
+    fontWeight: '700',
+  },
+  cutoffFootnote: {
+    fontSize: 11,
+    lineHeight: 16,
+    textAlign: 'center',
+    marginBottom: 16,
+  },
+  selectedCutoffRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 6,
+    marginTop: 10,
+  },
+  selectedCutoffText: {
+    flex: 1,
+    fontSize: 12,
+    lineHeight: 17,
   },
   cutoffBtn: {
     width: '100%',

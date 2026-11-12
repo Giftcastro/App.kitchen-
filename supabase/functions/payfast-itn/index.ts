@@ -2,7 +2,7 @@
 // that can mark an order paid. PayFast sends no JWT, so verify_jwt is off in
 // supabase/config.toml and every request is proven genuine here instead.
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { parseForm, payfastHost, verifySignature } from '../_shared/payfast.ts';
+import { isSandbox, parseForm, payfastHost, verifySignature } from '../_shared/payfast.ts';
 import { isMailConfigured, sendMail } from '../_shared/mail.ts';
 
 const text = (body: string, status = 200) => new Response(body, { status });
@@ -73,7 +73,7 @@ Deno.serve(async (req) => {
   }
   const data = Object.fromEntries(pairs);
   const passphrase = Deno.env.get('PAYFAST_PASSPHRASE') ?? '';
-  const sandbox = Deno.env.get('PAYFAST_SANDBOX') !== 'false';
+  const sandbox = isSandbox(Deno.env.get('PAYFAST_SANDBOX'));
 
   // Check 1: the signature was made with our shared passphrase.
   if (!verifySignature(pairs, passphrase)) {

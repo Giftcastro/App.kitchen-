@@ -1,7 +1,7 @@
 // Creates pending orders through create_checkout() and returns a signed PayFast URL.
 // The caller's JWT is forwarded, so the database sees the real customer.
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { buildQuery, payfastHost, Pair, signPairs } from '../_shared/payfast.ts';
+import { buildQuery, isSandbox, payfastHost, Pair, signPairs } from '../_shared/payfast.ts';
 
 // Set ALLOWED_ORIGIN when the web app has a real domain.
 const cors = {
@@ -20,7 +20,7 @@ Deno.serve(async (req) => {
   const merchantId = Deno.env.get('PAYFAST_MERCHANT_ID');
   const merchantKey = Deno.env.get('PAYFAST_MERCHANT_KEY');
   const passphrase = Deno.env.get('PAYFAST_PASSPHRASE') ?? '';
-  const sandbox = Deno.env.get('PAYFAST_SANDBOX') !== 'false';
+  const sandbox = isSandbox(Deno.env.get('PAYFAST_SANDBOX'));
   const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
   if (!merchantId || !merchantKey) return json({ error: 'Payments are not configured' }, 503);
 
@@ -60,6 +60,8 @@ Deno.serve(async (req) => {
     ['item_name', 'Your Kitchen Co. lunch order'],
   ];
   const signature = signPairs(pairs, passphrase);
+  // Shows in the function logs which PayFast environment and account were used (no secrets).
+  console.log(`PayFast ${sandbox ? 'sandbox' : 'live'}, merchant ${merchantId.slice(0, 3)}…${merchantId.slice(-2)}`);
   const redirectUrl = `https://${payfastHost(sandbox)}/eng/process?${buildQuery(pairs)}&signature=${signature}`;
 
   return json({ intentId: data.intentId, amount: Number(amount), orderNumbers: data.orderNumbers, redirectUrl });

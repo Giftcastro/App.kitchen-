@@ -53,3 +53,9 @@ walkthrough.md
 
 .idea/
 generated_docs_foramt/
+
+# Supabase CLI link cache (local only)
+supabase/.temp/
+
+# PDFs (walkthroughs, UI/UX exports) stay local. Already-tracked sample PDFs are unaffected.
+*.pdf
