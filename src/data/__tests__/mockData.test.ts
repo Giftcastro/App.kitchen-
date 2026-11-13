@@ -5,7 +5,6 @@ import {
   MENU_CATEGORIES,
   EIGHT_WEEK_CYCLE_DATA,
   DROPOFF_FLOORS,
-  getCycleWeekForDate,
 } from '../mockData';
 
 describe('mockData consistency', () => {
@@ -55,12 +54,6 @@ describe('mockData consistency', () => {
         expect(day.main_meal.length).toBeGreaterThan(0);
       });
     });
-  });
-
-  it('getCycleWeekForDate calculates cycle week in range 1-8', () => {
-    const cycle1 = getCycleWeekForDate(1, '2026-09-07');
-    expect(cycle1).toBeGreaterThanOrEqual(1);
-    expect(cycle1).toBeLessThanOrEqual(8);
   });
 
   it('dropoff floors are properly configured', () => {

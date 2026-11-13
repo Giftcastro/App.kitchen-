@@ -10,6 +10,7 @@ import {
   CycleWeekPlan,
   DietaryTag,
 } from '../types';
+import { CHEFS_CHOICE_SLOT_CATEGORIES } from '../utils/chefsChoice';
 
 export const WHITELISTED_COMPANY_DOMAINS: CompanyDomain[] = [
   {
@@ -664,150 +665,6 @@ export const EIGHT_WEEK_CYCLE_DATA: CycleWeekPlan[] = [
   },
 ];
 
-// Helper to determine day name ('Monday' - 'Friday') from a YYYY-MM-DD string
-export function getWeekdayNameFromDate(dateString: string): 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday' | 'Weekend' {
-  if (!dateString) return 'Monday';
-  const parts = dateString.split('-');
-  if (parts.length === 3) {
-    const d = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
-    const dayIndex = d.getDay();
-    const days: ('Weekend' | 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday' | 'Weekend')[] = [
-      'Weekend', // Sun
-      'Monday',
-      'Tuesday',
-      'Wednesday',
-      'Thursday',
-      'Friday',
-      'Weekend', // Sat
-    ];
-    const res = days[dayIndex];
-    return res === 'Weekend' ? 'Monday' : res;
-  }
-  return 'Monday';
-}
-
-// Helper to dynamically calculate the 1-8 cycle week based on base active week and target date offset
-export function getCycleWeekForDate(baseWeekNumber: number = 1, targetDateString?: string): number {
-  if (!targetDateString) return baseWeekNumber;
-  try {
-    const now = new Date();
-    const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const parts = targetDateString.split('-');
-    if (parts.length !== 3) return baseWeekNumber;
-    const targetMidnight = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
-
-    // Today's day of week (0 = Sunday, 1 = Monday, ..., 6 = Saturday)
-    const todayDay = now.getDay();
-    const daysSinceMonday = todayDay === 0 ? 6 : todayDay - 1;
-    const currentWeekMonday = new Date(
-      todayMidnight.getFullYear(),
-      todayMidnight.getMonth(),
-      todayMidnight.getDate() - daysSinceMonday
-    );
-
-    // Once Thursday 11:59 AM cutoff has passed (or on Fri/Sat/Sun), the current calendar week has no orderable days left,
-    // so the active base rotation week applies to the upcoming Monday-Friday ordering week.
-    const isCurrentWeekClosed =
-      daysSinceMonday > 3 ||
-      (daysSinceMonday === 3 && (now.getHours() > 11 || (now.getHours() === 11 && now.getMinutes() >= 59)));
-
-    const anchorMonday = isCurrentWeekClosed
-      ? new Date(currentWeekMonday.getFullYear(), currentWeekMonday.getMonth(), currentWeekMonday.getDate() + 7)
-      : currentWeekMonday;
-
-    const diffDays = Math.round((targetMidnight.getTime() - anchorMonday.getTime()) / (1000 * 60 * 60 * 24));
-    const weekOffset = Math.floor(diffDays / 7);
-
-    // Compute cycle week in 1..8 range
-    const effectiveWeek = (((baseWeekNumber - 1) + Math.max(0, weekOffset)) % 8) + 1;
-    return effectiveWeek;
-  } catch (e) {
-    return baseWeekNumber;
-  }
-}
-
-// Generate the 5 Chef's Choice dishes for a given week and date (using live DB cycle plans when provided)
-export function getChefsChoiceDishesForDate(
-  baseWeekNumber: number,
-  dateString: string,
-  customCyclePlans?: CycleWeekPlan[]
-): MenuItem[] {
-  const weekNumber = getCycleWeekForDate(baseWeekNumber, dateString);
-  const sourcePlans =
-    customCyclePlans && customCyclePlans.length > 0 ? customCyclePlans : EIGHT_WEEK_CYCLE_DATA;
-  const weekData = sourcePlans.find((w) => w.week === weekNumber) || sourcePlans[0] || EIGHT_WEEK_CYCLE_DATA[0];
-  const weekday = getWeekdayNameFromDate(dateString);
-  const dayPlan = weekData.days.find((d) => d.day === weekday) || weekData.days[0];
-
-  return [
-    {
-      id: `chef_${weekNumber}_${weekday}_main`,
-      categoryId: 'cat_chefs_choice',
-      name: 'Chef’s Main Meal of the Day',
-      description: dayPlan.main_meal,
-      ingredients: 'Chef’s daily prepared ingredients, fresh seasonings & garnishes',
-      dietaryTags: ['Halaal'],
-      price: 80.0,
-      prices: { standard: 80.0 },
-      categoryName: `Chef's Choice (Week ${weekNumber})`,
-      menuType: 'chefs_choice',
-      isAvailable: true,
-    },
-    {
-      id: `chef_${weekNumber}_${weekday}_veg`,
-      categoryId: 'cat_chefs_choice',
-      name: 'Chef’s Vegetarian Meal of the Day',
-      description: dayPlan.vegetarian_meal,
-      ingredients: 'Farm-fresh vegetables, pulses, cheeses & herbs',
-      dietaryTags: ['Vegetarian'],
-      price: 80.0,
-      prices: { standard: 80.0 },
-      categoryName: "Chef's Choice",
-      menuType: 'chefs_choice',
-      isAvailable: true,
-    },
-    {
-      id: `chef_${weekNumber}_${weekday}_healthy`,
-      categoryId: 'cat_chefs_choice',
-      name: 'Chef’s Health Meal of the Day',
-      description: dayPlan.healthy_meal,
-      ingredients: 'Lean proteins, whole grains, steamed greens & superfoods',
-      dietaryTags: ['Low Carb', 'Gluten-Free'],
-      price: 80.0,
-      prices: { standard: 80.0 },
-      categoryName: "Chef's Choice",
-      menuType: 'chefs_choice',
-      isAvailable: true,
-    },
-    {
-      id: `chef_${weekNumber}_${weekday}_curry`,
-      categoryId: 'cat_chefs_choice',
-      name: 'Curry of the Day',
-      description: dayPlan.curry_of_the_day,
-      ingredients: 'Slow-simmered spices, aromatic curry gravy, steamed rice & traditional sambals',
-      dietaryTags: ['Halaal'],
-      price: 80.0,
-      prices: { standard: 80.0 },
-      categoryName: "Chef's Choice",
-      menuType: 'chefs_choice',
-      isAvailable: true,
-    },
-    {
-      id: `chef_${weekNumber}_${weekday}_sandwich`,
-      categoryId: 'cat_chefs_choice',
-      name: 'Gourmet Sandwich of the Day',
-      description: dayPlan.gourmet_sandwich,
-      ingredients: 'Artisan freshly baked bread, premium fillings, gourmet relishes & crisp greens',
-      dietaryTags: [],
-      price: 80.0,
-      prices: { standard: 80.0 },
-      categoryName: "Chef's Choice",
-      menuType: 'chefs_choice',
-      isAvailable: true,
-    },
-  ];
-}
-
 // Common side add-ons used for wraps, hot dogs, sandwiches, burger bar
 const SIDES_ADD_ONS = [
   { name: 'Cheese Sauce', price: 35.0 },
@@ -1027,6 +884,8 @@ export const MENU_CATEGORIES: MenuCategory[] = [
     isActive: true,
     addOns: [],
   },
+  // Chef's Choice daily slots (one section each)
+  ...CHEFS_CHOICE_SLOT_CATEGORIES,
 ];
 
 /**

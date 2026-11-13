@@ -57,6 +57,12 @@ export const isActiveOrder = (o: Order): boolean => isPreparing(o) || isOutForDe
 /** A paid order. Unpaid checkouts never reach the admin screens; cancelled ones do not count. */
 export const isSale = (o: Order): boolean => o.status !== 'cancelled' && o.status !== 'pending_payment';
 
+/** Orders > Active: paid and not yet delivered, whatever the date (overdue included). */
+export const belongsInActiveOrders = (o: Order): boolean => isSale(o) && !isDelivered(o);
+
+/** Orders > Past: delivered only. An order joins history only once marked delivered. */
+export const belongsInPastOrders = (o: Order): boolean => isDelivered(o);
+
 export const mealsInOrder = (o: Order): number => o.items.reduce((sum, item) => sum + item.quantity, 0);
 export const sumMeals = (orders: Order[]): number => orders.reduce((sum, o) => sum + mealsInOrder(o), 0);
 export const sumRevenue = (orders: Order[]): number => orders.reduce((sum, o) => sum + (o.totalPaid || 0), 0);

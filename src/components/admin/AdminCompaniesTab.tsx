@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -28,7 +28,12 @@ interface ExtendedCompany extends CorporateAccount {
   flatFeeAmount?: number;
 }
 
-export const AdminCompaniesTab: React.FC = () => {
+export interface AdminCompaniesTabProps {
+  /** A company to open and scroll to, e.g. when chosen on the Overview tab. */
+  focusCompanyId?: string | null;
+}
+
+export const AdminCompaniesTab: React.FC<AdminCompaniesTabProps> = ({ focusCompanyId }) => {
   const { theme, isDark } = useTheme();
   const {
     corporateAccounts,
@@ -53,6 +58,9 @@ export const AdminCompaniesTab: React.FC = () => {
     });
   };
 
+  const listRef = useRef<FlatList<ExtendedCompany>>(null);
+  const [highlightedCompanyId, setHighlightedCompanyId] = useState<string | null>(null);
+
   // Local state initialized from corporateAccounts with fallback extensions
   const [companies, setCompanies] = useState<ExtendedCompany[]>(() =>
     corporateAccounts.map((c) => ({
@@ -64,6 +72,23 @@ export const AdminCompaniesTab: React.FC = () => {
       flatFeeAmount: c.flatFeeAmount ?? 20.0,
     }))
   );
+
+  // Opened from Overview: expand the company, scroll to it and highlight it briefly.
+  const focusIndex = focusCompanyId ? companies.findIndex((c) => c.id === focusCompanyId) : -1;
+  useEffect(() => {
+    if (!focusCompanyId || focusIndex < 0) return;
+    setExpandedCompanyIds((prev) => new Set(prev).add(focusCompanyId));
+    setHighlightedCompanyId(focusCompanyId);
+    const scroll = setTimeout(
+      () => listRef.current?.scrollToIndex({ index: focusIndex, animated: true, viewPosition: 0 }),
+      150
+    );
+    const clear = setTimeout(() => setHighlightedCompanyId(null), 2500);
+    return () => {
+      clearTimeout(scroll);
+      clearTimeout(clear);
+    };
+  }, [focusCompanyId, focusIndex]);
 
   useEffect(() => {
     if (corporateAccounts.length > 0) {
@@ -390,9 +415,13 @@ export const AdminCompaniesTab: React.FC = () => {
       </View>
 
       <FlatList
+        ref={listRef}
         data={companies}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.listContainer}
+        onScrollToIndexFailed={({ index, averageItemLength }) =>
+          listRef.current?.scrollToOffset({ offset: index * averageItemLength, animated: true })
+        }
         renderItem={({ item: company }) => {
           const isActive = company.isActive !== false;
           const isExpanded = expandedCompanyIds.has(company.id);
@@ -411,7 +440,15 @@ export const AdminCompaniesTab: React.FC = () => {
             : 'No discount';
 
           return (
-            <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
+            <View
+              style={[
+                styles.card,
+                {
+                  backgroundColor: theme.surface,
+                  borderColor: highlightedCompanyId === company.id ? theme.brandGold : theme.surfaceBorder,
+                },
+              ]}
+            >
               {/* Compressed Header (Clickable Accordion like OrdersScreen) */}
               <TouchableOpacity
                 activeOpacity={0.75}
