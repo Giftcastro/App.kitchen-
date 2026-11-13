@@ -15,75 +15,45 @@ export const CategorySlider: React.FC<CategorySliderProps> = ({
   selectedCategoryId,
   onSelectCategory,
 }) => {
-  const { theme, isDark } = useTheme();
+  const { theme } = useTheme();
+
+  const renderTab = (id: string, label: string) => {
+    const isActive = selectedCategoryId === id;
+    return (
+      <TouchableOpacity
+        key={id}
+        activeOpacity={0.75}
+        onPress={() => onSelectCategory(id)}
+        style={styles.tabItem}
+        accessibilityRole="tab"
+        accessibilityState={{ selected: isActive }}
+      >
+        <Text
+          numberOfLines={1}
+          style={[
+            styles.tabText,
+            { color: theme.textSecondary, fontFamily: typography.bodyBold },
+            isActive && { color: theme.textPrimary },
+          ]}
+        >
+          {label}
+        </Text>
+        {isActive && <View style={[styles.activeIndicatorBar, { backgroundColor: theme.primary }]} />}
+      </TouchableOpacity>
+    );
+  };
 
   return (
     <View style={[styles.container, { borderBottomColor: theme.surfaceBorder }]}>
+      {/* "All" stays put while the categories scroll sideways beside it. */}
+      <View style={[styles.pinned, { borderRightColor: theme.surfaceBorder }]}>{renderTab('all', 'All')}</View>
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
+        style={styles.scroller}
       >
-        {/* "All" Tab */}
-        <TouchableOpacity
-          activeOpacity={0.75}
-          onPress={() => onSelectCategory('all')}
-          style={[
-            styles.tabItem,
-            selectedCategoryId === 'all' && styles.tabItemActive,
-          ]}
-        >
-          <Text
-            numberOfLines={1}
-            style={[
-              styles.tabText,
-              { color: theme.textSecondary, fontFamily: typography.bodyBold },
-              selectedCategoryId === 'all' && { color: theme.textPrimary },
-            ]}
-          >
-            All
-          </Text>
-          {selectedCategoryId === 'all' && (
-            <View
-              style={[
-                styles.activeIndicatorBar,
-                { backgroundColor:theme.primary},
-              ]}
-            />
-          )}
-        </TouchableOpacity>
-
-        {/* Category Tabs */}
-        {categories.map((category) => {
-          const isActive = selectedCategoryId === category.id;
-          return (
-            <TouchableOpacity
-              key={category.id}
-              activeOpacity={0.75}
-              onPress={() => onSelectCategory(category.id)}
-              style={[styles.tabItem, isActive && styles.tabItemActive]}
-            >
-              <Text
-                numberOfLines={1}
-                style={[
-                  styles.tabText,
-                  { color: theme.textSecondary, fontFamily: typography.bodyBold },
-                  isActive && { color: theme.textPrimary },
-                ]}
-              >
-                {category.name}
-              </Text>
-              {isActive && (
-                <View
-                  style={[
-                    styles.activeIndicatorBar,
-                    { backgroundColor:theme.primary},
-                  ]}
-                />
-              )}
-            </TouchableOpacity>
-          );
-        })}
+        {categories.map((category) => renderTab(category.id, category.name))}
       </ScrollView>
     </View>
   );
@@ -91,12 +61,23 @@ export const CategorySlider: React.FC<CategorySliderProps> = ({
 
 const styles = StyleSheet.create({
   container: {
+    flexDirection: 'row',
+    alignItems: 'center',
     borderBottomWidth: 1,
     paddingVertical: 2,
     marginBottom: 8,
   },
+  pinned: {
+    paddingLeft: 16,
+    paddingRight: 10,
+    borderRightWidth: 1,
+  },
+  scroller: {
+    flex: 1,
+  },
   scrollContent: {
-    paddingHorizontal: 16,
+    paddingLeft: 12,
+    paddingRight: 16,
     gap: 12,
     alignItems: 'center',
   },
@@ -107,13 +88,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  tabItemActive: {},
   tabText: {
     fontSize: 13.5,
     lineHeight: 18,
     letterSpacing: 0.3,
   },
-  tabTextActive: {},
   activeIndicatorBar: {
     position: 'absolute',
     bottom: 0,

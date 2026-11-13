@@ -1,4 +1,4 @@
-import { canRateOrder, complaintCategoryLabel, complaintEligibleOrders } from '../complaints';
+import { complaintCategoryLabel, complaintEligibleOrders } from '../complaints';
 import { OrderHistoryItem } from '../../types';
 
 const order = (id: string, status: OrderHistoryItem['status'], date: string) =>
@@ -28,12 +28,5 @@ describe('complaints', () => {
   it('limits how many orders are offered', () => {
     const many = Array.from({ length: 10 }, (_, i) => order(String(i), 'delivered', `2026-11-${10 + i}`));
     expect(complaintEligibleOrders(many)).toHaveLength(6);
-  });
-
-  it('lets only delivered orders be rated', () => {
-    expect(canRateOrder({ status: 'delivered' })).toBe(true);
-    for (const status of ['cancelled', 'unfulfilled', 'paid_scheduled', 'out_for_delivery'] as const) {
-      expect(canRateOrder({ status })).toBe(false);
-    }
   });
 });

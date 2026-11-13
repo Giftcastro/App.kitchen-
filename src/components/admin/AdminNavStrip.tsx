@@ -7,7 +7,7 @@ import { BrandLogo } from '../BrandLogo';
 
 export type AdminRoute =
   | 'overview'
-  | 'active-orders'
+  | 'orders'
   | 'companies'
   | 'notifications'
   | 'menu'
@@ -25,7 +25,7 @@ interface AdminNavStripProps {
 
 const TABS: { route: AdminRoute; label: string; title: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { route: 'overview', label: 'Overview', title: 'Kitchen Operations Hub', icon: 'speedometer' },
-  { route: 'active-orders', label: 'Active Orders', title: 'Active Orders & Upcoming Deliveries', icon: 'cube' },
+  { route: 'orders', label: 'Orders', title: 'Active & Past Orders', icon: 'cube' },
   { route: 'companies', label: 'Companies', title: 'Companies & Locations', icon: 'business' },
   { route: 'notifications', label: 'Notifications', title: 'Broadcast Notifications', icon: 'megaphone' },
   { route: 'menu', label: 'Menu Catalog', title: 'Menu Catalog & 8-Week Cycle', icon: 'restaurant' },

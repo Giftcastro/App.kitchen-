@@ -256,7 +256,7 @@ export interface OrderHistoryItem {
 // --- Screen 7 Admin & Dispatch Types ---
 export type AdminRoute =
   | 'overview'
-  | 'active-orders'
+  | 'orders'
   | 'companies'
   | 'notifications'
   | 'menu'
@@ -264,7 +264,15 @@ export type AdminRoute =
   | 'reports'
   | 'settings';
 
-export type ActiveOrderStatusFilter = 'all' | 'preparing' | 'out_for_delivery' | 'delivered';
+/** Filter pills on Orders > Active. Delivered orders live under Orders > Past. */
+export type ActiveOrderStatusFilter = 'all' | 'preparing' | 'out_for_delivery' | 'unfulfilled';
+
+export type OrdersView = 'active' | 'past';
+
+/** Where a link into the Orders tab should land. */
+export type OrdersNavTarget =
+  | { view: 'active'; statusFilter?: ActiveOrderStatusFilter }
+  | { view: 'past'; deliveredToday?: boolean };
 
 export interface EmailRoutingDirectory {
   helpSupport: string;

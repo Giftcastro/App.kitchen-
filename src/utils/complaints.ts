@@ -24,6 +24,3 @@ export const complaintEligibleOrders = (orders: OrderHistoryItem[], limit = 6): 
     .filter((o) => o.status !== 'pending_payment' && o.status !== 'cancelled')
     .sort((a, b) => (b.targetDeliveryDate || '').localeCompare(a.targetDeliveryDate || ''))
     .slice(0, limit);
-
-/** Only delivered orders can be rated; the database refuses anything else. */
-export const canRateOrder = (order: Pick<OrderHistoryItem, 'status'>): boolean => order.status === 'delivered';

@@ -15,6 +15,7 @@ import {
   BroadcastNotification,
   EmailRoutingDirectory,
 } from '../types';
+import { CycleScheduleEntry } from '../utils/cycleWeek';
 
 /**
  * Service to interface directly with live Supabase PostgreSQL tables
@@ -228,17 +229,28 @@ export async function updateCycleRotationInDb(
   return !error;
 }
 
-export async function setActiveCycleWeekInDb(weekNumber: number): Promise<boolean> {
-  if (!isSupabaseConfigured()) return false;
+/** Every rotation schedule entry (small: one row per override). */
+export async function fetchCycleScheduleFromDb(): Promise<CycleScheduleEntry[]> {
+  if (!isSupabaseConfigured()) return [];
 
-  // Deactivate all, activate selected
-  await supabase.from('cycle_rotations').update({ is_active_now: false }).neq('week_number', -1);
-  const { error } = await supabase
-    .from('cycle_rotations')
-    .update({ is_active_now: true })
-    .eq('week_number', weekNumber);
+  const { data, error } = await supabase
+    .from('cycle_schedule')
+    .select('starts_on, week_number')
+    .order('starts_on', { ascending: true });
 
-  return !error;
+  if (error || !data) return [];
+  return data.map((row: any) => ({ startsOn: row.starts_on, weekNumber: row.week_number }));
+}
+
+/**
+ * Admin override: the rotation runs from this week at the next Monday still open for
+ * ordering. Returns that Monday (YYYY-MM-DD), or null if it was refused.
+ */
+export async function setActiveCycleWeekInDb(weekNumber: number): Promise<string | null> {
+  if (!isSupabaseConfigured()) return null;
+
+  const { data, error } = await supabase.rpc('admin_set_cycle_week', { p_week: weekNumber });
+  return error || !data ? null : String(data);
 }
 
 // ============================================================================

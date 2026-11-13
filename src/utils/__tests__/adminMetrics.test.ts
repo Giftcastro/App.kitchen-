@@ -1,6 +1,8 @@
 import { OrderHistoryItem, OrderStatus } from '../../types';
 import {
   addDaysIso,
+  belongsInActiveOrders,
+  belongsInPastOrders,
   endOfMonthIso,
   horizonRange,
   TimingHorizon,
@@ -142,5 +144,30 @@ describe('Overview horizons', () => {
     }
     expect(revenueFor('rest_of_month')).toBe(366.5);
     expect(revenueFor('next_drop')).toBe(194.5);
+  });
+});
+
+describe('Orders tab: Active vs Past', () => {
+  const statuses: OrderStatus[] = [
+    'pending_payment',
+    'cancelled',
+    'paid_scheduled',
+    'kitchen_prepping',
+    'out_for_delivery',
+    'unfulfilled',
+    'delivered',
+  ];
+
+  it('Active holds every paid, undelivered order, overdue ones included', () => {
+    const active = statuses.filter((s) => belongsInActiveOrders(order(s, '2020-01-01', [1], 80)));
+    expect(active).toEqual(['paid_scheduled', 'kitchen_prepping', 'out_for_delivery', 'unfulfilled']);
+  });
+
+  it('Past holds delivered orders only, and unpaid or cancelled checkouts appear in neither', () => {
+    expect(statuses.filter((s) => belongsInPastOrders(order(s, '2026-11-02', [1], 80)))).toEqual(['delivered']);
+    for (const s of ['pending_payment', 'cancelled'] as OrderStatus[]) {
+      const o = order(s, '2026-11-02', [1], 80);
+      expect(belongsInActiveOrders(o) || belongsInPastOrders(o)).toBe(false);
+    }
   });
 });

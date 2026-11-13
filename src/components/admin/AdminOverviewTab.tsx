@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../theme/ThemeContext';
 import { useCart } from '../../context/CartContext';
 import { useDeliveryCalendar } from '../../hooks/useDeliveryCalendar';
-import { ActiveOrderStatusFilter } from '../../types';
+import { OrdersNavTarget } from '../../types';
 import {
   getTodayIsoSAST,
   horizonRange,
@@ -25,13 +25,15 @@ import {
 } from '../../utils/adminMetrics';
 
 interface AdminOverviewTabProps {
-  onNavigateToActiveOrders: (statusFilter?: ActiveOrderStatusFilter) => void;
+  onNavigateToOrders: (target: OrdersNavTarget) => void;
+  /** Opens a company on the Companies tab. Omitted for chefs, who cannot open Companies. */
+  onOpenCompany?: (companyId: string) => void;
 }
 
 const shortDate = (iso: string) =>
   new Date(`${iso}T12:00:00`).toLocaleDateString('en-ZA', { day: 'numeric', month: 'short' });
 
-export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({ onNavigateToActiveOrders }) => {
+export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({ onNavigateToOrders, onOpenCompany }) => {
   const { theme } = useTheme();
   const { orderHistory, corporateAccounts } = useCart();
   const { selectedDate } = useDeliveryCalendar();
@@ -146,7 +148,7 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({ onNavigateTo
       {/*  </View>*/}
       {/*  <TouchableOpacity*/}
       {/*    activeOpacity={0.8}*/}
-      {/*    onPress={() => onNavigateToActiveOrders('all')}*/}
+      {/*    onPress={() => onNavigateToOrders({ view: 'active' })}*/}
       {/*    style={[styles.heroActionBtn, { backgroundColor: theme.primary }]}*/}
       {/*  >*/}
       {/*    <Text style={[styles.heroActionText, { color: theme.textInverse }]}>Active Queue →</Text>*/}
@@ -277,7 +279,7 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({ onNavigateTo
           {/* Stage 1: Preparing */}
           <TouchableOpacity
             activeOpacity={0.75}
-            onPress={() => onNavigateToActiveOrders('preparing')}
+            onPress={() => onNavigateToOrders({ view: 'active', statusFilter: 'preparing' })}
             style={[styles.stageCard, { backgroundColor: theme.surfaceElevated, borderColor: '#1E88E5' }]}
           >
             <View style={[styles.stageBadge, { backgroundColor: 'rgba(30, 136, 229, 0.15)' }]}>
@@ -301,7 +303,7 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({ onNavigateTo
           {/* Stage 2: Out for Delivery */}
           <TouchableOpacity
             activeOpacity={0.75}
-            onPress={() => onNavigateToActiveOrders('out_for_delivery')}
+            onPress={() => onNavigateToOrders({ view: 'active', statusFilter: 'out_for_delivery' })}
             style={[styles.stageCard, { backgroundColor: theme.surfaceElevated, borderColor: '#FB8C00' }]}
           >
             <View style={[styles.stageBadge, { backgroundColor: 'rgba(251, 140, 0, 0.15)' }]}>
@@ -325,7 +327,7 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({ onNavigateTo
           {/* Stage 3: Delivered */}
           <TouchableOpacity
             activeOpacity={0.75}
-            onPress={() => onNavigateToActiveOrders('delivered')}
+            onPress={() => onNavigateToOrders({ view: 'past', deliveredToday: true })}
             style={[styles.stageCard, { backgroundColor: theme.surfaceElevated, borderColor: '#43A047' }]}
           >
             <View style={[styles.stageBadge, { backgroundColor: 'rgba(67, 160, 71, 0.15)' }]}>
@@ -365,7 +367,7 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({ onNavigateTo
         {/* Action button to open Active Orders */}
         <TouchableOpacity
           activeOpacity={0.8}
-          onPress={() => onNavigateToActiveOrders('all')}
+          onPress={() => onNavigateToOrders({ view: 'active', statusFilter: 'all' })}
           style={[styles.manageBtn, { backgroundColor: theme.primaryMuted, borderColor: theme.primary }]}
         >
           <Ionicons name="list" size={16} color={theme.primary} />
@@ -387,7 +389,15 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({ onNavigateTo
         </View>
 
         {corporateAccounts.map((corp) => (
-          <View key={corp.id} style={[styles.corpRow, { borderBottomColor: theme.surfaceBorder }]}>
+          <TouchableOpacity
+            key={corp.id}
+            activeOpacity={0.75}
+            disabled={!onOpenCompany}
+            onPress={() => onOpenCompany?.(corp.id)}
+            style={[styles.corpRow, { borderBottomColor: theme.surfaceBorder }]}
+            accessibilityRole={onOpenCompany ? 'button' : undefined}
+            accessibilityHint={onOpenCompany ? 'Opens this company on the Companies tab' : undefined}
+          >
             <View style={styles.corpInfo}>
               <Text style={[styles.corpName, { color: theme.textPrimary }]} numberOfLines={1}>
                 {corp.companyName}
@@ -406,7 +416,8 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({ onNavigateTo
                   : `${corp.discountValue}% Off`}
               </Text>
             </View>
-          </View>
+            {onOpenCompany && <Ionicons name="chevron-forward" size={14} color={theme.textMuted} />}
+          </TouchableOpacity>
         ))}
       </View>
     </ScrollView>

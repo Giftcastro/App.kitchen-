@@ -28,7 +28,7 @@ import {
   updateBatchOrderStatusesInDb,
   markOrdersOutForDeliveryInDb,
 } from '../../services/supabaseDataService';
-import { isActiveOrder, mealsAndOrdersLabel } from '../../utils/adminMetrics';
+import { belongsInActiveOrders, isActiveOrder, mealsAndOrdersLabel } from '../../utils/adminMetrics';
 import { todaySAST } from '../../utils/customerOrders';
 
 const ALL_COMPANIES = 'All Companies';
@@ -152,9 +152,9 @@ export const AdminActiveOrdersTab: React.FC<AdminActiveOrdersTabProps> = ({
   // Orders waiting for confirmation before going Out for Delivery
   const [pendingDispatchRows, setPendingDispatchRows] = useState<AdminActiveOrderRow[] | null>(null);
 
-  // Build row items with real customer, company, and normalized delivery date details resolved
+  // Paid orders not yet delivered, any date. Once marked delivered an order moves to Past.
   const rows: AdminActiveOrderRow[] = useMemo(() => {
-    return localOrders.map((o) => {
+    return localOrders.filter(belongsInActiveOrders).map((o) => {
       const company =
         o.companyName ||
         corporateAccounts.find((c) => o.companyLocation?.includes(c.companyName))?.companyName ||
@@ -243,7 +243,7 @@ export const AdminActiveOrdersTab: React.FC<AdminActiveOrdersTabProps> = ({
       all: label(() => true),
       preparing: label((o) => o.status === 'kitchen_prepping' || o.status === 'paid_scheduled'),
       out: label((o) => o.status === 'out_for_delivery'),
-      delivered: label((o) => o.status === 'delivered'),
+      unfulfilled: label((o) => o.status === 'unfulfilled'),
     };
   }, [companyAndDateScopedRows]);
 
@@ -256,8 +256,8 @@ export const AdminActiveOrdersTab: React.FC<AdminActiveOrdersTabProps> = ({
       if (selectedStatusFilter === 'out_for_delivery') {
         return r.order.status === 'out_for_delivery';
       }
-      if (selectedStatusFilter === 'delivered') {
-        return r.order.status === 'delivered';
+      if (selectedStatusFilter === 'unfulfilled') {
+        return r.order.status === 'unfulfilled';
       }
       return true;
     });
@@ -519,10 +519,10 @@ export const AdminActiveOrdersTab: React.FC<AdminActiveOrdersTabProps> = ({
               activeColor: '#FB8C00',
             },
             {
-              id: 'delivered',
-              label: `Delivered (${statusPillLabels.delivered})`,
-              icon: 'checkmark-circle',
-              activeColor: '#43A047',
+              id: 'unfulfilled',
+              label: `Reported Problem (${statusPillLabels.unfulfilled})`,
+              icon: 'alert-circle',
+              activeColor: '#E53935',
             },
           ] as { id: ActiveOrderStatusFilter; label: string; icon: any; activeColor: string }[]).map(
             (pill) => {
