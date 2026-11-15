@@ -404,7 +404,8 @@ export const AuthScreen: React.FC = () => {
 
   const handleResendPin = async () => {
     if (countdown > 0) return;
-    await sendPin(registerEmail);
+    // On failure the reason shows in the error banner; do not claim a code was sent.
+    if (!(await sendPin(registerEmail))) return;
     startPinTimer();
     Alert.alert('PIN Dispatched', `A fresh 8-digit code has been dispatched to ${registerEmail}.`);
   };

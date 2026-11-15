@@ -2,15 +2,21 @@ import { OTP_LENGTH } from '../utils/authSecurity';
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { Platform } from 'react-native';
 import * as Linking from 'expo-linking';
+import * as WebBrowser from 'expo-web-browser';
 import { UserProfile, UserRole } from '../types';
-import { supabase, isSupabaseConfigured } from '../config/supabase';
+import { supabase, isSupabaseConfigured, SUPABASE_AUTH_STORAGE_KEY } from '../config/supabase';
+import { clearRecoveryProof, isRecoveryProven, markRecoveryProven } from '../utils/recoveryProof';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { reportError } from '../services/errorReporting';
 import { redeemStaffInviteInDb } from '../services/supabaseDataService';
 import { chooseAvatar } from '../services/avatars';
+import { removeDeviceSubscription } from '../services/pushShared';
 
 const INCOMPLETE_REGISTRATION_MESSAGE =
   'Your registration is not finished. Please sign up with this email to complete it.';
+
+const RESET_LINK_INVALID_MESSAGE =
+  'This password reset link has expired or was already used. Request a new one.';
 
 const hasCompletedRegistration = (profile: any): boolean =>
   Boolean(profile && (profile.company_id || profile.role === 'admin' || profile.role === 'chef'));
@@ -251,7 +257,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const pathname = window.location.pathname.toLowerCase();
           if (fullUrl.includes('type=recovery') || pathname.includes('reset-password')) {
             isRecoveryUrl = true;
-            setIsPasswordRecoveryMode(true);
           }
           if (
             pathname.includes('/auth/callback') ||
@@ -273,14 +278,30 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
         if (cached && isLegacyDummyProfile(cached)) cached = null;
 
-        if (!isSupabaseConfigured() || isRecoveryUrl) {
-          if (!isRecoveryUrl) await dropLocalSignIn();
+        if (!isSupabaseConfigured()) {
+          await dropLocalSignIn();
           return;
         }
 
+        // Waits until any code in the link has been checked by the auth server.
         const {
           data: { session },
         } = await supabase.auth.getSession();
+
+        if (isRecoveryUrl) {
+          // The address alone proves nothing. Only a link the server confirmed opens the
+          // new-password form; otherwise a signed-in browser could have its password
+          // changed by anyone who types this address.
+          if (isRecoveryProven() && session?.user) {
+            if (session.user.email) setRecoveryEmail(session.user.email);
+            setCurrentUser(null);
+            setIsPasswordRecoveryMode(true);
+            return;
+          }
+          if (/[?#&](code|token_hash|error|error_code)=/.test(window.location.href)) {
+            setError(RESET_LINK_INVALID_MESSAGE);
+          }
+        }
 
         if (!session?.user) {
           await dropLocalSignIn();
@@ -319,7 +340,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     // Handle incoming deep links (kitchenco://reset-password, kitchenco://auth/callback, or Expo Go)
     const handleDeepLinkUrl = async (url: string | null) => {
-      if (!url) return;
+      // On the web the Supabase client reads the address bar itself (see restoreSession).
+      if (!url || Platform.OS === 'web') return;
       const isRecoveryLink =
         url.includes('reset-password') ||
         url.includes('type=recovery');
@@ -327,50 +349,41 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         url.includes('auth/callback') ||
         url.includes('auth-callback');
 
-      if (!isRecoveryLink && !isOAuthCallback) return;
+      if ((!isRecoveryLink && !isOAuthCallback) || !isSupabaseConfigured()) return;
 
       const params = parseAuthUrlParams(url);
-      if (isSupabaseConfigured()) {
-        try {
-          let sessionUser: any = null;
-          if (params.access_token && params.refresh_token) {
-            const { data } = await supabase.auth.setSession({
-              access_token: params.access_token,
-              refresh_token: params.refresh_token,
-            });
-            sessionUser = data?.user;
-          } else if (params.token_hash && isRecoveryLink) {
-            const { data } = await supabase.auth.verifyOtp({
-              token_hash: params.token_hash,
-              type: 'recovery',
-            });
-            sessionUser = data?.user;
-          } else if (params.code) {
-            const { data } = await supabase.auth.exchangeCodeForSession(params.code);
-            sessionUser = data?.user;
-          }
-
-          if (isRecoveryLink) {
-            if (sessionUser?.email) {
-              setRecoveryEmail(sessionUser.email);
-            }
-            setCurrentUser(null);
-            setIsPasswordRecoveryMode(true);
-            return;
-          }
-
-          if (isOAuthCallback && sessionUser) {
-            await hydrateFromSupabaseSessionUser(sessionUser, true);
-            return;
-          }
-        } catch (err) {
-          console.warn('Error hydrating session from deep link:', err);
+      let sessionUser: any = null;
+      try {
+        // Only single-use codes are accepted. A link that carries ready-made session
+        // tokens is ignored: anyone could send one to sign this device into their account.
+        if (params.token_hash && isRecoveryLink) {
+          const { data } = await supabase.auth.verifyOtp({
+            token_hash: params.token_hash,
+            type: 'recovery',
+          });
+          sessionUser = data?.user;
+        } else if (params.code) {
+          const { data } = await supabase.auth.exchangeCodeForSession(params.code);
+          sessionUser = data?.user;
         }
+      } catch (err) {
+        console.warn('Error hydrating session from deep link:', err);
       }
 
       if (isRecoveryLink) {
+        if (!sessionUser) {
+          setError(RESET_LINK_INVALID_MESSAGE);
+          return;
+        }
+        markRecoveryProven();
+        if (sessionUser.email) setRecoveryEmail(sessionUser.email);
         setCurrentUser(null);
         setIsPasswordRecoveryMode(true);
+        return;
+      }
+
+      if (sessionUser) {
+        await hydrateFromSupabaseSessionUser(sessionUser, true);
       }
     };
 
@@ -384,6 +397,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (isSupabaseConfigured()) {
       const { data } = supabase.auth.onAuthStateChange((event, session) => {
         if (event === 'PASSWORD_RECOVERY') {
+          markRecoveryProven();
           if (session?.user?.email) {
             setRecoveryEmail(session.user.email);
           }
@@ -555,7 +569,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setIsLoading(true);
 
     try {
-      const cleanEmail = (data.email || pendingOAuthUser?.email || '').trim().toLowerCase();
       const isUuid = (val?: string) =>
         Boolean(val && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val));
 
@@ -573,6 +586,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!resolvedUserId) {
         throw new Error('Your verification has expired. Please sign up again.');
       }
+      // The email is the one the auth server confirmed, never the one typed into the form.
+      const cleanEmail = (session?.user?.email || data.email || '').trim().toLowerCase();
 
       const { error: updateErr } = await supabase.auth.updateUser({
         password: data.password,
@@ -704,10 +719,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           ? `${window.location.origin}/auth/callback`
           : Linking.createURL('auth/callback');
 
-      const { error: oauthError } = await supabase.auth.signInWithOAuth({
+      const isNative = Platform.OS !== 'web';
+      const { data: oauthData, error: oauthError } = await supabase.auth.signInWithOAuth({
         provider,
         options: {
           redirectTo: redirectUrl,
+          // On a phone the Supabase client cannot open a browser itself.
+          skipBrowserRedirect: isNative,
           queryParams:
             provider === 'google'
               ? {
@@ -722,6 +740,39 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setError(oauthError.message || `Could not sign in with ${provider}.`);
         setIsLoading(false);
         return false;
+      }
+
+      if (isNative) {
+        if (!oauthData?.url) {
+          setError(`Could not sign in with ${provider}.`);
+          setIsLoading(false);
+          return false;
+        }
+        const result = await WebBrowser.openAuthSessionAsync(oauthData.url, redirectUrl);
+        if (result.type !== 'success' || !result.url) {
+          // Closed or cancelled by the person: not an error.
+          setIsLoading(false);
+          return false;
+        }
+        const code = parseAuthUrlParams(result.url).code;
+        let signedInUser: any = null;
+        if (code) {
+          const { data: exchanged } = await supabase.auth.exchangeCodeForSession(code);
+          signedInUser = exchanged?.user || null;
+        }
+        if (!signedInUser) {
+          // The same link may already have been handled by the deep-link listener.
+          const { data: current } = await supabase.auth.getSession();
+          signedInUser = current?.session?.user || null;
+        }
+        if (!signedInUser) {
+          setError(`Sign-in with ${provider} was not completed. Please try again.`);
+          setIsLoading(false);
+          return false;
+        }
+        await hydrateFromSupabaseSessionUser(signedInUser, true);
+        setIsLoading(false);
+        return true;
       }
 
       // On web, browser redirects to Google/Apple OAuth screen and returns to /auth/callback
@@ -894,6 +945,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       }
 
+      markRecoveryProven();
       setRecoveryEmail(cleanEmail);
       setIsPasswordRecoveryMode(true);
       setIsLoading(false);
@@ -916,6 +968,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       if (isSupabaseConfigured()) {
+        // Refuse unless the auth server confirmed a reset link or code in this session.
+        if (!isRecoveryProven()) {
+          setIsPasswordRecoveryMode(false);
+          setError(RESET_LINK_INVALID_MESSAGE);
+          setIsLoading(false);
+          return false;
+        }
+
         const { data, error: updateErr } = await supabase.auth.updateUser({
           password: newPassword,
         });
@@ -925,6 +985,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setIsLoading(false);
           return false;
         }
+        clearRecoveryProof();
 
         // Clear URL hash on web if present
         if (Platform.OS === 'web' && typeof window !== 'undefined' && window.history?.replaceState) {
@@ -967,21 +1028,32 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const signOut = async () => {
+    // While still signed in: stop this device receiving this customer's push notifications.
+    await Promise.race([
+      removeDeviceSubscription().catch(() => {}),
+      new Promise((resolve) => setTimeout(resolve, 1500)),
+    ]);
     try {
       setCurrentUser(null);
       setPendingOAuthUser(null);
       setHasPromptedDeliveryDate(false);
       setIsPasswordRecoveryMode(false);
 
+      clearRecoveryProof();
+
       await AsyncStorage.removeItem(AUTH_STORAGE_KEY);
 
       if (isSupabaseConfigured()) {
-        Promise.race([
+        // The server is asked to end the session, but the device never waits on the
+        // network to forget it: on a slow connection the stored session used to survive,
+        // so the next person to open the app on this device was signed in.
+        await Promise.race([
           supabase.auth.signOut(),
           new Promise((resolve) => setTimeout(resolve, 800)),
         ]).catch((e) => {
           console.warn('Supabase signOut notice:', e);
         });
+        await AsyncStorage.removeItem(SUPABASE_AUTH_STORAGE_KEY).catch(() => {});
       }
     } catch (err) {
       console.warn('Error clearing stored session:', err);

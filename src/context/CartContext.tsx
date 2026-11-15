@@ -161,6 +161,8 @@ interface CartContextType {
   updateCycleRotation: (weekNumber: number, updates: { title?: string; description?: string }) => Promise<void>;
   broadcastMessages: BroadcastNotification[];
   unreadBroadcastCount: number;
+  /** Messages already seen in Kitchen Messages on this device. */
+  readBroadcastIds: string[];
   markBroadcastsAsRead: () => Promise<void>;
   refreshBroadcasts: () => Promise<void>;
   ensureCorporateAccountsLoaded: (force?: boolean) => Promise<void>;
@@ -183,6 +185,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isCartModalOpen, setIsCartModalOpen] = useState<boolean>(false);
   const [broadcastMessages, setBroadcastMessages] = useState<BroadcastNotification[]>([]);
   const [unreadBroadcastCount, setUnreadBroadcastCount] = useState<number>(0);
+  const [readBroadcastIds, setReadBroadcastIds] = useState<string[]>([]);
 
   // The cart and the chosen delivery day belong to the signed-in person's session. When
   // they sign out, or someone else signs in on the same device, both start empty again.
@@ -314,6 +317,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       const readRaw = await AsyncStorage.getItem(READ_BROADCASTS_STORAGE_KEY);
       const readIds: string[] = readRaw ? JSON.parse(readRaw) : [];
+      setReadBroadcastIds(readIds);
       const unread = relevant.filter((m) => !readIds.includes(m.id)).length;
       setUnreadBroadcastCount(unread);
     } catch (e) {
@@ -325,6 +329,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const allIds = broadcastMessages.map((m) => m.id);
       await AsyncStorage.setItem(READ_BROADCASTS_STORAGE_KEY, JSON.stringify(allIds));
+      setReadBroadcastIds(allIds);
       setUnreadBroadcastCount(0);
     } catch (e) {
       console.warn('Error marking broadcasts as read:', e);
@@ -1150,6 +1155,7 @@ const mustSave = async (saving: Promise<boolean>, what: string) => {
         updateCycleRotation,
         broadcastMessages,
         unreadBroadcastCount,
+        readBroadcastIds,
         markBroadcastsAsRead,
         refreshBroadcasts,
         ensureCorporateAccountsLoaded,

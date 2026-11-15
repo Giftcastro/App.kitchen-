@@ -145,7 +145,8 @@ export const AdminUsersTab: React.FC = () => {
   // Role Change Handler
   const handleSelectRole = async (newRole: UserRole) => {
     if (!editingRoleUser) return;
-    if (editingRoleUser.email === currentUser?.email && newRole !== 'admin') {
+    // Also enforced by the database (migration v19): nobody changes their own role.
+    if (editingRoleUser.id === currentUser?.id && newRole !== 'admin') {
       Alert.alert('Action Blocked', 'You cannot remove your own administrator access.');
       setEditingRoleUser(null);
       return;
@@ -173,7 +174,7 @@ export const AdminUsersTab: React.FC = () => {
 
   // Suspend / Activate Handler
   const handleToggleSuspend = (user: ManagedUser) => {
-    if (user.email === currentUser?.email) {
+    if (user.id === currentUser?.id) {
       Alert.alert('Action Blocked', 'You cannot suspend your own account.');
       return;
     }
@@ -206,7 +207,7 @@ export const AdminUsersTab: React.FC = () => {
 
   // Delete User Handler
   const handleDeleteUser = (user: ManagedUser) => {
-    if (user.email === currentUser?.email) {
+    if (user.id === currentUser?.id) {
       Alert.alert('Action Blocked', 'You cannot delete your own account.');
       return;
     }
@@ -348,7 +349,7 @@ export const AdminUsersTab: React.FC = () => {
           </View>
         }
         renderItem={({ item: user }) => {
-          const isMe = user.email === currentUser?.email;
+          const isMe = user.id === currentUser?.id;
           const isExpanded = expandedUserIds.has(user.id);
           const roleLabel =
             user.role === 'admin' ? 'Admin' : user.role === 'chef' ? 'Kitchen Staff' : 'Customer';

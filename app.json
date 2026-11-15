@@ -24,6 +24,12 @@
       "expo-web-browser",
       "expo-status-bar",
       [
+        "expo-notifications",
+        {
+          "color": "#ffffff"
+        }
+      ],
+      [
         "expo-splash-screen",
         {
           "image": "./assets/splash-icon.png",

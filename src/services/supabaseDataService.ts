@@ -846,6 +846,8 @@ export async function fetchBroadcastMessagesFromDb(): Promise<BroadcastNotificat
       body: b.message,
       targetAudience: aud,
       recipientCount: Number(b.recipient_count) || (aud.startsWith('User:') ? 1 : 0),
+      // Set by migration_v18 on messages about one delivery day; opens that order.
+      deliveryDate: b.delivery_date || undefined,
       sentAt: b.created_at,
       channel: isPersonal ? 'me' : isCompany ? 'company' : 'kitchenco',
     };
@@ -934,12 +936,15 @@ export async function adminUpdateUserRoleInDb(
 ): Promise<boolean> {
   if (!isSupabaseConfigured() || !userId) return false;
 
-  const { error } = await supabase
+  // The database decides whether this is allowed (admins only, never your own role).
+  // A refused change can come back with no error and no rows, so the saved row is checked.
+  const { data, error } = await supabase
     .from('profiles')
     .update({ role: newRole, updated_at: new Date().toISOString() })
-    .eq('id', userId);
+    .eq('id', userId)
+    .select('id, role');
 
-  return !error;
+  return !error && Array.isArray(data) && data.length === 1 && data[0].role === newRole;
 }
 
 export async function adminToggleUserSuspendInDb(
@@ -948,12 +953,13 @@ export async function adminToggleUserSuspendInDb(
 ): Promise<boolean> {
   if (!isSupabaseConfigured() || !userId) return false;
 
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from('profiles')
     .update({ is_suspended: isSuspended, updated_at: new Date().toISOString() })
-    .eq('id', userId);
+    .eq('id', userId)
+    .select('id, is_suspended');
 
-  return !error;
+  return !error && Array.isArray(data) && data.length === 1 && data[0].is_suspended === isSuspended;
 }
 
 /** Deletes the person and keeps their orders anonymised. Returns an error message, or null. */

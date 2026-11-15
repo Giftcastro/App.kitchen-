@@ -18,3 +18,7 @@ verify_jwt = false
 [functions.complaint-alert]
 # Called by the database. The function checks its private key itself.
 verify_jwt = false
+
+[functions.push-dispatch]
+# Called by the database. The function checks its private key itself.
+verify_jwt = false

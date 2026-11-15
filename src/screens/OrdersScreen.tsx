@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -28,6 +28,12 @@ import {
 
 interface OrdersScreenProps {
   onNavigateToMenu?: () => void;
+  /**
+   * An order to open, from a tapped Kitchen Message or notification. With only a date,
+   * every order for that day is opened. focusKey changes on each tap so the same order
+   * can be opened again.
+   */
+  focus?: { orderId?: string; deliveryDate?: string; focusKey: number } | null;
 }
 
 const STAGES: [string, string][] = [
@@ -37,7 +43,7 @@ const STAGES: [string, string][] = [
   ['Delivered', 'Arrived at your designated company drop-off floor.'],
 ];
 
-export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onNavigateToMenu }) => {
+export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onNavigateToMenu, focus }) => {
   const { theme } = useTheme();
   const { orderHistory, submitOrderRating, addItem, categories, menuItems } = useCart();
 
@@ -112,6 +118,37 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onNavigateToMenu }) 
     () => splitCustomerOrders(orderHistory, today),
     [orderHistory, today]
   );
+
+  // Open the order a message or notification is about: pick its tab, expand it, scroll to it.
+  const scrollRef = useRef<React.ElementRef<typeof ScrollView>>(null);
+  const cardY = useRef<Record<string, number>>({});
+  const [highlightIds, setHighlightIds] = useState<Set<string>>(new Set());
+  const handledFocusKey = useRef<number | null>(null);
+  const pendingScrollId = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!focus || handledFocusKey.current === focus.focusKey) return;
+    const all = [...activeOrders, ...pastOrders];
+    const byId = focus.orderId ? all.find((o) => o.id === focus.orderId) : undefined;
+    const targets = byId ? [byId] : all.filter((o) => focus.deliveryDate && o.targetDeliveryDate === focus.deliveryDate);
+    if (targets.length === 0) return; // Orders may still be loading; try again when they arrive.
+    handledFocusKey.current = focus.focusKey;
+    const ids = targets.map((o) => o.id);
+    setActiveTab(activeOrders.some((o) => o.id === ids[0]) ? 'active' : 'history');
+    setExpandedOrders((prev) => new Set([...prev, ...ids]));
+    setHighlightIds(new Set(ids));
+    pendingScrollId.current = ids[0];
+    const y = cardY.current[ids[0]];
+    if (y !== undefined) setTimeout(() => scrollRef.current?.scrollTo({ y: Math.max(0, y - 8), animated: true }), 60);
+  }, [focus, activeOrders, pastOrders]);
+
+  const onOrderCardLayout = (id: string, y: number) => {
+    cardY.current[id] = y;
+    if (pendingScrollId.current === id) {
+      pendingScrollId.current = null;
+      setTimeout(() => scrollRef.current?.scrollTo({ y: Math.max(0, y - 8), animated: true }), 60);
+    }
+  };
 
   const toggleExpand = (id: string) => {
     setExpandedOrders((prev) => {
@@ -230,6 +267,7 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onNavigateToMenu }) 
 
       {/* Main Orders List */}
       <ScrollView
+        ref={scrollRef}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
         refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={onRefresh} tintColor={theme.primary} />}
@@ -274,9 +312,13 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onNavigateToMenu }) 
             return (
               <View
                 key={order.id}
+                testID={`order-card-${order.id}`}
+                onLayout={(e) => onOrderCardLayout(order.id, e.nativeEvent.layout.y)}
                 style={[
                   styles.orderCard,
-                  { backgroundColor: theme.surface, borderColor: theme.surfaceBorder },
+                  highlightIds.has(order.id)
+                    ? { backgroundColor: theme.surface, borderColor: theme.primary, borderWidth: 2 }
+                    : { backgroundColor: theme.surface, borderColor: theme.surfaceBorder },
                 ]}
               >
                 {/* Clickable Header Accordion Row */}
