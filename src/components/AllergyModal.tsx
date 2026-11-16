@@ -24,6 +24,7 @@ import {
   timeUntilCutoff,
 } from '../utils/sastTime';
 import { MENU_CATEGORIES, getCategoryHeroImage } from '../data/mockData';
+import { RemoteImage } from './RemoteImage';
 
 interface AllergyModalProps {
   visible: boolean;
@@ -32,6 +33,8 @@ interface AllergyModalProps {
   selectedDateOption?: DeliveryDateOption;
   selectedDateFormatted?: string;
   availableDates?: DeliveryDateOption[];
+  /** The dish's category image as set in Menu Catalog. Falls back to a built-in image. */
+  heroImage?: string;
   onClose: () => void;
   onConfirm: (
     item: MenuItem,
@@ -58,6 +61,7 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
   selectedDateOption,
   selectedDateFormatted,
   availableDates,
+  heroImage,
   onClose,
   onConfirm,
   onNavigateToCheckout,
@@ -161,9 +165,10 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
 
   // Hero image resolution (strictly per category as specified)
   const heroImageUrl = useMemo(() => {
+    if (heroImage) return heroImage;
     if (!activeDish) return 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=1200&auto=format&fit=crop&q=80';
     return getCategoryHeroImage(activeDish.categoryId, activeDish.categoryName);
-  }, [activeDish]);
+  }, [activeDish, heroImage]);
 
   const handleToggleAddOn = (addOn: MenuAddOn) => {
     setSelectedAddOns((prev) => {
@@ -268,7 +273,7 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
             {/* 1. Dish Hero Image */}
             <View style={[styles.heroImageWrapper, { backgroundColor: theme.surface }]}>
-              <Image source={{ uri: heroImageUrl }} style={styles.heroImage} resizeMode="cover" />
+              <RemoteImage uri={heroImageUrl} size="banner" style={styles.heroImage} priority="high" />
               <TouchableOpacity
                 onPress={onClose}
                 style={[styles.floatingCloseBtn, { backgroundColor: 'rgba(0,0,0,0.5)' }]}
@@ -626,8 +631,11 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
       {/* ═══════════════════════════════════════════════
           POP-UP 1: CUTOFF NOTICE (built from the live delivery calendar)
          ═══════════════════════════════════════════════ */}
-      <Modal visible={showCutoffNotice} transparent animationType="fade">
-        <View style={styles.cutoffOverlay}>
+      {/* Drawn inside this sheet's own Modal, not as a second Modal on top of it. iOS cannot
+          close two stacked Modals at once: it leaves an invisible layer that swallows every
+          touch, which looked like the app freezing after adding a meal. */}
+      {showCutoffNotice && (
+        <View style={[StyleSheet.absoluteFill, styles.cutoffOverlay]} testID="cutoff-notice">
           <View style={[styles.cutoffCard, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
             <View style={[styles.cutoffIconCircle, { backgroundColor: theme.errorSurface }]}>
               <Ionicons name="time" size={28} color={theme.error} />
@@ -684,17 +692,17 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
             </TouchableOpacity>
           </View>
         </View>
-      </Modal>
+      )}
 
       {/* ═══════════════════════════════════════════════
           POP-UP 2: POST-ADD 3-CHOICE BOTTOM ACTION MODAL
          ═══════════════════════════════════════════════ */}
-      <Modal visible={showPostAddChoice} transparent animationType="slide">
-        <View style={styles.postAddOverlay}>
+      {showPostAddChoice && (
+        <View style={[StyleSheet.absoluteFill, styles.postAddOverlay]} testID="post-add-choice">
           <View style={[styles.postAddSheet, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder }]}>
             {/* Same category image shown on the top when the meal is added */}
             <View style={styles.postAddHeroContainer}>
-              <Image source={{ uri: heroImageUrl }} style={styles.postAddHeroImage} resizeMode="cover" />
+              <RemoteImage uri={heroImageUrl} size="banner" style={styles.postAddHeroImage} />
               <View style={styles.postAddHeroOverlay}>
                 <View style={styles.checkCircle}>
                   <Ionicons name="checkmark" size={14} color="#FFFFFF" />
@@ -761,7 +769,7 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
             </View>
           </View>
         </View>
-      </Modal>
+      )}
     </Modal>
   );
 };

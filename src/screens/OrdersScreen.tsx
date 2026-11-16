@@ -18,6 +18,7 @@ import { OrderHistoryItem, CartItem } from '../types';
 import { TaxInvoiceModal } from '../components/TaxInvoiceModal';
 import { generateWeekdayOptions } from '../utils/sastTime';
 import { getCategoryHeroImage } from '../data/mockData';
+import { RemoteImage } from '../components/RemoteImage';
 import { OrderRatingCard } from '../components/OrderRatingCard';
 import {
   splitCustomerOrders,
@@ -330,22 +331,18 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onNavigateToMenu, fo
                   {/* Food Category Image Tile (fitted within the small grid square) */}
                   <View style={[styles.iconTile, { backgroundColor: theme.chipBg, borderColor: theme.surfaceBorder }]}>
                     {categoryImages.length === 1 ? (
-                      <Image
-                        source={{ uri: categoryImages[0] }}
-                        style={styles.iconTileSingleImage}
-                        resizeMode="cover"
-                      />
+                      <RemoteImage uri={categoryImages[0]} size="thumb" style={styles.iconTileSingleImage} />
                     ) : (
                       <View style={styles.iconTileGrid}>
                         {categoryImages.slice(0, 4).map((imgUri, idx) => (
-                          <Image
+                          <RemoteImage
                             key={`${order.id}-cat-${idx}`}
-                            source={{ uri: imgUri }}
+                            uri={imgUri}
+                            size="thumb"
                             style={[
                               styles.iconTileGridCell,
                               categoryImages.length === 2 && { height: '100%' },
                             ]}
-                            resizeMode="cover"
                           />
                         ))}
                       </View>
@@ -468,11 +465,7 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onNavigateToMenu, fo
                       return (
                         <View key={line.id || idx} style={styles.itemLineRow}>
                           <View style={[styles.itemLineThumbWrap, { backgroundColor: theme.chipBg, borderColor: theme.surfaceBorder }]}>
-                            <Image
-                              source={{ uri: lineCategoryImg }}
-                              style={styles.itemLineThumb}
-                              resizeMode="cover"
-                            />
+                            <RemoteImage uri={lineCategoryImg} size="thumb" style={styles.itemLineThumb} />
                           </View>
                           <View style={{ flex: 1 }}>
                             <Text style={[styles.itemLineTitle, { color: theme.textPrimary }]}>

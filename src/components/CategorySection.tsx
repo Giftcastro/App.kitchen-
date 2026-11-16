@@ -1,5 +1,6 @@
 import React from 'react';
-import { View, Text, ImageBackground, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet } from 'react-native';
+import { RemoteImage } from './RemoteImage';
 import { MenuCategory, MenuItem } from '../types';
 import { DishCard } from './DishCard';
 import { useTheme } from '../theme/ThemeContext';
@@ -36,8 +37,9 @@ export const CategorySection: React.FC<CategorySectionProps> = ({
     <View style={styles.container}>
       {/* Category Hero Banner */}
       <View style={styles.bannerContainer}>
-        <ImageBackground
-          source={{ uri: category.heroImage }}
+        <RemoteImage
+          uri={category.heroImage}
+          size="banner"
           style={styles.bannerImage}
           imageStyle={styles.bannerImageStyle}
         >
@@ -46,7 +48,7 @@ export const CategorySection: React.FC<CategorySectionProps> = ({
               {category.name}
             </Text>
           </View>
-        </ImageBackground>
+        </RemoteImage>
       </View>
 
       {/* Item List */}

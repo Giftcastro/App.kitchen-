@@ -482,8 +482,11 @@ export class PdfWriter {
 
 // ── XlsxWriter (Full Office Open XML .xlsx with YKC Styles) ──────────────
 
+// Control characters are not allowed in XML 1.0. One pasted into a customer comment would
+// otherwise make Excel refuse the whole workbook.
 const escapeXml = (s: string) =>
   String(s)
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F￾￿]/g, '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
