@@ -4,10 +4,11 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../theme/ThemeContext';
 import { useCart } from '../../context/CartContext';
 import { useDeliveryCalendar } from '../../hooks/useDeliveryCalendar';
-import { ActiveOrderStatusFilter } from '../../types';
+import { OrdersNavTarget } from '../../types';
 import {
-  addDaysIso,
   getTodayIsoSAST,
+  horizonRange,
+  TimingHorizon,
   isActiveOrder,
   isDelivered,
   isOutForDelivery,
@@ -24,12 +25,15 @@ import {
 } from '../../utils/adminMetrics';
 
 interface AdminOverviewTabProps {
-  onNavigateToActiveOrders: (statusFilter?: ActiveOrderStatusFilter) => void;
+  onNavigateToOrders: (target: OrdersNavTarget) => void;
+  /** Opens a company on the Companies tab. Omitted for chefs, who cannot open Companies. */
+  onOpenCompany?: (companyId: string) => void;
 }
 
-type TimingHorizon = 'today' | 'next_drop' | 'this_week' | 'this_month' | 'all_upcoming';
+const shortDate = (iso: string) =>
+  new Date(`${iso}T12:00:00`).toLocaleDateString('en-ZA', { day: 'numeric', month: 'short' });
 
-export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({ onNavigateToActiveOrders }) => {
+export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({ onNavigateToOrders, onOpenCompany }) => {
   const { theme } = useTheme();
   const { orderHistory, corporateAccounts } = useCart();
   const { selectedDate } = useDeliveryCalendar();
@@ -49,9 +53,6 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({ onNavigateTo
     ).sort();
     return dates[0] || selectedDate || todayIso;
   }, [orderHistory, todayIso, selectedDate]);
-
-  // Today plus the following six days.
-  const next7DaysIso = addDaysIso(todayIso, 6);
 
   const sales = useMemo(() => orderHistory.filter(isSale), [orderHistory]);
   const todaysOrders = useMemo(() => sales.filter((o) => o.targetDeliveryDate === todayIso), [sales, todayIso]);
@@ -80,28 +81,26 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({ onNavigateTo
   const deliveredMealsCount = sumMeals(deliveredOrders);
   const activeCompaniesCount = corporateAccounts.filter((c) => c.isActive !== false).length;
 
-  // Period Matrix customization metrics
+  // Every horizon looks forward from today, so none can be larger than All Upcoming.
+  // Past deliveries are in Month to Date above and on the Reports tab.
   const horizonMetrics = useMemo(() => {
-    const currentMonthPrefix = todayIso.slice(0, 7);
-    const filtered = sales.filter((o) => {
-      if (selectedHorizon === 'today') return o.targetDeliveryDate === todayIso;
-      if (selectedHorizon === 'next_drop') return o.targetDeliveryDate === nextDropIso;
-      if (selectedHorizon === 'this_week') {
-        return o.targetDeliveryDate >= todayIso && o.targetDeliveryDate <= next7DaysIso;
-      }
-      if (selectedHorizon === 'this_month') {
-        return o.targetDeliveryDate?.startsWith(currentMonthPrefix);
-      }
-      // 'all_upcoming'
-      return o.targetDeliveryDate >= todayIso;
-    });
+    const { from, to } = horizonRange(selectedHorizon, todayIso, nextDropIso);
+    const filtered = sales.filter(
+      (o) => o.targetDeliveryDate >= from && (to === null || o.targetDeliveryDate <= to)
+    );
 
     const ordersCount = filtered.length;
     const mealsCount = sumMeals(filtered);
     const revenue = sumRevenue(filtered);
     const companiesCount = new Set(filtered.map((o) => o.companyName).filter(Boolean)).size;
-    return { ordersCount, mealsCount, revenue, companiesCount };
-  }, [sales, selectedHorizon, todayIso, nextDropIso, next7DaysIso]);
+    const rangeLabel =
+      to === null
+        ? `Deliveries from ${shortDate(from)} onward`
+        : from === to
+        ? `Deliveries on ${shortDate(from)}`
+        : `Deliveries ${shortDate(from)} to ${shortDate(to)}`;
+    return { ordersCount, mealsCount, revenue, companiesCount, rangeLabel };
+  }, [sales, selectedHorizon, todayIso, nextDropIso]);
 
   const renderKpiCard = (emoji: string, title: string, value: string, subtitle?: string, highlight?: boolean) => (
     <View
@@ -149,7 +148,7 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({ onNavigateTo
       {/*  </View>*/}
       {/*  <TouchableOpacity*/}
       {/*    activeOpacity={0.8}*/}
-      {/*    onPress={() => onNavigateToActiveOrders('all')}*/}
+      {/*    onPress={() => onNavigateToOrders({ view: 'active' })}*/}
       {/*    style={[styles.heroActionBtn, { backgroundColor: theme.primary }]}*/}
       {/*  >*/}
       {/*    <Text style={[styles.heroActionText, { color: theme.textInverse }]}>Active Queue →</Text>*/}
@@ -195,7 +194,7 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({ onNavigateTo
               Period & Timing Order Matrix
             </Text>
             <Text style={[styles.sectionSubtitle, { color: theme.textSecondary, marginTop: 2 }]}>
-              Quick glance across custom delivery horizons
+              Paid orders still to be delivered, from today forward. Delivered orders are in Month to Date and Reports.
             </Text>
           </View>
           <Ionicons name="calendar-outline" size={18} color={theme.brandGold} />
@@ -208,9 +207,12 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({ onNavigateTo
         >
           {([
             { id: 'today', label: 'Today' },
-            { id: 'next_drop', label: `Next Drop (${nextDropIso.slice(5)})` },
-            { id: 'this_week', label: 'Next 7 Days' },
-            { id: 'this_month', label: 'This Month' },
+            { id: 'next_drop', label: `Next Drop (${shortDate(nextDropIso)})` },
+            { id: 'next_7_days', label: 'Next 7 Days' },
+            {
+              id: 'rest_of_month',
+              label: `Rest of ${new Date(`${todayIso}T12:00:00`).toLocaleDateString('en-ZA', { month: 'long' })}`,
+            },
             { id: 'all_upcoming', label: 'All Upcoming' },
           ] as { id: TimingHorizon; label: string }[]).map((chip) => {
             const active = selectedHorizon === chip.id;
@@ -239,6 +241,8 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({ onNavigateTo
             );
           })}
         </ScrollView>
+
+        <Text style={[styles.rangeCaption, { color: theme.textMuted }]}>{horizonMetrics.rangeLabel}</Text>
 
         <View style={styles.matrixRow}>
           <View style={[styles.matrixCell, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder }]}>
@@ -275,7 +279,7 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({ onNavigateTo
           {/* Stage 1: Preparing */}
           <TouchableOpacity
             activeOpacity={0.75}
-            onPress={() => onNavigateToActiveOrders('preparing')}
+            onPress={() => onNavigateToOrders({ view: 'active', statusFilter: 'preparing' })}
             style={[styles.stageCard, { backgroundColor: theme.surfaceElevated, borderColor: '#1E88E5' }]}
           >
             <View style={[styles.stageBadge, { backgroundColor: 'rgba(30, 136, 229, 0.15)' }]}>
@@ -299,7 +303,7 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({ onNavigateTo
           {/* Stage 2: Out for Delivery */}
           <TouchableOpacity
             activeOpacity={0.75}
-            onPress={() => onNavigateToActiveOrders('out_for_delivery')}
+            onPress={() => onNavigateToOrders({ view: 'active', statusFilter: 'out_for_delivery' })}
             style={[styles.stageCard, { backgroundColor: theme.surfaceElevated, borderColor: '#FB8C00' }]}
           >
             <View style={[styles.stageBadge, { backgroundColor: 'rgba(251, 140, 0, 0.15)' }]}>
@@ -323,7 +327,7 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({ onNavigateTo
           {/* Stage 3: Delivered */}
           <TouchableOpacity
             activeOpacity={0.75}
-            onPress={() => onNavigateToActiveOrders('delivered')}
+            onPress={() => onNavigateToOrders({ view: 'past', deliveredToday: true })}
             style={[styles.stageCard, { backgroundColor: theme.surfaceElevated, borderColor: '#43A047' }]}
           >
             <View style={[styles.stageBadge, { backgroundColor: 'rgba(67, 160, 71, 0.15)' }]}>
@@ -363,7 +367,7 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({ onNavigateTo
         {/* Action button to open Active Orders */}
         <TouchableOpacity
           activeOpacity={0.8}
-          onPress={() => onNavigateToActiveOrders('all')}
+          onPress={() => onNavigateToOrders({ view: 'active', statusFilter: 'all' })}
           style={[styles.manageBtn, { backgroundColor: theme.primaryMuted, borderColor: theme.primary }]}
         >
           <Ionicons name="list" size={16} color={theme.primary} />
@@ -385,7 +389,15 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({ onNavigateTo
         </View>
 
         {corporateAccounts.map((corp) => (
-          <View key={corp.id} style={[styles.corpRow, { borderBottomColor: theme.surfaceBorder }]}>
+          <TouchableOpacity
+            key={corp.id}
+            activeOpacity={0.75}
+            disabled={!onOpenCompany}
+            onPress={() => onOpenCompany?.(corp.id)}
+            style={[styles.corpRow, { borderBottomColor: theme.surfaceBorder }]}
+            accessibilityRole={onOpenCompany ? 'button' : undefined}
+            accessibilityHint={onOpenCompany ? 'Opens this company on the Companies tab' : undefined}
+          >
             <View style={styles.corpInfo}>
               <Text style={[styles.corpName, { color: theme.textPrimary }]} numberOfLines={1}>
                 {corp.companyName}
@@ -404,7 +416,8 @@ export const AdminOverviewTab: React.FC<AdminOverviewTabProps> = ({ onNavigateTo
                   : `${corp.discountValue}% Off`}
               </Text>
             </View>
-          </View>
+            {onOpenCompany && <Ionicons name="chevron-forward" size={14} color={theme.textMuted} />}
+          </TouchableOpacity>
         ))}
       </View>
     </ScrollView>
@@ -532,6 +545,11 @@ const styles = StyleSheet.create({
   horizonChipText: {
     fontSize: 11,
     fontWeight: '700',
+  },
+  rangeCaption: {
+    fontSize: 11,
+    fontWeight: '600',
+    marginTop: -4,
   },
   matrixRow: {
     flexDirection: 'row',

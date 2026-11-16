@@ -1,8 +1,10 @@
-// Emails the day's Production Sheet and Delivery Notes to the kitchen address,
-// every active chef and the dispatch address in Settings. Called at 09:00 SAST by
+// Shortly after the 09:00 cutoff, emails the Production Sheet and Delivery Notes for the
+// delivery date that has just locked to the kitchen address,
+// every active chef and the dispatch address in Settings. Called at 09:15 SAST by
 // pg_cron with a shared key, or by a signed-in admin using the Settings test button.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { isMailConfigured, sendMail } from '../_shared/mail.ts';
+import { deliveryDateLockedOn } from '../_shared/manifestDate.ts';
 
 const cors = {
   'Access-Control-Allow-Origin': Deno.env.get('ALLOWED_ORIGIN') || '*',
@@ -60,23 +62,24 @@ Deno.serve(async (req) => {
   };
 
   const today = new Date(Date.now() + 2 * 3600 * 1000).toISOString().slice(0, 10);
+  const deliveryDate = deliveryDateLockedOn(today);
 
   const { data: orders, error } = await db
     .from('orders')
     .select('id, order_number, user_id, company_name_snapshot, company_location, delivery_floor, order_items(dish_name, size, quantity, allergy_notes)')
-    .eq('target_delivery_date', today)
+    .eq('target_delivery_date', deliveryDate)
     .in('status', ['paid_scheduled', 'kitchen_prepping', 'out_for_delivery']);
 
   if (error) {
     console.error('Manifest query failed', error.code);
-    await record('failed: could not read orders', 0, 0, today);
+    await record('failed: could not read orders', 0, 0, deliveryDate);
     return json({ error: 'Could not read orders' }, 500);
   }
 
   const list = orders ?? [];
   if (list.length === 0) {
-    await record('no orders today', 0, 0, today);
-    return json({ status: 'no orders', date: today });
+    await record('no orders', 0, 0, deliveryDate);
+    return json({ status: 'no orders', date: deliveryDate });
   }
 
   const userIds = [...new Set(list.map((o) => o.user_id).filter(Boolean))];
@@ -112,7 +115,7 @@ Deno.serve(async (req) => {
   }
 
   const production = page(
-    `Production Sheet: ${today}`,
+    `Production Sheet: delivery ${deliveryDate}`,
     `<p><b>${totalMeals} meals, ${list.length} orders.</b></p>
 ${allergies.length ? `<h2 style="color:#b00020">Allergies: cook first, seal and label separately</h2>${table(['Qty', 'Dish', 'Allergy or note', 'Name', 'Company'], allergies)}` : ''}
 <h2>What to cook</h2>
@@ -120,7 +123,7 @@ ${table(['Dish', 'Qty'], [...dishes.entries()].sort((a, b) => b[1] - a[1]))}`
   );
 
   const delivery = page(
-    `Delivery Notes: ${today}`,
+    `Delivery Notes: delivery ${deliveryDate}`,
     [...sites.values()]
       .map((s) => `<h2>${esc(s.company)}: ${esc(s.site)}</h2><p>Drop-off: ${esc(s.floor)}. ${s.meals} meals. Deliver by 12:00.</p>${table(['Name', 'Order', 'Meal', 'Allergy or note'], s.rows)}`)
       .join('\n')
@@ -138,26 +141,26 @@ ${table(['Dish', 'Qty'], [...dishes.entries()].sort((a, b) => b[1] - a[1]))}`
   const to = [...new Set(addresses.map((a) => a.trim().toLowerCase()))].join(', ');
 
   if (!to || !isMailConfigured()) {
-    await record('failed: email is not configured', list.length, totalMeals, today);
+    await record('failed: email is not configured', list.length, totalMeals, deliveryDate);
     return json({ error: 'Email is not configured' }, 503);
   }
 
   try {
     await sendMail({
       to,
-      subject: `YKC kitchen manifest for ${today}: ${totalMeals} meals, ${list.length} orders`,
+      subject: `YKC kitchen manifest for delivery on ${deliveryDate}: ${totalMeals} meals, ${list.length} orders`,
       html: production + '<hr>' + delivery,
       attachments: [
-        { filename: `YKC_Production_Sheet_${today}.html`, content: production, contentType: 'text/html' },
-        { filename: `YKC_Delivery_Notes_${today}.html`, content: delivery, contentType: 'text/html' },
+        { filename: `YKC_Production_Sheet_${deliveryDate}.html`, content: production, contentType: 'text/html' },
+        { filename: `YKC_Delivery_Notes_${deliveryDate}.html`, content: delivery, contentType: 'text/html' },
       ],
     });
   } catch (e) {
     console.error('Manifest email failed', e instanceof Error ? e.name : 'unknown');
-    await record('failed: email could not be sent', list.length, totalMeals, today, to);
+    await record('failed: email could not be sent', list.length, totalMeals, deliveryDate, to);
     return json({ error: 'Email could not be sent' }, 502);
   }
 
-  await record('sent', list.length, totalMeals, today, to);
-  return json({ status: 'sent', date: today, orders: list.length, meals: totalMeals });
+  await record('sent', list.length, totalMeals, deliveryDate, to);
+  return json({ status: 'sent', date: deliveryDate, orders: list.length, meals: totalMeals });
 });

@@ -14,3 +14,11 @@ verify_jwt = false
 [functions.daily-kitchen-manifest]
 # Called by pg_cron. The function checks its private key or an admin session itself.
 verify_jwt = false
+
+[functions.complaint-alert]
+# Called by the database. The function checks its private key itself.
+verify_jwt = false
+
+[functions.push-dispatch]
+# Called by the database. The function checks its private key itself.
+verify_jwt = false

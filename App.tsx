@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { View, ActivityIndicator, StyleSheet, Platform, Text, TouchableOpacity } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
@@ -19,15 +19,24 @@ import { CheckoutScreen } from './src/screens/CheckoutScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
 import { OrdersScreen } from './src/screens/OrdersScreen';
 import { AdminPortalScreen } from './src/screens/AdminPortalScreen';
+import { KitchenMessagesScreen } from './src/screens/KitchenMessagesScreen';
+import { SettingsScreen } from './src/screens/SettingsScreen';
+import { HelpScreen } from './src/screens/HelpScreen';
+import { subscribeToPushTaps, syncPushRegistration } from './src/services/pushNotifications';
+import { AppLink } from './src/utils/kitchenMessages';
 import { BottomNavBar, TabScreen } from './src/components/BottomNavBar';
 import { Ionicons } from '@expo/vector-icons';
 import {
+  AppProtectedView,
   getAppEndpointPath,
   parseAppViewFromPath,
   syncBrowserHistoryPath,
 } from './src/utils/authSecurity';
 
-type ActiveView = 'home' | 'checkout' | 'orders' | 'profile' | 'admin';
+type ActiveView = AppProtectedView;
+
+/** Pages opened from Profile; the bottom bar keeps Profile selected on them. */
+const PROFILE_PAGES: ActiveView[] = ['profile', 'messages', 'settings', 'help'];
 
 /**
  * @author jotshava@icloud.com
@@ -47,6 +56,30 @@ const MainNavigator: React.FC = () => {
   });
   const [isAdminPreview, setIsAdminPreview] = useState<boolean>(false);
   const [isAdminPreviewCollapsed, setIsAdminPreviewCollapsed] = useState<boolean>(false);
+
+  // Where a tapped message or notification sends the customer.
+  const [orderFocus, setOrderFocus] = useState<{ orderId?: string; deliveryDate?: string; focusKey: number } | null>(null);
+  const [messageFocusId, setMessageFocusId] = useState<string | undefined>(undefined);
+  const openLink = useCallback((link: AppLink) => {
+    if (link.view === 'orders') {
+      setOrderFocus({ orderId: link.orderId, deliveryDate: link.deliveryDate, focusKey: Date.now() });
+      setActiveView('orders');
+    } else {
+      setMessageFocusId(link.messageId);
+      setActiveView('messages');
+    }
+  }, []);
+
+  // Push notifications: re-link this device after sign-in and route taps on notifications.
+  const isSignedInCustomerView = Boolean(currentUser) && !isPasswordRecoveryMode && !pendingOAuthUser;
+  useEffect(() => {
+    if (!isSignedInCustomerView || currentUser?.role !== 'user') return;
+    syncPushRegistration().catch(() => {});
+  }, [isSignedInCustomerView, currentUser?.id, currentUser?.role]);
+  useEffect(() => {
+    if (!isSignedInCustomerView) return;
+    return subscribeToPushTaps(openLink);
+  }, [isSignedInCustomerView, currentUser?.id, openLink]);
 
   // Set initial view according to role and URL route guard
   useEffect(() => {
@@ -117,7 +150,7 @@ const MainNavigator: React.FC = () => {
   const currentBottomTab: TabScreen =
     activeView === 'orders'
       ? 'orders'
-      : activeView === 'profile'
+      : PROFILE_PAGES.includes(activeView)
       ? 'profile'
       : 'home';
 
@@ -211,6 +244,7 @@ const MainNavigator: React.FC = () => {
         {activeView === 'orders' && (
           <OrdersScreen
             onNavigateToMenu={() => setActiveView('home')}
+            focus={orderFocus}
           />
         )}
 
@@ -219,8 +253,25 @@ const MainNavigator: React.FC = () => {
           <ProfileScreen
             onNavigateToOrders={() => setActiveView('orders')}
             onNavigateToAdmin={() => setActiveView('admin')}
+            onOpenMessages={() => {
+              setMessageFocusId(undefined);
+              setActiveView('messages');
+            }}
+            onOpenSettings={() => setActiveView('settings')}
+            onOpenHelp={() => setActiveView('help')}
           />
         )}
+
+        {/* Profile pages: Kitchen Messages, Settings, Help & Support */}
+        {activeView === 'messages' && (
+          <KitchenMessagesScreen
+            onBack={() => setActiveView('profile')}
+            onOpenLink={openLink}
+            focusMessageId={messageFocusId}
+          />
+        )}
+        {activeView === 'settings' && <SettingsScreen onBack={() => setActiveView('profile')} />}
+        {activeView === 'help' && <HelpScreen onBack={() => setActiveView('profile')} />}
 
         {/* Screen 6: Central Command Admin Portal (Top Navigation Strip) */}
         {activeView === 'admin' && (
@@ -237,7 +288,10 @@ const MainNavigator: React.FC = () => {
       {activeView !== 'admin' && (
         <BottomNavBar
           currentTab={currentBottomTab}
-          onTabChange={(tab) => setActiveView(tab)}
+          onTabChange={(tab) => {
+            if (tab !== 'orders') setOrderFocus(null);
+            setActiveView(tab);
+          }}
           unreadMessageCount={unreadBroadcastCount}
         />
       )}

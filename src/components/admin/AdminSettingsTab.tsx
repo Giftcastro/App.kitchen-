@@ -11,7 +11,6 @@ import {
   Modal,
   Platform,
 } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import { useTheme } from '../../theme/ThemeContext';
@@ -25,26 +24,18 @@ import {
   sendManifestNowFromDb,
   ManifestRun,
 } from '../../services/supabaseDataService';
+import { DEFAULT_ROUTING_DIRECTORY, setContactEmails } from '../../services/contactEmails';
 
-const EMAIL_DIRECTORY_STORAGE_KEY = '@kitchenco_email_routing_directory';
-
-const DEFAULT_EMAIL_DIRECTORY: EmailRoutingDirectory = {
-  helpSupport: 'supportykc@csggroup.co.za',
-  billingInvoices: 'invoicesykc@csggroup.co.za',
-  kitchen: 'kitchenykc@csggroup.co.za',
-  appSender: 'iwantykc@csggroup.co.za',
-  adminBackup: 'iwantykc@csggroup.co.za',
-  platformMaster: 'techykc@csggroup.co.za',
-};
-
-const DIRECTORY_FIELDS: { key: keyof EmailRoutingDirectory; label: string }[] = [
-  { key: 'helpSupport', label: 'Help & support' },
-  { key: 'billingInvoices', label: 'Billing & invoices' },
-  { key: 'kitchen', label: 'Kitchen' },
-  { key: 'appSender', label: 'App sender' },
-  { key: 'adminBackup', label: 'Admin backup' },
-  { key: 'platformMaster', label: 'Platform master' },
+const DIRECTORY_FIELDS: { key: keyof EmailRoutingDirectory; label: string; use: string }[] = [
+  { key: 'helpSupport', label: 'Help & support', use: 'Gets an email for every customer complaint. Shown to customers in the app, on invoices and PDFs; replies to payment receipts' },
+  { key: 'billingInvoices', label: 'Billing & invoices', use: 'Gets a copy of every paid invoice; shown on invoices' },
+  { key: 'kitchen', label: 'Kitchen', use: 'Gets the 9:15 kitchen manifest' },
+  { key: 'appSender', label: 'App sender', use: 'Reference only: emails are sent from the SMTP account' },
+  { key: 'adminBackup', label: 'Admin backup', use: 'Reference only: recovery contact for the admin account' },
+  { key: 'platformMaster', label: 'Platform master', use: 'Reference only: technical owner (Supabase, PayFast, hosting)' },
 ];
+
+const isValidEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
 
 export const AdminSettingsTab: React.FC = () => {
   const { theme, isDark, setThemeMode, brandTheme, setBrandTheme } = useTheme();
@@ -52,12 +43,15 @@ export const AdminSettingsTab: React.FC = () => {
 
   const [pushNotifications, setPushNotifications] = useState(true);
   const [lastManifestRun, setLastManifestRun] = useState<ManifestRun | null>(null);
-  const [dispatchEmail, setDispatchEmail] = useState('kitchenykc@csggroup.co.za');
+  const [dispatchEmail, setDispatchEmail] = useState('');
   const [isSaved, setIsSaved] = useState(false);
   const [isSignOutModalOpen, setIsSignOutModalOpen] = useState(false);
 
   // Editable Official YKC Email Routing Directory state
-  const [emailDirectory, setEmailDirectory] = useState<EmailRoutingDirectory>(DEFAULT_EMAIL_DIRECTORY);
+  const [emailDirectory, setEmailDirectory] = useState<EmailRoutingDirectory>(DEFAULT_ROUTING_DIRECTORY);
+  // null while loading; false if the database could not be read.
+  const [directoryLoaded, setDirectoryLoaded] = useState<boolean | null>(null);
+  const [isSavingDirectory, setIsSavingDirectory] = useState(false);
   const [isEditingDirectory, setIsEditingDirectory] = useState(false);
   const [isDirectorySaved, setIsDirectorySaved] = useState(false);
 
@@ -67,27 +61,15 @@ export const AdminSettingsTab: React.FC = () => {
     });
     fetchPlatformSetting<ManifestRun>('manifest_last_run').then(setLastManifestRun);
 
-    const loadDirectory = async () => {
-      const localJson = await AsyncStorage.getItem(EMAIL_DIRECTORY_STORAGE_KEY);
-      if (localJson) {
-        try {
-          const parsed = JSON.parse(localJson);
-          setEmailDirectory({ ...DEFAULT_EMAIL_DIRECTORY, ...parsed });
-        } catch {
-          // ignore parse error
-        }
-      }
-      const dbDir = await fetchEmailRoutingDirectoryFromDb();
-      if (dbDir) {
-        setEmailDirectory(dbDir);
-        await AsyncStorage.setItem(EMAIL_DIRECTORY_STORAGE_KEY, JSON.stringify(dbDir));
-      }
-    };
-    loadDirectory();
+    // The database is the only source: what is shown here is what the server uses.
+    fetchEmailRoutingDirectoryFromDb().then((dbDir) => {
+      if (dbDir) setEmailDirectory({ ...DEFAULT_ROUTING_DIRECTORY, ...dbDir });
+      setDirectoryLoaded(Boolean(dbDir));
+    });
   }, []);
 
   const handleSaveEmail = async () => {
-    if (!dispatchEmail.trim() || !dispatchEmail.includes('@')) {
+    if (!isValidEmail(dispatchEmail)) {
       Alert.alert('Invalid Email', 'Please enter a valid email address.');
       return;
     }
@@ -107,7 +89,7 @@ export const AdminSettingsTab: React.FC = () => {
     // Validate that all entries are non-empty email addresses
     for (const field of DIRECTORY_FIELDS) {
       const val = (emailDirectory[field.key] || '').trim();
-      if (!val || !val.includes('@')) {
+      if (!isValidEmail(val)) {
         Alert.alert('Invalid Routing Email', `Please enter a valid email address for "${field.label}".`);
         return;
       }
@@ -122,17 +104,24 @@ export const AdminSettingsTab: React.FC = () => {
       platformMaster: emailDirectory.platformMaster.trim(),
     };
 
-    setEmailDirectory(cleaned);
-    await AsyncStorage.setItem(EMAIL_DIRECTORY_STORAGE_KEY, JSON.stringify(cleaned));
-    await saveEmailRoutingDirectoryToDb(cleaned);
+    setIsSavingDirectory(true);
+    const saved = await saveEmailRoutingDirectoryToDb(cleaned);
+    setIsSavingDirectory(false);
+    if (!saved) {
+      Alert.alert('Not Saved', 'The routing directory could not be saved, so nothing changed. Please try again.');
+      return;
+    }
 
+    setEmailDirectory(cleaned);
+    setDirectoryLoaded(true);
+    setContactEmails(cleaned);
     setIsEditingDirectory(false);
     setIsDirectorySaved(true);
     setTimeout(() => setIsDirectorySaved(false), 2500);
 
     Alert.alert(
       'Routing Directory Updated ✓',
-      'Official YKC Email Routing Directory has been updated and saved.'
+      'Saved to the database. Customer screens, invoices and payment emails now use these addresses.'
     );
   };
 
@@ -174,7 +163,7 @@ export const AdminSettingsTab: React.FC = () => {
               Admin · System Administrator
             </Text>
             <Text style={[styles.accountEmail, { color: theme.textSecondary }]} numberOfLines={1}>
-              {currentUser?.email || 'iwantykc@csggroup.co.za'}
+              {currentUser?.email || ''}
             </Text>
           </View>
         </View>
@@ -189,7 +178,7 @@ export const AdminSettingsTab: React.FC = () => {
           </Text>
         </View>
         <Text style={[styles.cardDesc, { color: theme.textSecondary }]}>
-          Where morning 9:00 AM kitchen manifests, order notifications, customer complaints, and cancellation requests are sent:
+          An extra address for the 9:15 kitchen manifest. It also goes to every chef account and the Kitchen address below.
         </Text>
 
         <View style={styles.inputGroup}>
@@ -200,7 +189,7 @@ export const AdminSettingsTab: React.FC = () => {
             value={dispatchEmail}
             onChangeText={setDispatchEmail}
             keyboardType="email-address"
-            placeholder="kitchenykc@csggroup.co.za"
+            placeholder="name@company.co.za"
             placeholderTextColor={theme.textMuted}
             style={[styles.input, { backgroundColor: theme.background, borderColor: theme.surfaceBorder, color: theme.textPrimary }]}
           />
@@ -263,10 +252,16 @@ export const AdminSettingsTab: React.FC = () => {
                   color: isEditingDirectory ? theme.textInverse : theme.brandGold,
                 }}
               >
-                {isEditingDirectory ? 'Save All' : isDirectorySaved ? 'Saved ✓' : 'Edit Emails'}
+                {isEditingDirectory ? (isSavingDirectory ? 'Saving…' : 'Save All') : isDirectorySaved ? 'Saved ✓' : 'Edit Emails'}
               </Text>
             </TouchableOpacity>
           </View>
+
+          {directoryLoaded === false && (
+            <Text style={[styles.manifestBoxDesc, { color: theme.error }]}>
+              The saved directory could not be loaded from the database. The addresses below are the defaults, not what is saved. Check your connection and reopen this tab before editing.
+            </Text>
+          )}
 
           <View style={{ gap: 8, marginTop: 4 }}>
             {DIRECTORY_FIELDS.map((field) => (
@@ -274,6 +269,7 @@ export const AdminSettingsTab: React.FC = () => {
                 <Text style={[styles.directoryFieldLabel, { color: theme.brandGold }]}>
                   • {field.label}:
                 </Text>
+                <Text style={[styles.manifestBoxDesc, { color: theme.textMuted, marginTop: -2 }]}>{field.use}</Text>
                 {isEditingDirectory ? (
                   <TextInput
                     value={emailDirectory[field.key]}
@@ -321,7 +317,8 @@ export const AdminSettingsTab: React.FC = () => {
               <TouchableOpacity
                 activeOpacity={0.8}
                 onPress={handleSaveDirectory}
-                style={[styles.dirActionBtn, { borderColor: theme.primary, backgroundColor: theme.primary, flex: 1.5 }]}
+                disabled={isSavingDirectory}
+                style={[styles.dirActionBtn, { borderColor: theme.primary, backgroundColor: theme.primary, flex: 1.5, opacity: isSavingDirectory ? 0.6 : 1 }]}
               >
                 <Ionicons name="save-outline" size={13} color={theme.textInverse} />
                 <Text style={{ fontSize: 11, fontWeight: '800', color: theme.textInverse }}>
@@ -334,10 +331,10 @@ export const AdminSettingsTab: React.FC = () => {
 
         <View style={[styles.manifestScheduleBox, { backgroundColor: theme.chipBg }]}>
           <Text style={[styles.manifestBoxTitle, { color: theme.textPrimary }]}>
-            ⏰ 9:00 AM Automated Kitchen Batch Manifests
+            ⏰ 9:15 AM Automated Kitchen Batch Manifests
           </Text>
           <Text style={[styles.manifestBoxDesc, { color: theme.textSecondary }]}>
-            At 09:00 SAST on weekdays, the server compiles the day&apos;s Production Sheet and Delivery Notes and emails them to every chef account and the configured address. At 10:00 AM it marks the day&apos;s orders Out for Delivery and notifies those customers in the app.
+            At 09:15 SAST on weekdays, after ordering closes at 09:00, the server compiles the Production Sheet and Delivery Notes for the delivery date that has just locked (two business days ahead) and emails them to every chef account and the configured address. At 10:00 AM it marks the day&apos;s orders Out for Delivery and notifies those customers in the app.
             {'\n\n'}
             {lastManifestRun
               ? `Last run: ${new Date(lastManifestRun.at).toLocaleString('en-ZA')} (${lastManifestRun.date}): ${lastManifestRun.status}, ${lastManifestRun.orders} orders, ${lastManifestRun.meals} meals.`

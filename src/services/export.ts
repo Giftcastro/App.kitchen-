@@ -843,6 +843,4 @@ export const SUPPLIER_NAME = 'Your KitchenCO (Pty) Ltd';
 export const SUPPLIER_VAT = 'VAT Reg No: 4910298412 | Reg No: 2024/104928/07';
 export const SUPPLIER_ADDRESS = 'Corporate Culinary Hub, Sandton, 2196 | +27 11 883 0000';
 export const VAT_RATE = 0.15;
-export const INVOICE_BILLING_EMAIL = 'invoicesykc@csggroup.co.za';
-export const INVOICE_SUPPORT_EMAIL = 'supportykc@csggroup.co.za';
-export const PLATFORM_MASTER_EMAIL = 'techykc@csggroup.co.za';
+// Support and billing addresses live in the database: see services/contactEmails.ts.

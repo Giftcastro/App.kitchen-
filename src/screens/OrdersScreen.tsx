@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -18,9 +18,22 @@ import { OrderHistoryItem, CartItem } from '../types';
 import { TaxInvoiceModal } from '../components/TaxInvoiceModal';
 import { generateWeekdayOptions } from '../utils/sastTime';
 import { getCategoryHeroImage } from '../data/mockData';
+import { OrderRatingCard } from '../components/OrderRatingCard';
+import {
+  splitCustomerOrders,
+  customerViewStatus,
+  customerStatusStage,
+  todaySAST,
+} from '../utils/customerOrders';
 
 interface OrdersScreenProps {
   onNavigateToMenu?: () => void;
+  /**
+   * An order to open, from a tapped Kitchen Message or notification. With only a date,
+   * every order for that day is opened. focusKey changes on each tap so the same order
+   * can be opened again.
+   */
+  focus?: { orderId?: string; deliveryDate?: string; focusKey: number } | null;
 }
 
 const STAGES: [string, string][] = [
@@ -30,7 +43,7 @@ const STAGES: [string, string][] = [
   ['Delivered', 'Arrived at your designated company drop-off floor.'],
 ];
 
-export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onNavigateToMenu }) => {
+export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onNavigateToMenu, focus }) => {
   const { theme } = useTheme();
   const { orderHistory, submitOrderRating, addItem, categories, menuItems } = useCart();
 
@@ -63,7 +76,6 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onNavigateToMenu }) 
   const [expandedOrders, setExpandedOrders] = useState<Set<string>>(new Set());
   const [selectedInvoice, setSelectedInvoice] = useState<OrderHistoryItem | null>(null);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
-  const [localRatings, setLocalRatings] = useState<Record<string, number>>({});
 
   // Resolve the category hero image for any order line item
   const resolveItemCategoryImage = (item?: CartItem): string => {
@@ -99,21 +111,44 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onNavigateToMenu }) 
     return urls.length > 0 ? urls : [getCategoryHeroImage()];
   };
 
-  // Split into active orders (preparing, out for delivery, paid scheduled) vs history (delivered, etc.)
-  const { activeOrders, pastOrders } = useMemo(() => {
-    const active: OrderHistoryItem[] = [];
-    const past: OrderHistoryItem[] = [];
+  // History holds delivered orders only; everything not yet delivered is Active.
+  // Cancelled and unpaid orders are never shown. See splitCustomerOrders.
+  const today = todaySAST();
+  const { activeOrders, pastOrders } = useMemo(
+    () => splitCustomerOrders(orderHistory, today),
+    [orderHistory, today]
+  );
 
-    orderHistory.forEach((o) => {
-      if (o.status === 'delivered' || o.status === 'cancelled' || o.status === 'unfulfilled') {
-        past.push(o);
-      } else {
-        active.push(o);
-      }
-    });
+  // Open the order a message or notification is about: pick its tab, expand it, scroll to it.
+  const scrollRef = useRef<React.ElementRef<typeof ScrollView>>(null);
+  const cardY = useRef<Record<string, number>>({});
+  const [highlightIds, setHighlightIds] = useState<Set<string>>(new Set());
+  const handledFocusKey = useRef<number | null>(null);
+  const pendingScrollId = useRef<string | null>(null);
 
-    return { activeOrders: active, pastOrders: past };
-  }, [orderHistory]);
+  useEffect(() => {
+    if (!focus || handledFocusKey.current === focus.focusKey) return;
+    const all = [...activeOrders, ...pastOrders];
+    const byId = focus.orderId ? all.find((o) => o.id === focus.orderId) : undefined;
+    const targets = byId ? [byId] : all.filter((o) => focus.deliveryDate && o.targetDeliveryDate === focus.deliveryDate);
+    if (targets.length === 0) return; // Orders may still be loading; try again when they arrive.
+    handledFocusKey.current = focus.focusKey;
+    const ids = targets.map((o) => o.id);
+    setActiveTab(activeOrders.some((o) => o.id === ids[0]) ? 'active' : 'history');
+    setExpandedOrders((prev) => new Set([...prev, ...ids]));
+    setHighlightIds(new Set(ids));
+    pendingScrollId.current = ids[0];
+    const y = cardY.current[ids[0]];
+    if (y !== undefined) setTimeout(() => scrollRef.current?.scrollTo({ y: Math.max(0, y - 8), animated: true }), 60);
+  }, [focus, activeOrders, pastOrders]);
+
+  const onOrderCardLayout = (id: string, y: number) => {
+    cardY.current[id] = y;
+    if (pendingScrollId.current === id) {
+      pendingScrollId.current = null;
+      setTimeout(() => scrollRef.current?.scrollTo({ y: Math.max(0, y - 8), animated: true }), 60);
+    }
+  };
 
   const toggleExpand = (id: string) => {
     setExpandedOrders((prev) => {
@@ -130,21 +165,6 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onNavigateToMenu }) 
   const onRefresh = () => {
     setIsRefreshing(true);
     setTimeout(() => setIsRefreshing(false), 600);
-  };
-
-  const handleStarPress = async (order: OrderHistoryItem, starNumber: number) => {
-    // Optimistically update rating immediately for instant touch responsiveness on mobile
-    setLocalRatings((prev) => ({ ...prev, [order.id]: starNumber }));
-
-    try {
-      await submitOrderRating(order.id, starNumber);
-      Alert.alert(
-        'Thank You!',
-        `You rated this meal ${starNumber} star${starNumber === 1 ? '' : 's'}. Your feedback has been shared directly with our culinary team.`
-      );
-    } catch {
-      Alert.alert('Rating Saved', `Your ${starNumber}-star rating has been recorded.`);
-    }
   };
 
   const handleReorder = (order: OrderHistoryItem) => {
@@ -247,6 +267,7 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onNavigateToMenu }) 
 
       {/* Main Orders List */}
       <ScrollView
+        ref={scrollRef}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
         refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={onRefresh} tintColor={theme.primary} />}
@@ -280,27 +301,24 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onNavigateToMenu }) 
         ) : (
           currentList.map((order) => {
             const isExpanded = expandedOrders.has(order.id);
-            const currentRating = localRatings[order.id] ?? order.rating?.rating ?? 0;
             const primaryDishName = order.items[0]?.menuItem?.name || 'Gourmet Selection';
             const totalMealCount = order.items.reduce((s, i) => s + i.quantity, 0);
             const categoryImages = resolveOrderCategoryImages(order);
 
-            // Compute stage
-            const stageIndex =
-              order.status === 'delivered'
-                ? 4
-                : order.status === 'out_for_delivery'
-                ? 3
-                : order.status === 'kitchen_prepping'
-                ? 2
-                : 1;
+            // What the customer sees: never "delivered" before the delivery day.
+            const viewStatus = customerViewStatus(order, today);
+            const stageIndex = customerStatusStage(viewStatus);
 
             return (
               <View
                 key={order.id}
+                testID={`order-card-${order.id}`}
+                onLayout={(e) => onOrderCardLayout(order.id, e.nativeEvent.layout.y)}
                 style={[
                   styles.orderCard,
-                  { backgroundColor: theme.surface, borderColor: theme.surfaceBorder },
+                  highlightIds.has(order.id)
+                    ? { backgroundColor: theme.surface, borderColor: theme.primary, borderWidth: 2 }
+                    : { backgroundColor: theme.surface, borderColor: theme.surfaceBorder },
                 ]}
               >
                 {/* Clickable Header Accordion Row */}
@@ -334,34 +352,31 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onNavigateToMenu }) 
                     )}
                   </View>
 
-                  <View style={{ flex: 1, marginLeft: 10 }}>
+                  <View style={styles.headerTextCol}>
                     <Text style={[styles.dishName, { color: theme.textPrimary }]} numberOfLines={1}>
                       {totalMealCount > 1 ? `${totalMealCount}x ${primaryDishName}` : primaryDishName}
                     </Text>
-                    <View style={styles.orderMetaRow}>
-                      <Text style={[styles.orderMetaText, { color: theme.textSecondary }]}>
-                        {order.deliveryDateFormatted}
-                      </Text>
-                      <Text style={[styles.orderMetaBullet, { color: theme.textMuted }]}>•</Text>
-                      <Text style={[styles.orderMetaText, { color: theme.textSecondary }]}>
-                        #{order.orderNumber.replace('ORD-', '')}
-                      </Text>
-                    </View>
+                    <Text style={[styles.orderMetaText, { color: theme.textSecondary }]} numberOfLines={1}>
+                      {order.deliveryDateFormatted}
+                    </Text>
+                    <Text
+                      style={[styles.orderMetaText, { color: theme.textMuted }]}
+                      numberOfLines={1}
+                      ellipsizeMode="middle"
+                    >
+                      #{order.orderNumber.replace('ORD-', '')}
+                    </Text>
                   </View>
 
                   <View style={styles.rightHeaderCol}>
-                    <Text style={[styles.orderPrice, { color: theme.primary }]}>
+                    <Text style={[styles.orderPrice, { color: theme.primary }]} numberOfLines={1}>
                       R{order.totalPaid.toFixed(2)}
                     </Text>
                     <View style={styles.expandPill}>
-                      <Text style={[styles.statusChip, { color: theme.textSecondary }]}>
-                        {order.status === 'delivered' ? 'Delivered' : order.status === 'out_for_delivery' ? 'Out for Delivery' : 'Preparing'}
-                      </Text>
                       <Ionicons
                         name={isExpanded ? 'chevron-up' : 'chevron-down'}
-                        size={14}
+                        size={16}
                         color={theme.textMuted}
-                        style={{ marginLeft: 4 }}
                       />
                     </View>
                   </View>
@@ -486,33 +501,10 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onNavigateToMenu }) 
                     <View style={[styles.cardActionsColumn, { borderTopColor: theme.surfaceBorder }]}>
                       {/* Rating Stars Row (for Order History) */}
                       {activeTab === 'history' && (
-                        <View
-                          style={[
-                            styles.ratingSectionCard,
-                            { backgroundColor: theme.chipBg, borderColor: theme.surfaceBorder },
-                          ]}
-                        >
-                          <Text style={[styles.ratingLabel, { color: theme.textPrimary }]}>
-                            {currentRating > 0 ? `Your Rating (${currentRating}/5):` : 'Rate Your Meal:'}
-                          </Text>
-                          <View style={styles.starsRow}>
-                            {[1, 2, 3, 4, 5].map((star) => (
-                              <TouchableOpacity
-                                key={star}
-                                onPress={() => handleStarPress(order, star)}
-                                activeOpacity={0.65}
-                                hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
-                                style={styles.starHit}
-                              >
-                                <Ionicons
-                                  name={star <= currentRating ? 'star' : 'star-outline'}
-                                  size={24}
-                                  color={star <= currentRating ? '#F59E0B' : theme.textMuted}
-                                />
-                              </TouchableOpacity>
-                            ))}
-                          </View>
-                        </View>
+                        <OrderRatingCard
+                          order={order}
+                          onSubmit={(stars, comment) => submitOrderRating(order.id, stars, comment)}
+                        />
                       )}
 
                       {/* 1. Reorder Button (First / Top button in Order History — Disabled for Chef's Choice Rotation Orders) */}
@@ -710,20 +702,20 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '700',
   },
-  orderMetaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 2,
+  headerTextCol: {
+    flex: 1,
+    minWidth: 0,
+    marginLeft: 10,
+    marginRight: 8,
   },
   orderMetaText: {
     fontSize: 11,
-  },
-  orderMetaBullet: {
-    marginHorizontal: 4,
-    fontSize: 10,
+    marginTop: 2,
   },
   rightHeaderCol: {
+    flexShrink: 0,
     alignItems: 'flex-end',
+    maxWidth: '42%',
   },
   orderPrice: {
     fontSize: 14,
@@ -734,10 +726,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: 3,
   },
-  statusChip: {
-    fontSize: 10,
-    fontWeight: '600',
-  },
+
   expandedContent: {
     paddingHorizontal: 14,
     paddingBottom: 14,
@@ -855,27 +844,6 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: 'rgba(128,128,128,0.2)',
-  },
-  ratingSectionCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 12,
-    borderWidth: 1,
-  },
-  ratingLabel: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  starsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  starHit: {
-    padding: 4,
   },
   verticalActionBtn: {
     width: '100%',

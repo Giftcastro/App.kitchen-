@@ -34,7 +34,7 @@ import { FloatingCartBar } from '../components/FloatingCartBar';
 import { CartModal } from '../components/CartModal';
 import { BrandLogo } from '../components/BrandLogo';
 import { MenuItem, MenuType, MenuAddOn } from '../types';
-import { getChefsChoiceDishesForDate, getCycleWeekForDate, INITIAL_CYCLE_WEEKS } from '../data/mockData';
+import { buildChefsChoiceDishes, chefsChoiceCategories } from '../utils/chefsChoice';
 
 interface MenuBrowserScreenProps {
   onNavigateToCheckout?: () => void;
@@ -59,9 +59,8 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
     activeDateCartItems,
     menuItems,
     categories: allCategories,
-    cycleWeeks,
     cyclePlans,
-    activeCycleWeekNumber,
+    getCycleWeekForDate,
   } = useCart();
   const { hasPromptedDeliveryDate, markDeliveryDatePrompted } = useAuth();
 
@@ -106,10 +105,11 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
         cartTotals.deliveryDates[0] ||
         selectedDate;
 
-  // Filter categories matching active menu type
+  // Standard Classics use their own categories; Chef's Choice has one category per daily slot.
   const availableCategories = useMemo(() => {
+    if (activeMenuType === 'chefs_choice') return chefsChoiceCategories(allCategories);
     return allCategories
-      .filter((cat) => cat.menuType === activeMenuType && cat.isActive !== false)
+      .filter((cat) => cat.menuType === 'standard' && cat.isActive !== false)
       .sort((a, b) => a.displayOrder - b.displayOrder);
   }, [allCategories, activeMenuType]);
 
@@ -119,25 +119,23 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
     setSelectedCategoryTab('all');
   };
 
-  // Generate or retrieve dishes matching the active menu type & date (dynamically calculating cycle week)
+  // The rotation week for the chosen delivery day, shown on the Chef's Choice toggle.
+  const chefsWeekNumber = getCycleWeekForDate(selectedDate);
+
   const effectiveDishes = useMemo(() => {
     if (activeMenuType === 'chefs_choice') {
-      return getChefsChoiceDishesForDate(activeCycleWeekNumber || 1, selectedDate, cyclePlans);
+      return buildChefsChoiceDishes(chefsWeekNumber, selectedDate, cyclePlans);
     }
     return menuItems.filter((dish) => dish.menuType === 'standard' && dish.isAvailable !== false);
-  }, [activeMenuType, activeCycleWeekNumber, selectedDate, menuItems, cyclePlans]);
+  }, [activeMenuType, chefsWeekNumber, selectedDate, menuItems, cyclePlans]);
 
-  // Dynamically compute the active cycle week based on the selected target date
-  const currentWeekNumber = useMemo(() => {
-    return getCycleWeekForDate(activeCycleWeekNumber || 1, selectedDate);
-  }, [activeCycleWeekNumber, selectedDate]);
+  // Only categories that have something to order on the chosen day get a tab.
+  const sliderCategories = useMemo(
+    () => availableCategories.filter((c) => effectiveDishes.some((d) => d.categoryId === c.id)),
+    [availableCategories, effectiveDishes]
+  );
 
-  const activeCycleWeekInfo = useMemo(() => {
-    const list = cycleWeeks.length > 0 ? cycleWeeks : INITIAL_CYCLE_WEEKS;
-    return list.find((w) => w.weekNumber === currentWeekNumber) || list[0];
-  }, [currentWeekNumber, cycleWeeks]);
-
-  // Filtered categories with dishes, accounting for category slider selection and search query
+  // Each category with its dishes, after the category tab and search are applied.
   const filteredCategoriesWithDishes = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
 
@@ -151,9 +149,7 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
         const categoryMatches = category.name.toLowerCase().includes(query);
 
         const matchingDishes = effectiveDishes.filter((dish) => {
-          if (activeMenuType === 'standard' && dish.categoryId !== category.id) {
-            return false;
-          }
+          if (dish.categoryId !== category.id) return false;
           if (!query) return true;
 
           return (
@@ -165,30 +161,10 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
           );
         });
 
-        // For Chef's Choice, dynamically update category name to display active week
-        const displayCategory =
-          activeMenuType === 'chefs_choice'
-            ? {
-                ...category,
-                name: `Week ${currentWeekNumber}: ${activeCycleWeekInfo.title}`,
-              }
-            : category;
-
-        return {
-          category: displayCategory,
-          dishes: matchingDishes,
-        };
+        return { category, dishes: matchingDishes };
       })
       .filter((group) => group.dishes.length > 0);
-  }, [
-    availableCategories,
-    selectedCategoryTab,
-    effectiveDishes,
-    activeMenuType,
-    activeCycleWeekInfo,
-    currentWeekNumber,
-    searchQuery,
-  ]);
+  }, [availableCategories, selectedCategoryTab, effectiveDishes, searchQuery]);
 
   const totalMatchingDishesCount = useMemo(() => {
     return filteredCategoriesWithDishes.reduce((acc, g) => acc + g.dishes.length, 0);
@@ -286,12 +262,13 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
       <MenuSegmentToggle
         activeMenuType={activeMenuType}
         onMenuTypeChange={handleMenuTypeChange}
+        chefsWeekNumber={chefsWeekNumber}
       />
 
       {/* 6. Horizontal Sliding Category Filter Bar */}
-      {availableCategories.length > 1 && (
+      {sliderCategories.length > 1 && (
         <CategorySlider
-          categories={availableCategories}
+          categories={sliderCategories}
           selectedCategoryId={selectedCategoryTab}
           onSelectCategory={setSelectedCategoryTab}
         />
@@ -317,10 +294,16 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
           <View style={[styles.emptySearchContainer, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
             <Ionicons name="search" size={40} color={theme.textMuted} />
             <Text style={[styles.emptySearchTitle, { color: theme.textPrimary }]}>
-              No dishes found for '{searchQuery}'
+              {searchQuery.trim()
+                ? `No dishes found for '${searchQuery}'`
+                : activeMenuType === 'chefs_choice'
+                ? `No Chef's Choice meals planned for this day`
+                : 'No dishes available'}
             </Text>
             <Text style={[styles.emptySearchSubtitle, { color: theme.textSecondary }]}>
-              Try checking your spelling or exploring other categories.
+              {searchQuery.trim()
+                ? 'Try checking your spelling or exploring other categories.'
+                : 'Choose another delivery day or browse the Standard Classics.'}
             </Text>
             <TouchableOpacity
               onPress={() => {

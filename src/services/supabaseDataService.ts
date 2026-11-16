@@ -1,4 +1,5 @@
 import { supabase, isSupabaseConfigured } from '../config/supabase';
+import { deleteAllAvatarsFor } from './avatars';
 import {
   MenuCategory,
   MenuItem,
@@ -14,6 +15,7 @@ import {
   BroadcastNotification,
   EmailRoutingDirectory,
 } from '../types';
+import { CycleScheduleEntry } from '../utils/cycleWeek';
 
 /**
  * Service to interface directly with live Supabase PostgreSQL tables
@@ -227,17 +229,28 @@ export async function updateCycleRotationInDb(
   return !error;
 }
 
-export async function setActiveCycleWeekInDb(weekNumber: number): Promise<boolean> {
-  if (!isSupabaseConfigured()) return false;
+/** Every rotation schedule entry (small: one row per override). */
+export async function fetchCycleScheduleFromDb(): Promise<CycleScheduleEntry[]> {
+  if (!isSupabaseConfigured()) return [];
 
-  // Deactivate all, activate selected
-  await supabase.from('cycle_rotations').update({ is_active_now: false }).neq('week_number', -1);
-  const { error } = await supabase
-    .from('cycle_rotations')
-    .update({ is_active_now: true })
-    .eq('week_number', weekNumber);
+  const { data, error } = await supabase
+    .from('cycle_schedule')
+    .select('starts_on, week_number')
+    .order('starts_on', { ascending: true });
 
-  return !error;
+  if (error || !data) return [];
+  return data.map((row: any) => ({ startsOn: row.starts_on, weekNumber: row.week_number }));
+}
+
+/**
+ * Admin override: the rotation runs from this week at the next Monday still open for
+ * ordering. Returns that Monday (YYYY-MM-DD), or null if it was refused.
+ */
+export async function setActiveCycleWeekInDb(weekNumber: number): Promise<string | null> {
+  if (!isSupabaseConfigured()) return null;
+
+  const { data, error } = await supabase.rpc('admin_set_cycle_week', { p_week: weekNumber });
+  return error || !data ? null : String(data);
 }
 
 // ============================================================================
@@ -350,7 +363,8 @@ export async function fetchUserOrdersFromDb(userId: string): Promise<OrderHistor
         )
       `)
       .eq('user_id', userId)
-      .neq('status', 'pending_payment')
+      // Customers never see unpaid or cancelled orders.
+      .not('status', 'in', '(pending_payment,cancelled)')
       .order('created_at', { ascending: false }),
     supabase
       .from('profiles')
@@ -540,17 +554,18 @@ export async function submitOrderRatingInDb(
 ): Promise<boolean> {
   if (!isSupabaseConfigured() || !orderId) return false;
 
-  const { error } = await supabase
-    .from('orders')
-    .update({
-      rating_score: rating,
-      rating_feedback: feedback?.trim() || null,
-      rated_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', orderId);
+  const changes: Record<string, unknown> = {
+    rating_score: rating,
+    rated_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  };
+  // Changing only the stars keeps any comment already written.
+  if (feedback !== undefined) changes.rating_feedback = feedback.trim() || null;
 
-  return !error;
+  const { data, error } = await supabase.from('orders').update(changes).eq('id', orderId).select('id');
+
+  // No row back means the database refused it, for example because the order is not delivered.
+  return !error && Array.isArray(data) && data.length === 1;
 }
 
 export async function reportOrderDisputeInDb(
@@ -727,7 +742,7 @@ export async function fetchCorporateAccountsFromDb(): Promise<CorporateAccount[]
         street_address,
         dropoff_floors (floor_label)
       ),
-      profiles (id)
+      profiles (id, role)
     `)
     .order('created_at', { ascending: true });
 
@@ -759,20 +774,22 @@ export async function fetchCorporateAccountsFromDb(): Promise<CorporateAccount[]
     });
 
     const discountVal = parseFloat(comp.discount_value || '0');
-    const realUserCount = Array.isArray(comp.profiles) ? comp.profiles.length : 0;
-    const cleanSlug = comp.slug || comp.name.toLowerCase().replace(/[^a-z0-9]/g, '');
+    // Customers only: an admin previewing a company is linked to it too.
+    const realUserCount = Array.isArray(comp.profiles)
+      ? comp.profiles.filter((p: any) => !p.role || p.role === 'user').length
+      : 0;
 
     return {
       id: comp.id,
       companyName: comp.name,
-      domains: domains.length > 0 ? domains : [`${cleanSlug}.co.za`],
+      domains,
       activeUsersCount: realUserCount,
-      locations: locations.length > 0 ? locations : [comp.street_address || `${comp.name} Sandton Complex`],
+      locations: locations.length > 0 ? locations : comp.street_address ? [comp.street_address] : [],
       distanceKm: parseFloat(comp.distance_km || '8.0'),
       discountType: comp.discount_type || 'percentage',
       discountValue: discountVal,
       discountPercentage: comp.discount_type === 'percentage' ? discountVal : undefined,
-      billingEmail: comp.billing_email || `accounts@${cleanSlug}.co.za`,
+      billingEmail: comp.billing_email || '',
       mealSubsidyAmount: comp.meal_subsidy_amount !== undefined && comp.meal_subsidy_amount !== null ? parseFloat(comp.meal_subsidy_amount) : 0,
       deliveryFeeMode: comp.delivery_fee_mode || 'distance',
       flatFeeAmount: comp.flat_fee_amount !== undefined && comp.flat_fee_amount !== null ? parseFloat(comp.flat_fee_amount) : 20.0,
@@ -829,6 +846,8 @@ export async function fetchBroadcastMessagesFromDb(): Promise<BroadcastNotificat
       body: b.message,
       targetAudience: aud,
       recipientCount: Number(b.recipient_count) || (aud.startsWith('User:') ? 1 : 0),
+      // Set by migration_v18 on messages about one delivery day; opens that order.
+      deliveryDate: b.delivery_date || undefined,
       sentAt: b.created_at,
       channel: isPersonal ? 'me' : isCompany ? 'company' : 'kitchenco',
     };
@@ -872,10 +891,16 @@ export interface DbManagedUser {
   email: string;
   role: UserRole;
   companyName: string;
+  /** False for a customer who confirmed their email but never chose a company. */
+  hasCompany: boolean;
   deliveryFloor: string;
   isActive: boolean;
   joinedDate: string;
 }
+
+/** A customer who finished sign-up and can receive messages and order. */
+export const isReachableCustomer = (u: DbManagedUser): boolean =>
+  u.role === 'user' && u.hasCompany && u.isActive;
 
 export async function fetchAdminUsersFromDb(): Promise<DbManagedUser[]> {
   if (!isSupabaseConfigured()) return [];
@@ -895,7 +920,10 @@ export async function fetchAdminUsersFromDb(): Promise<DbManagedUser[]> {
     fullName: p.full_name || p.email.split('@')[0],
     email: p.email,
     role: (p.role as UserRole) || 'user',
-    companyName: p.companies?.name || (p.role === 'admin' ? 'Kitchen Co Administration' : p.role === 'chef' ? 'Kitchen Co Culinary Hub' : 'Corporate Customer'),
+    companyName:
+      p.companies?.name ||
+      (p.role === 'admin' ? 'Kitchen Co Administration' : p.role === 'chef' ? 'Kitchen Co Culinary Hub' : 'Sign-up not finished'),
+    hasCompany: Boolean(p.company_id),
     deliveryFloor: p.delivery_floor || '',
     isActive: !p.is_suspended,
     joinedDate: p.created_at || new Date().toISOString(),
@@ -908,12 +936,15 @@ export async function adminUpdateUserRoleInDb(
 ): Promise<boolean> {
   if (!isSupabaseConfigured() || !userId) return false;
 
-  const { error } = await supabase
+  // The database decides whether this is allowed (admins only, never your own role).
+  // A refused change can come back with no error and no rows, so the saved row is checked.
+  const { data, error } = await supabase
     .from('profiles')
     .update({ role: newRole, updated_at: new Date().toISOString() })
-    .eq('id', userId);
+    .eq('id', userId)
+    .select('id, role');
 
-  return !error;
+  return !error && Array.isArray(data) && data.length === 1 && data[0].role === newRole;
 }
 
 export async function adminToggleUserSuspendInDb(
@@ -922,12 +953,13 @@ export async function adminToggleUserSuspendInDb(
 ): Promise<boolean> {
   if (!isSupabaseConfigured() || !userId) return false;
 
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from('profiles')
     .update({ is_suspended: isSuspended, updated_at: new Date().toISOString() })
-    .eq('id', userId);
+    .eq('id', userId)
+    .select('id, is_suspended');
 
-  return !error;
+  return !error && Array.isArray(data) && data.length === 1 && data[0].is_suspended === isSuspended;
 }
 
 /** Deletes the person and keeps their orders anonymised. Returns an error message, or null. */
@@ -935,7 +967,10 @@ export async function adminDeleteUserFromDb(userId: string): Promise<string | nu
   if (!isSupabaseConfigured() || !userId) return 'The database is not available.';
 
   const { error } = await supabase.rpc('anonymise_customer', { p_user: userId });
-  return error ? error.message : null;
+  if (error) return error.message;
+  // Storage files are not removed by the database; delete the person's photos here.
+  await deleteAllAvatarsFor(userId).catch(() => undefined);
+  return null;
 }
 
 /** Marks orders Out for Delivery and notifies each customer. Returns the number moved, or null. */
@@ -959,6 +994,10 @@ export interface CustomerComplaint {
   status: 'open' | 'resolved';
   createdAt: string;
   resolvedAt: string | null;
+  /** When the team was emailed about it, or null if not yet. */
+  alertSentAt: string | null;
+  /** The last email result, e.g. "sent to iwantykc@…" or "not sent: email is not configured". */
+  alertStatus: string | null;
 }
 
 /** Saves a complaint and returns its ticket reference, or null if it could not be saved. */
@@ -1005,18 +1044,22 @@ export async function fetchComplaintsFromDb(): Promise<CustomerComplaint[]> {
       status: c.status,
       createdAt: c.created_at,
       resolvedAt: c.resolved_at,
+      alertSentAt: c.alert_sent_at ?? null,
+      alertStatus: c.alert_status ?? null,
     };
   });
 }
 
-export async function resolveComplaintInDb(id: string): Promise<boolean> {
+/** Marks a complaint resolved, or reopens it. Admins only; the database refuses anyone else. */
+export async function setComplaintStatusInDb(id: string, status: 'open' | 'resolved'): Promise<boolean> {
   if (!isSupabaseConfigured()) return false;
 
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from('customer_complaints')
-    .update({ status: 'resolved', resolved_at: new Date().toISOString() })
-    .eq('id', id);
-  return !error;
+    .update({ status, resolved_at: status === 'resolved' ? new Date().toISOString() : null })
+    .eq('id', id)
+    .select('id');
+  return !error && Array.isArray(data) && data.length === 1;
 }
 
 export async function fetchPlatformSetting<T>(key: string): Promise<T | null> {
@@ -1055,8 +1098,8 @@ export async function sendManifestNowFromDb(): Promise<string> {
     const body = await (error as any).context?.json?.().catch(() => null);
     return body?.error || 'The manifest could not be sent.';
   }
-  if (data?.status === 'no orders') return 'There are no orders for delivery today, so nothing was sent.';
-  return `Manifest sent: ${data.orders} orders, ${data.meals} meals.`;
+  if (data?.status === 'no orders') return `There are no orders for delivery on ${data.date}, so nothing was sent.`;
+  return `Manifest sent for delivery on ${data.date}: ${data.orders} orders, ${data.meals} meals.`;
 }
 
 // ============================================================================
@@ -1095,7 +1138,7 @@ export async function adminAddCompanyToDb(
     distance_km: distanceKm,
     discount_type: discountType,
     discount_value: discountValue,
-    billing_email: billingEmail || `accounts@${domain || `${slug}.co.za`}`,
+    billing_email: billingEmail?.trim() || null,
     delivery_fee_mode: deliveryFeeMode,
     flat_fee_amount: flatFeeAmount,
     is_active: true,
@@ -1107,43 +1150,31 @@ export async function adminAddCompanyToDb(
     .select('id')
     .single();
 
-  if (!firstErr && firstTry) {
-    compData = firstTry;
-  } else {
-    const fallbackPayload: Record<string, any> = {
-      name: name.trim(),
-      slug: `${slug}-${Date.now().toString().slice(-4)}`,
-      street_address: primaryAddress,
-      distance_km: distanceKm,
-      discount_type: discountType,
-      discount_value: discountValue,
-      is_active: true,
-    };
-    const { data: secondTry, error: secondErr } = await supabase
-      .from('companies')
-      .insert(fallbackPayload)
-      .select('id')
-      .single();
-
-    if (secondErr || !secondTry) {
-      console.warn('Error inserting company into Supabase:', secondErr || firstErr);
-      return null;
-    }
-    compData = secondTry;
+  if (firstErr || !firstTry) {
+    console.warn('Error inserting company into Supabase:', firstErr);
+    return null;
   }
+  compData = firstTry;
 
   const companyId = compData.id;
 
+  // Without its domain nobody can register for the company, so a failure here
+  // removes the half-made company and reports the whole save as failed.
   if (domain) {
-    await supabase.from('company_domains').insert({
+    const { error: domainErr } = await supabase.from('company_domains').insert({
       company_id: companyId,
       domain: domain.trim().toLowerCase(),
       is_active: true,
     });
+    if (domainErr) {
+      await supabase.from('companies').delete().eq('id', companyId);
+      return null;
+    }
   }
 
-  if (locations.length > 0) {
-    await adminSyncCompanyLocationsInDb(companyId, locations);
+  if (locations.length > 0 && !(await adminSyncCompanyLocationsInDb(companyId, locations))) {
+    await supabase.from('companies').delete().eq('id', companyId);
+    return null;
   }
 
   return companyId;
@@ -1245,13 +1276,14 @@ export async function adminUpdateCompanyInDb(
   if (updates.deliveryFeeMode !== undefined) extendedUpdates.delivery_fee_mode = updates.deliveryFeeMode;
   if (updates.flatFeeAmount !== undefined) extendedUpdates.flat_fee_amount = updates.flatFeeAmount;
 
-  const { error } = await supabase.from('companies').update(extendedUpdates).eq('id', companyId);
-  if (error) {
-    // Fallback to base columns if extended columns are not yet migrated
-    const { error: fallbackErr } = await supabase.from('companies').update(baseUpdates).eq('id', companyId);
-    return !fallbackErr;
-  }
-  return true;
+  // No fallback: a failed save must show as failed, never as a partial save.
+  if (extendedUpdates.billing_email === '') extendedUpdates.billing_email = null;
+  const { data, error } = await supabase
+    .from('companies')
+    .update(extendedUpdates)
+    .eq('id', companyId)
+    .select('id');
+  return !error && Array.isArray(data) && data.length === 1;
 }
 
 export async function adminAddDomainToCompanyInDb(
@@ -1290,6 +1322,17 @@ export async function fetchEmailRoutingDirectoryFromDb(): Promise<EmailRoutingDi
   }
 }
 
+/** The support and billing addresses any signed-in user may see. Null if unavailable. */
+export async function fetchContactEmailsFromDb(): Promise<Partial<EmailRoutingDirectory> | null> {
+  if (!isSupabaseConfigured()) return null;
+  try {
+    const { data, error } = await supabase.rpc('contact_emails');
+    return error || !data ? null : (data as Partial<EmailRoutingDirectory>);
+  } catch {
+    return null;
+  }
+}
+
 export async function saveEmailRoutingDirectoryToDb(
   directory: EmailRoutingDirectory
 ): Promise<boolean> {
@@ -1310,4 +1353,59 @@ export async function saveEmailRoutingDirectoryToDb(
   } catch {
     return false;
   }
+}
+
+// ============================================================================
+// 11. STAFF INVITATIONS (single use, 5 minutes, one email; see migration v14)
+// ============================================================================
+
+export type { StaffInvite } from '../utils/staffInvite';
+import type { StaffInvite } from '../utils/staffInvite';
+
+const dbErrorMessage = (error: any, fallback: string) => error?.message || fallback;
+
+/** Creates an invitation. The returned token is shown once and never stored in readable form. */
+export async function createStaffInviteInDb(
+  email: string,
+  role: 'chef' | 'admin'
+): Promise<{ id: string; token: string; email: string; role: 'chef' | 'admin'; expiresAt: string }> {
+  const { data, error } = await supabase.rpc('create_staff_invite', { p_email: email, p_role: role });
+  if (error || !data?.token) throw new Error(dbErrorMessage(error, 'The invitation could not be created.'));
+  return data;
+}
+
+export async function revokeStaffInviteInDb(id: string): Promise<boolean> {
+  const { data, error } = await supabase.rpc('revoke_staff_invite', { p_id: id });
+  return !error && data === true;
+}
+
+export async function fetchStaffInvitesFromDb(): Promise<StaffInvite[]> {
+  if (!isSupabaseConfigured()) return [];
+  const { data, error } = await supabase
+    .from('staff_invites')
+    .select('id, email, role, created_at, expires_at, used_at, revoked_at')
+    .order('created_at', { ascending: false })
+    .limit(20);
+  if (error || !data) return [];
+  return data.map((i: any) => ({
+    id: i.id,
+    email: i.email,
+    role: i.role,
+    createdAt: i.created_at,
+    expiresAt: i.expires_at,
+    usedAt: i.used_at,
+    revokedAt: i.revoked_at,
+  }));
+}
+
+/** Accepts an invitation for the signed-in account. Returns the new role or throws a readable error. */
+export async function redeemStaffInviteInDb(token: string, fullName: string, phone: string): Promise<'chef' | 'admin'> {
+  const { data, error } = await supabase.rpc('redeem_staff_invite', {
+    p_token: token,
+    p_full_name: fullName,
+    p_phone: phone,
+  });
+  if (error) throw new Error(dbErrorMessage(error, 'The invitation could not be accepted.'));
+  if (data === 'chef' || data === 'admin') return data;
+  throw new Error(String(data || '').replace(/^invalid:\s*/, '') || 'This invitation is not valid.');
 }

@@ -10,8 +10,11 @@ RUN npm ci --legacy-peer-deps
 COPY . .
 ARG EXPO_PUBLIC_SUPABASE_URL
 ARG EXPO_PUBLIC_SUPABASE_ANON_KEY
+# Public half of the browser push (VAPID) key pair. Leave empty to build without browser push.
+ARG EXPO_PUBLIC_WEB_PUSH_PUBLIC_KEY
 ENV EXPO_PUBLIC_SUPABASE_URL=$EXPO_PUBLIC_SUPABASE_URL
 ENV EXPO_PUBLIC_SUPABASE_ANON_KEY=$EXPO_PUBLIC_SUPABASE_ANON_KEY
+ENV EXPO_PUBLIC_WEB_PUSH_PUBLIC_KEY=$EXPO_PUBLIC_WEB_PUSH_PUBLIC_KEY
 RUN npx expo export --platform web --output-dir dist
 
 FROM nginxinc/nginx-unprivileged:1.27-alpine

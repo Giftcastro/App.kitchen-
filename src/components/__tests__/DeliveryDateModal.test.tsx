@@ -81,4 +81,47 @@ describe('DeliveryDateModal Component', () => {
 
     expect(onConfirmMock).toHaveBeenCalledWith(targetDate);
   });
+
+  const renderModal = (extra: { onSkip?: () => void; onViewOrders?: () => void } = {}) => {
+    let component: renderer.ReactTestRenderer | undefined;
+    act(() => {
+      component = renderer.create(
+        <DeliveryDateModal
+          visible={true}
+          selectedDate="2026-09-07"
+          deliveryDates={mockOptions}
+          onConfirm={jest.fn()}
+          onClose={jest.fn()}
+          {...extra}
+        />
+      );
+    });
+    return component!.root;
+  };
+
+  it('shows only Confirm when opened from the calendar icon', () => {
+    const root = renderModal();
+    expect(root.findAllByProps({ testID: 'skip-date-button' })).toHaveLength(0);
+    expect(root.findAllByProps({ testID: 'view-orders-button' })).toHaveLength(0);
+    expect(root.findByProps({ testID: 'confirm-date-button' })).toBeDefined();
+  });
+
+  it('offers Skip and Orders on the first prompt and calls each one', () => {
+    const onSkip = jest.fn();
+    const onViewOrders = jest.fn();
+    const root = renderModal({ onSkip, onViewOrders });
+
+    act(() => root.findByProps({ testID: 'skip-date-button' }).props.onPress());
+    expect(onSkip).toHaveBeenCalledTimes(1);
+    expect(onViewOrders).not.toHaveBeenCalled();
+
+    act(() => root.findByProps({ testID: 'view-orders-button' }).props.onPress());
+    expect(onViewOrders).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses the brand logo component rather than a pasted image', () => {
+    const root = renderModal();
+    const { BrandLogo } = require('../BrandLogo');
+    expect(root.findAllByType(BrandLogo).length).toBeGreaterThan(0);
+  });
 });

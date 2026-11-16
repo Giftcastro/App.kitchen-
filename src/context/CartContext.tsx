@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
+import React, { createContext, useCallback, useContext, useState, useEffect, useMemo, useRef } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   CartItem,
@@ -20,11 +20,13 @@ import {
   EIGHT_WEEK_CYCLE_DATA,
 } from '../data/mockData';
 import { useAuth } from './AuthContext';
+import { resetSelectedDeliveryDate } from '../hooks/useDeliveryCalendar';
 import { supabase, isSupabaseConfigured } from '../config/supabase';
 import {
   fetchCategoriesFromDb,
   fetchMenuItemsFromDb,
   fetchCycleRotationsFromDb,
+  fetchCycleScheduleFromDb,
   fetchAllCycleDayPlansFromDb,
   fetchUserOrdersFromDb,
   fetchAllOrdersFromDb,
@@ -45,7 +47,11 @@ import {
   adminAddCompanyToDb,
   adminUpdateCompanyInDb,
   adminAddDomainToCompanyInDb,
+  fetchContactEmailsFromDb,
 } from '../services/supabaseDataService';
+import { setContactEmails } from '../services/contactEmails';
+import { CycleScheduleEntry, cycleWeekForDate, mondayOf } from '../utils/cycleWeek';
+import { formatDateISO, getNowInSAST } from '../utils/sastTime';
 
 const ORDER_HISTORY_STORAGE_KEY = '@kitchen_co_order_history_v3';
 const MENU_ITEMS_STORAGE_KEY = '@kitchen_co_menu_items_v3';
@@ -63,7 +69,10 @@ interface CartContextType {
   cycleWeeks: CycleWeekConfig[];
   cyclePlans: CycleWeekPlan[];
   corporateAccounts: CorporateAccount[];
+  /** Rotation week (1-8) of the current calendar week. */
   activeCycleWeekNumber: number;
+  /** Rotation week (1-8) for any delivery date, following the schedule and overrides. */
+  getCycleWeekForDate: (dateString: string) => number;
   isAdvanceCycleLocked: boolean;
   latestPlacedOrder: OrderHistoryItem | null;
   activeTrackerOrder: OrderHistoryItem | null;
@@ -123,7 +132,8 @@ interface CartContextType {
   archiveMenuItem: (id: string) => Promise<void>;
   addCategory: (cat: Omit<MenuCategory, 'id'>) => Promise<MenuCategory>;
   updateCategory: (id: string, updates: Partial<MenuCategory>) => Promise<void>;
-  setActiveCycleWeek: (weekNumber: number) => Promise<void>;
+  /** Admin override. Resolves to the Monday (YYYY-MM-DD) it takes effect. */
+  setActiveCycleWeek: (weekNumber: number) => Promise<string>;
   toggleAdvanceCycleLock: () => Promise<void>;
   addCorporateAccount: (
     name: string,
@@ -151,6 +161,8 @@ interface CartContextType {
   updateCycleRotation: (weekNumber: number, updates: { title?: string; description?: string }) => Promise<void>;
   broadcastMessages: BroadcastNotification[];
   unreadBroadcastCount: number;
+  /** Messages already seen in Kitchen Messages on this device. */
+  readBroadcastIds: string[];
   markBroadcastsAsRead: () => Promise<void>;
   refreshBroadcasts: () => Promise<void>;
   ensureCorporateAccountsLoaded: (force?: boolean) => Promise<void>;
@@ -164,15 +176,28 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [orderHistory, setOrderHistory] = useState<OrderHistoryItem[]>([]);
   const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
   const [categories, setCategories] = useState<MenuCategory[]>([]);
-  const [cycleWeeks, setCycleWeeks] = useState<CycleWeekConfig[]>([]);
+  const [cycleRotations, setCycleRotations] = useState<CycleWeekConfig[]>([]);
+  const [cycleSchedule, setCycleSchedule] = useState<CycleScheduleEntry[]>([]);
   const [cyclePlans, setCyclePlans] = useState<CycleWeekPlan[]>(EIGHT_WEEK_CYCLE_DATA);
   const [corporateAccounts, setCorporateAccounts] = useState<CorporateAccount[]>([]);
-  const [activeCycleWeekNumber, setActiveCycleWeekNumber] = useState<number>(1);
   const [isAdvanceCycleLocked, setIsAdvanceCycleLocked] = useState<boolean>(false);
   const [latestPlacedOrder, setLatestPlacedOrder] = useState<OrderHistoryItem | null>(null);
   const [isCartModalOpen, setIsCartModalOpen] = useState<boolean>(false);
   const [broadcastMessages, setBroadcastMessages] = useState<BroadcastNotification[]>([]);
   const [unreadBroadcastCount, setUnreadBroadcastCount] = useState<number>(0);
+  const [readBroadcastIds, setReadBroadcastIds] = useState<string[]>([]);
+
+  // The cart and the chosen delivery day belong to the signed-in person's session. When
+  // they sign out, or someone else signs in on the same device, both start empty again.
+  const cartOwnerId = currentUser?.id ?? null;
+  const previousCartOwnerId = useRef<string | null>(cartOwnerId);
+  useEffect(() => {
+    if (previousCartOwnerId.current === cartOwnerId) return;
+    previousCartOwnerId.current = cartOwnerId;
+    setCartItems([]);
+    setIsCartModalOpen(false);
+    resetSelectedDeliveryDate();
+  }, [cartOwnerId]);
 
   const ensureCorporateAccountsLoaded = async (force = false) => {
     if ((corporateAccounts.length > 0 && !force) || !isSupabaseConfigured()) return;
@@ -229,14 +254,16 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
               ? fetchAllOrdersFromDb()
               : fetchUserOrdersFromDb(currentUser.id);
 
-          const [dbCats, dbItems, dbCycles, dbCyclePlans, dbCorps, dbOrders] = await Promise.all([
+          const [dbCats, dbItems, dbCycles, dbSchedule, dbCyclePlans, dbCorps, dbOrders] = await Promise.all([
             fetchCategoriesFromDb(),
             fetchMenuItemsFromDb(),
             fetchCycleRotationsFromDb(),
+            fetchCycleScheduleFromDb(),
             fetchAllCycleDayPlansFromDb(),
             fetchCorporateAccountsFromDb(),
             ordersPromise,
             refreshBroadcasts(),
+            fetchContactEmailsFromDb().then(setContactEmails),
           ]);
 
           if (dbCats.length > 0) {
@@ -247,11 +274,8 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
             setMenuItems(dbItems);
             AsyncStorage.setItem(MENU_ITEMS_STORAGE_KEY, JSON.stringify(dbItems)).catch(() => {});
           }
-          if (dbCycles.length > 0) {
-            setCycleWeeks(dbCycles);
-            const activeNow = dbCycles.find((c) => c.status === 'active_now');
-            if (activeNow) setActiveCycleWeekNumber(activeNow.weekNumber);
-          }
+          if (dbCycles.length > 0) setCycleRotations(dbCycles);
+          setCycleSchedule(dbSchedule);
           if (dbCyclePlans.length > 0) {
             setCyclePlans(dbCyclePlans);
             AsyncStorage.setItem(CYCLE_PLANS_STORAGE_KEY, JSON.stringify(dbCyclePlans)).catch(() => {});
@@ -274,20 +298,26 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const refreshBroadcasts = async () => {
     try {
       const allMsgs = await fetchBroadcastMessagesFromDb();
-      const relevant = allMsgs.filter((msg) => {
-        if (currentUser?.role === 'admin' || currentUser?.role === 'chef') return true;
-        const aud = String(msg.targetAudience || 'all');
-        if (!aud || aud === 'all' || aud === 'All Customers' || aud === 'All Companies') return true;
-        if (currentUser?.companyName && aud.toLowerCase().includes(currentUser.companyName.toLowerCase())) return true;
-        if (currentUser?.email && aud.toLowerCase().includes(currentUser.email.toLowerCase())) return true;
-        if (currentUser?.fullName && aud.toLowerCase().includes(currentUser.fullName.toLowerCase())) return true;
-        if (aud.startsWith('Active')) return true;
-        return false;
-      });
+      // The database already returns only a customer's own messages. Staff can
+      // read every message, so their customer-view inbox keeps only KitchenCo
+      // messages and those for the company they are previewing; personal
+      // messages stay in Admin > Notifications.
+      const isStaff = currentUser?.role === 'admin' || currentUser?.role === 'chef';
+      const previewCompany = (currentUser?.companyName || '').trim().toLowerCase();
+      const relevant = isStaff
+        ? allMsgs.filter(
+            (msg) =>
+              msg.channel === 'kitchenco' ||
+              (msg.channel === 'company' &&
+                Boolean(previewCompany) &&
+                msg.targetAudience.trim().toLowerCase() === previewCompany)
+          )
+        : allMsgs;
       setBroadcastMessages(relevant);
 
       const readRaw = await AsyncStorage.getItem(READ_BROADCASTS_STORAGE_KEY);
       const readIds: string[] = readRaw ? JSON.parse(readRaw) : [];
+      setReadBroadcastIds(readIds);
       const unread = relevant.filter((m) => !readIds.includes(m.id)).length;
       setUnreadBroadcastCount(unread);
     } catch (e) {
@@ -299,6 +329,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const allIds = broadcastMessages.map((m) => m.id);
       await AsyncStorage.setItem(READ_BROADCASTS_STORAGE_KEY, JSON.stringify(allIds));
+      setReadBroadcastIds(allIds);
       setUnreadBroadcastCount(0);
     } catch (e) {
       console.warn('Error marking broadcasts as read:', e);
@@ -332,11 +363,14 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         { event: '*', schema: 'public', table: 'cycle_rotations' },
         async () => {
           const freshCycles = await fetchCycleRotationsFromDb();
-          if (freshCycles.length > 0) {
-            setCycleWeeks(freshCycles);
-            const activeNow = freshCycles.find((c) => c.status === 'active_now');
-            if (activeNow) setActiveCycleWeekNumber(activeNow.weekNumber);
-          }
+          if (freshCycles.length > 0) setCycleRotations(freshCycles);
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'cycle_schedule' },
+        async () => {
+          setCycleSchedule(await fetchCycleScheduleFromDb());
         }
       )
       .on(
@@ -569,10 +603,9 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const submitOrderRating = async (orderId: string, rating: number, feedback?: string) => {
-    if (isSupabaseConfigured()) {
-      submitOrderRatingInDb(orderId, rating, feedback).catch((err) =>
-        console.warn('Supabase submitOrderRating error:', err)
-      );
+    // Saved on the server first; the app only shows a rating the database accepted.
+    if (!isSupabaseConfigured() || !(await submitOrderRatingInDb(orderId, rating, feedback))) {
+      throw new Error('Your rating could not be saved. Please try again.');
     }
 
     const updated = orderHistory.map((ord) => {
@@ -858,20 +891,16 @@ const mustSave = async (saving: Promise<boolean>, what: string) => {
     await AsyncStorage.setItem(CATEGORIES_STORAGE_KEY, JSON.stringify(updated));
   };
 
-  const setActiveCycleWeek = async (weekNumber: number) => {
-    await mustSave(setActiveCycleWeekInDb(weekNumber), 'The active week');
-    setActiveCycleWeekNumber(weekNumber);
-    const updated = cycleWeeks.map((w) => {
-      if (w.weekNumber === weekNumber) {
-        return { ...w, status: 'active_now' as const };
-      }
-      if (w.weekNumber === ((weekNumber % 8) + 1)) {
-        return { ...w, status: 'scheduled_next' as const };
-      }
-      return { ...w, status: 'inactive' as const };
-    });
-    setCycleWeeks(updated);
-    await AsyncStorage.setItem(CYCLE_STORAGE_KEY, JSON.stringify(updated));
+  const setActiveCycleWeek = async (weekNumber: number): Promise<string> => {
+    if (!isSupabaseConfigured()) {
+      const startsOn = mondayOf(formatDateISO(getNowInSAST()));
+      setCycleSchedule((prev) => [...prev.filter((e) => e.startsOn !== startsOn), { startsOn, weekNumber }]);
+      return startsOn;
+    }
+    const startsOn = await setActiveCycleWeekInDb(weekNumber);
+    if (!startsOn) throw new Error('The rotation week could not be changed. Please try again.');
+    setCycleSchedule(await fetchCycleScheduleFromDb());
+    return startsOn;
   };
 
   const toggleAdvanceCycleLock = async () => {
@@ -915,7 +944,7 @@ const mustSave = async (saving: Promise<boolean>, what: string) => {
     const newAccount: CorporateAccount = {
       id: dbId || `corp_${Date.now()}`,
       companyName: name,
-      domains: [domain],
+      domains: domain ? [domain] : [],
       activeUsersCount: 0,
       locations: resolvedLocations,
       distanceKm,
@@ -1037,7 +1066,7 @@ const mustSave = async (saving: Promise<boolean>, what: string) => {
 
   const updateCycleRotation = async (weekNumber: number, updates: { title?: string; description?: string }) => {
     await mustSave(updateCycleRotationInDb(weekNumber, updates), 'The week');
-    const updatedCycles = cycleWeeks.map((w) => {
+    const updatedCycles = cycleRotations.map((w) => {
       if (w.weekNumber === weekNumber) {
         return {
           ...w,
@@ -1047,9 +1076,34 @@ const mustSave = async (saving: Promise<boolean>, what: string) => {
       }
       return w;
     });
-    setCycleWeeks(updatedCycles);
+    setCycleRotations(updatedCycles);
     await AsyncStorage.setItem(CYCLE_STORAGE_KEY, JSON.stringify(updatedCycles));
   };
+
+  // The rotation. Without a schedule (offline, or before migration v17) the week marked
+  // active in cycle_rotations is treated as this week, as before.
+  const todaySast = formatDateISO(getNowInSAST());
+  const effectiveSchedule = useMemo<CycleScheduleEntry[]>(() => {
+    if (cycleSchedule.length > 0) return cycleSchedule;
+    const flagged = cycleRotations.find((w) => w.status === 'active_now')?.weekNumber ?? 1;
+    return [{ startsOn: mondayOf(todaySast), weekNumber: flagged }];
+  }, [cycleSchedule, cycleRotations, todaySast]);
+
+  const getCycleWeekForDate = useCallback(
+    (dateString: string) => cycleWeekForDate(effectiveSchedule, dateString),
+    [effectiveSchedule]
+  );
+  const activeCycleWeekNumber = cycleWeekForDate(effectiveSchedule, todaySast);
+
+  // Week statuses follow the calendar: this week is active, next week is up next.
+  const cycleWeeks = useMemo<CycleWeekConfig[]>(() => {
+    const nextWeek = cycleWeekForDate(effectiveSchedule, formatDateISO(new Date(getNowInSAST().getTime() + 7 * 86400000)));
+    return cycleRotations.map((w) => ({
+      ...w,
+      status:
+        w.weekNumber === activeCycleWeekNumber ? 'active_now' : w.weekNumber === nextWeek ? 'scheduled_next' : 'inactive',
+    }));
+  }, [cycleRotations, effectiveSchedule, activeCycleWeekNumber]);
 
   return (
     <CartContext.Provider
@@ -1062,6 +1116,7 @@ const mustSave = async (saving: Promise<boolean>, what: string) => {
         cyclePlans,
         corporateAccounts,
         activeCycleWeekNumber,
+        getCycleWeekForDate,
         isAdvanceCycleLocked,
         latestPlacedOrder,
         activeTrackerOrder,
@@ -1100,6 +1155,7 @@ const mustSave = async (saving: Promise<boolean>, what: string) => {
         updateCycleRotation,
         broadcastMessages,
         unreadBroadcastCount,
+        readBroadcastIds,
         markBroadcastsAsRead,
         refreshBroadcasts,
         ensureCorporateAccountsLoaded,

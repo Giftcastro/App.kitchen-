@@ -2,7 +2,15 @@ import { Platform } from 'react-native';
 
 export type AuthMode = 'sign_in' | 'sign_up' | 'forgot_password' | 'reset_password';
 export type SignUpStage = 'email' | 'pin' | 'profile';
-export type AppProtectedView = 'home' | 'checkout' | 'orders' | 'profile' | 'admin';
+export type AppProtectedView =
+  | 'home'
+  | 'checkout'
+  | 'orders'
+  | 'profile'
+  | 'messages'
+  | 'settings'
+  | 'help'
+  | 'admin';
 
 const UPPERCASE = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 const LOWERCASE = 'abcdefghijkmnopqrstuvwxyz';
@@ -117,6 +125,12 @@ export function getAppEndpointPath(view: AppProtectedView): string {
       return '/orders';
     case 'profile':
       return '/profile';
+    case 'messages':
+      return '/messages';
+    case 'settings':
+      return '/settings';
+    case 'help':
+      return '/help';
     case 'home':
     default:
       return '/home';
@@ -161,6 +175,9 @@ export function parseAppViewFromPath(
   if (clean.endsWith('/checkout')) return 'checkout';
   if (clean.endsWith('/orders')) return 'orders';
   if (clean.endsWith('/profile')) return 'profile';
+  if (clean.endsWith('/messages')) return 'messages';
+  if (clean.endsWith('/settings')) return 'settings';
+  if (clean.endsWith('/help')) return 'help';
   if (clean.endsWith('/home')) return 'home';
   return isAdminOrChef ? 'admin' : 'home';
 }

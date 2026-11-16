@@ -28,7 +28,8 @@ import {
   updateBatchOrderStatusesInDb,
   markOrdersOutForDeliveryInDb,
 } from '../../services/supabaseDataService';
-import { isActiveOrder, mealsAndOrdersLabel } from '../../utils/adminMetrics';
+import { belongsInActiveOrders, isActiveOrder, mealsAndOrdersLabel } from '../../utils/adminMetrics';
+import { todaySAST } from '../../utils/customerOrders';
 
 const ALL_COMPANIES = 'All Companies';
 const ALL_DATES = 'All Dates';
@@ -151,9 +152,9 @@ export const AdminActiveOrdersTab: React.FC<AdminActiveOrdersTabProps> = ({
   // Orders waiting for confirmation before going Out for Delivery
   const [pendingDispatchRows, setPendingDispatchRows] = useState<AdminActiveOrderRow[] | null>(null);
 
-  // Build row items with real customer, company, and normalized delivery date details resolved
+  // Paid orders not yet delivered, any date. Once marked delivered an order moves to Past.
   const rows: AdminActiveOrderRow[] = useMemo(() => {
-    return localOrders.map((o) => {
+    return localOrders.filter(belongsInActiveOrders).map((o) => {
       const company =
         o.companyName ||
         corporateAccounts.find((c) => o.companyLocation?.includes(c.companyName))?.companyName ||
@@ -242,7 +243,7 @@ export const AdminActiveOrdersTab: React.FC<AdminActiveOrdersTabProps> = ({
       all: label(() => true),
       preparing: label((o) => o.status === 'kitchen_prepping' || o.status === 'paid_scheduled'),
       out: label((o) => o.status === 'out_for_delivery'),
-      delivered: label((o) => o.status === 'delivered'),
+      unfulfilled: label((o) => o.status === 'unfulfilled'),
     };
   }, [companyAndDateScopedRows]);
 
@@ -255,15 +256,21 @@ export const AdminActiveOrdersTab: React.FC<AdminActiveOrdersTabProps> = ({
       if (selectedStatusFilter === 'out_for_delivery') {
         return r.order.status === 'out_for_delivery';
       }
-      if (selectedStatusFilter === 'delivered') {
-        return r.order.status === 'delivered';
+      if (selectedStatusFilter === 'unfulfilled') {
+        return r.order.status === 'unfulfilled';
       }
       return true;
     });
   }, [companyAndDateScopedRows, selectedStatusFilter]);
 
-  // Only these can still be marked delivered.
-  const activeRows = useMemo(() => filteredRows.filter((r) => isActiveOrder(r.order)), [filteredRows]);
+  // Only orders due today (or overdue) can go out or be marked delivered. Future days stay
+  // scheduled, so "All Dates" can never mark next week's meals as delivered.
+  const today = todaySAST();
+  const isDue = (o: OrderHistoryItem) => (o.targetDeliveryDate || '') <= today;
+  const activeRows = useMemo(
+    () => filteredRows.filter((r) => isActiveOrder(r.order) && (r.order.targetDeliveryDate || '') <= today),
+    [filteredRows, today]
+  );
   const activeUnfulfilledCount = activeRows.length;
   const preparingRows = useMemo(
     () => activeRows.filter((r) => r.order.status !== 'out_for_delivery'),
@@ -306,6 +313,10 @@ export const AdminActiveOrdersTab: React.FC<AdminActiveOrdersTabProps> = ({
       Alert.alert('View Only', 'Chef accounts can view orders and export kitchen documents. An admin must update deliveries.');
       return;
     }
+    if (!isDue(row.order)) {
+      Alert.alert('Not Due Yet', `This order is for ${row.deliveryDateLabel}. It can be marked delivered on that day.`);
+      return;
+    }
     setPendingDeliveryOrder(row);
     setIsConfirmDeliveryOpen(true);
   };
@@ -339,7 +350,12 @@ export const AdminActiveOrdersTab: React.FC<AdminActiveOrdersTabProps> = ({
       Alert.alert('View Only', 'Chef accounts can view orders and export kitchen documents. An admin must update deliveries.');
       return;
     }
-    setPendingDispatchRows(targetRows);
+    const dueRows = targetRows.filter((r) => isDue(r.order));
+    if (dueRows.length === 0) {
+      Alert.alert('Not Due Yet', 'Orders can only go out for delivery on their delivery day.');
+      return;
+    }
+    setPendingDispatchRows(dueRows);
   };
 
   const handleConfirmDispatch = async () => {
@@ -503,10 +519,10 @@ export const AdminActiveOrdersTab: React.FC<AdminActiveOrdersTabProps> = ({
               activeColor: '#FB8C00',
             },
             {
-              id: 'delivered',
-              label: `Delivered (${statusPillLabels.delivered})`,
-              icon: 'checkmark-circle',
-              activeColor: '#43A047',
+              id: 'unfulfilled',
+              label: `Reported Problem (${statusPillLabels.unfulfilled})`,
+              icon: 'alert-circle',
+              activeColor: '#E53935',
             },
           ] as { id: ActiveOrderStatusFilter; label: string; icon: any; activeColor: string }[]).map(
             (pill) => {
@@ -792,7 +808,14 @@ export const AdminActiveOrdersTab: React.FC<AdminActiveOrdersTabProps> = ({
                       <Ionicons name="checkmark-circle" size={15} color="#43A047" />
                       <Text style={styles.deliveredPillText}>✓ Delivered</Text>
                     </View>
-                  ) : !isActiveOrder(row.order) ? null : (
+                  ) : !isActiveOrder(row.order) ? null : !isDue(row.order) ? (
+                    <View style={[styles.deliveredPill, { backgroundColor: theme.chipBg }]}>
+                      <Ionicons name="calendar-outline" size={15} color={theme.textSecondary} />
+                      <Text style={[styles.deliveredPillText, { color: theme.textSecondary }]}>
+                        Scheduled for {row.deliveryDateLabel}
+                      </Text>
+                    </View>
+                  ) : (
                     <View style={{ gap: 6 }}>
                       {row.order.status !== 'out_for_delivery' && (
                         <TouchableOpacity

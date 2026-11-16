@@ -2,8 +2,9 @@ import { useState, useEffect, useMemo, useCallback, useSyncExternalStore } from 
 import { DeliveryDateOption } from '../types';
 import { generate14WeekdayOptions, getNowInSAST } from '../utils/sastTime';
 
-// The chosen delivery day is one value for the whole app. Kept per hook instance, the menu
-// and checkout each had their own and disagreed about which day was selected.
+// The chosen delivery day is shared by the menu and checkout. Kept per hook instance, they
+// each had their own and disagreed about which day was selected. It lives in memory only and
+// belongs to the signed-in session: CartProvider clears it when the user signs out or changes.
 let sharedSelectedDate = '';
 const selectedDateListeners = new Set<() => void>();
 const subscribeSelectedDate = (listener: () => void) => {
@@ -18,6 +19,9 @@ const setSharedSelectedDate = (dateString: string) => {
   sharedSelectedDate = dateString;
   selectedDateListeners.forEach((listener) => listener());
 };
+
+/** Forgets the chosen delivery day, so the next session starts on the first open day. */
+export const resetSelectedDeliveryDate = () => setSharedSelectedDate('');
 
 export interface UseDeliveryCalendarResult {
   deliveryDates: DeliveryDateOption[];

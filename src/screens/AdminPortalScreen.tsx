@@ -3,10 +3,10 @@ import { View, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeContext';
 import { useAuth } from '../context/AuthContext';
-import { ActiveOrderStatusFilter } from '../types';
+import { ActiveOrderStatusFilter, OrdersNavTarget, OrdersView } from '../types';
 import { AdminNavStrip, AdminRoute } from '../components/admin/AdminNavStrip';
 import { AdminOverviewTab } from '../components/admin/AdminOverviewTab';
-import { AdminActiveOrdersTab } from '../components/admin/AdminActiveOrdersTab';
+import { AdminOrdersTab } from '../components/admin/AdminOrdersTab';
 import { AdminCompaniesTab } from '../components/admin/AdminCompaniesTab';
 import { AdminNotificationsTab } from '../components/admin/AdminNotificationsTab';
 import { AdminMenuTab } from '../components/admin/AdminMenuTab';
@@ -19,7 +19,7 @@ export interface AdminPortalScreenProps {
   onNavigateToMenu?: () => void;
 }
 
-const CHEF_ROUTES: AdminRoute[] = ['overview', 'active-orders', 'reports'];
+const CHEF_ROUTES: AdminRoute[] = ['overview', 'orders', 'reports'];
 
 export const AdminPortalScreen: React.FC<AdminPortalScreenProps> = ({
   onEnterCustomerView,
@@ -30,11 +30,28 @@ export const AdminPortalScreen: React.FC<AdminPortalScreenProps> = ({
   // Chefs view orders and reports and export kitchen documents. The database enforces this too.
   const isChef = currentUser?.role === 'chef';
   const [activeRoute, setActiveRoute] = useState<AdminRoute>('overview');
-  const [statusFilter, setStatusFilter] = useState<ActiveOrderStatusFilter>('all');
 
-  const handleNavigateToActiveOrders = (filter: ActiveOrderStatusFilter = 'all') => {
-    setStatusFilter(filter);
-    setActiveRoute('active-orders');
+  // Orders tab: Active or Past, and where each opens.
+  const [ordersView, setOrdersView] = useState<OrdersView>('active');
+  const [statusFilter, setStatusFilter] = useState<ActiveOrderStatusFilter>('all');
+  const [pastDeliveredToday, setPastDeliveredToday] = useState(false);
+
+  // Companies tab: a company chosen on Overview opens expanded.
+  const [focusCompanyId, setFocusCompanyId] = useState<string | null>(null);
+
+  const handleNavigateToOrders = (target: OrdersNavTarget) => {
+    if (target.view === 'active') {
+      setStatusFilter(target.statusFilter ?? 'all');
+    } else {
+      setPastDeliveredToday(!!target.deliveredToday);
+    }
+    setOrdersView(target.view);
+    setActiveRoute('orders');
+  };
+
+  const handleOpenCompany = (companyId: string) => {
+    setFocusCompanyId(companyId);
+    setActiveRoute('companies');
   };
 
   return (
@@ -44,9 +61,13 @@ export const AdminPortalScreen: React.FC<AdminPortalScreenProps> = ({
         activeRoute={activeRoute}
         allowedRoutes={isChef ? CHEF_ROUTES : undefined}
         onRouteChange={(route) => {
-          if (route === 'active-orders' && activeRoute !== 'active-orders') {
+          // Opening a tab from the nav strip starts it fresh.
+          if (route === 'orders' && activeRoute !== 'orders') {
+            setOrdersView('active');
             setStatusFilter('all');
+            setPastDeliveredToday(false);
           }
+          if (route === 'companies') setFocusCompanyId(null);
           setActiveRoute(route);
         }}
         onEnterCustomerView={onEnterCustomerView}
@@ -56,15 +77,24 @@ export const AdminPortalScreen: React.FC<AdminPortalScreenProps> = ({
       {/* 2. Admin Content View */}
       <View style={styles.contentContainer}>
         {activeRoute === 'overview' && (
-          <AdminOverviewTab onNavigateToActiveOrders={handleNavigateToActiveOrders} />
-        )}
-        {activeRoute === 'active-orders' && (
-          <AdminActiveOrdersTab
-            initialStatusFilter={statusFilter}
-            onStatusFilterChange={setStatusFilter}
+          <AdminOverviewTab
+            onNavigateToOrders={handleNavigateToOrders}
+            onOpenCompany={isChef ? undefined : handleOpenCompany}
           />
         )}
-        {!isChef && activeRoute === 'companies' && <AdminCompaniesTab />}
+        {activeRoute === 'orders' && (
+          <AdminOrdersTab
+            view={ordersView}
+            onViewChange={(view) => {
+              setOrdersView(view);
+              setPastDeliveredToday(false);
+            }}
+            activeStatusFilter={statusFilter}
+            onActiveStatusFilterChange={setStatusFilter}
+            pastDeliveredToday={pastDeliveredToday}
+          />
+        )}
+        {!isChef && activeRoute === 'companies' && <AdminCompaniesTab focusCompanyId={focusCompanyId} />}
         {!isChef && activeRoute === 'notifications' && <AdminNotificationsTab />}
         {!isChef && activeRoute === 'menu' && <AdminMenuTab />}
         {!isChef && activeRoute === 'users' && <AdminUsersTab />}

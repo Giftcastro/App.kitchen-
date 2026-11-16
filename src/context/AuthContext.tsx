@@ -2,19 +2,53 @@ import { OTP_LENGTH } from '../utils/authSecurity';
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { Platform } from 'react-native';
 import * as Linking from 'expo-linking';
+import * as WebBrowser from 'expo-web-browser';
 import { UserProfile, UserRole } from '../types';
-import { WHITELISTED_COMPANY_DOMAINS, MOCK_USER_PROFILE } from '../data/mockData';
-import { supabase, isSupabaseConfigured } from '../config/supabase';
+import { supabase, isSupabaseConfigured, SUPABASE_AUTH_STORAGE_KEY } from '../config/supabase';
+import { clearRecoveryProof, isRecoveryProven, markRecoveryProven } from '../utils/recoveryProof';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { reportError } from '../services/errorReporting';
+import { redeemStaffInviteInDb } from '../services/supabaseDataService';
+import { chooseAvatar } from '../services/avatars';
+import { removeDeviceSubscription } from '../services/pushShared';
 
 const INCOMPLETE_REGISTRATION_MESSAGE =
   'Your registration is not finished. Please sign up with this email to complete it.';
+
+const RESET_LINK_INVALID_MESSAGE =
+  'This password reset link has expired or was already used. Request a new one.';
 
 const hasCompletedRegistration = (profile: any): boolean =>
   Boolean(profile && (profile.company_id || profile.role === 'admin' || profile.role === 'chef'));
 
 const AUTH_STORAGE_KEY = '@kitchen_co_user_profile';
+
+/** Builds the signed-in profile from the database row only. Nothing is filled in from sample data. */
+const profileFromRow = (sbUser: any, row: any): UserProfile => {
+  const email = String(sbUser?.email || row?.email || '').trim().toLowerCase();
+  return {
+    id: sbUser.id,
+    email,
+    fullName:
+      row?.full_name ||
+      sbUser?.user_metadata?.full_name ||
+      sbUser?.user_metadata?.name ||
+      email.split('@')[0].replace('.', ' '),
+    phoneNumber: row?.phone_number || '',
+    role: (row?.role as UserRole) || 'user',
+    companyId: row?.company_id || '',
+    companyName: row?.companies?.name || '',
+    locationName: row?.location_name || '',
+    buildingName: row?.building_name || row?.location_name || '',
+    deliveryFloor: row?.delivery_floor || '',
+    avatarUrl: chooseAvatar(row?.avatar_url, sbUser),
+    createdAt: row?.created_at || new Date().toISOString(),
+  };
+};
+
+/** True when the auth server could not be reached, as opposed to it rejecting the session. */
+const isUnreachable = (err: any): boolean =>
+  err?.name === 'AuthRetryableFetchError' || !err?.status || err.status >= 500;
 
 interface AuthContextType {
   currentUser: UserProfile | null;
@@ -24,13 +58,11 @@ interface AuthContextType {
   otpSentEmail: string | null;
   pendingOtpData: { email: string; phone?: string } | null;
   pendingOAuthUser: { id: string; email: string; fullName: string; provider?: string } | null;
-  isPasswordModalVisible: boolean;
   isPasswordRecoveryMode: boolean;
   recoveryEmail: string;
   verifyDomainAndSendOtp: (email: string, phoneNumber?: string) => Promise<boolean>;
   sendPin: (email: string) => Promise<boolean>;
   verifyPin: (email: string, pin: string) => Promise<boolean>;
-  simulateSignUp: (email: string) => Promise<boolean>;
   completeRegistration: (data: {
     fullName: string;
     password: string;
@@ -42,13 +74,17 @@ interface AuthContextType {
     phoneNumber: string;
     email: string;
   }) => Promise<UserProfile>;
+  /** Finishes sign-up for someone invited as Kitchen Staff or Admin (migration v14). */
+  completeStaffRegistration: (data: {
+    fullName: string;
+    phoneNumber: string;
+    password: string;
+    inviteToken: string;
+  }) => Promise<UserProfile>;
   signInWithPassword: (email: string, password: string) => Promise<boolean>;
   signInWithSocial: (provider: 'google' | 'apple') => Promise<boolean>;
-  simulateSignIn: (role?: UserRole) => Promise<void>;
-  setPasswordAndCompleteProfile: (password: string, fullName?: string, phoneNumber?: string) => Promise<boolean>;
   updateDropoffFloor: (newFloor: string) => Promise<void>;
   updateUserProfile: (updates: Partial<UserProfile>) => Promise<void>;
-  setMockRole: (role: UserRole) => Promise<void>;
   forgotPassword: (email: string) => Promise<boolean>;
   verifyRecoveryOtp: (email: string, token: string) => Promise<boolean>;
   resetUserPassword: (newPassword: string) => Promise<boolean>;
@@ -56,8 +92,6 @@ interface AuthContextType {
   clearPendingOAuthUser: () => void;
   signOut: () => Promise<void>;
   clearErrors: () => void;
-  openPasswordModalForPendingUser: () => void;
-  closePasswordModal: () => void;
   hasPromptedDeliveryDate: boolean;
   markDeliveryDatePrompted: () => void;
 }
@@ -110,7 +144,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     fullName: string;
     provider?: string;
   } | null>(null);
-  const [isPasswordModalVisible, setIsPasswordModalVisible] = useState<boolean>(false);
   const [hasPromptedDeliveryDate, setHasPromptedDeliveryDate] = useState<boolean>(false);
   const [isPasswordRecoveryMode, setIsPasswordRecoveryMode] = useState<boolean>(false);
   const [recoveryEmail, setRecoveryEmail] = useState<string>('');
@@ -144,16 +177,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     );
   };
 
+  /** Returns 'error' only when the profile could not be read; the caller decides what to fall back to. */
   const hydrateFromSupabaseSessionUser = useCallback(
-    async (sbUser: any, isFromOAuthOrCallback: boolean = false) => {
-      if (!sbUser?.id || !isSupabaseConfigured()) return;
+    async (sbUser: any, isFromOAuthOrCallback: boolean = false): Promise<'signed_in' | 'not_registered' | 'error'> => {
+      if (!sbUser?.id || !isSupabaseConfigured()) return 'error';
 
       const cleanEmail = (sbUser.email || '').trim().toLowerCase();
-      const domain = cleanEmail.includes('@') ? cleanEmail.split('@')[1] : '';
-      const matchedCompany =
-        WHITELISTED_COMPANY_DOMAINS.find(
-          (c) => c.domain.toLowerCase() === domain.toLowerCase() && c.isActive
-        ) || WHITELISTED_COMPANY_DOMAINS[0];
 
       const { data: profileData, error: profileErr } = await supabase
         .from('profiles')
@@ -170,33 +199,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const isOAuthAccount = provider === 'google' || provider === 'apple' || isFromOAuthOrCallback;
       const hasCompletedProfile = hasCompletedRegistration(profileData);
 
+      if (profileErr) return 'error';
+
       if (hasCompletedProfile) {
-        const companyName = profileData?.companies?.name || matchedCompany.companyName;
-        const extractedName =
-          profileData?.full_name ||
-          sbUser.user_metadata?.full_name ||
-          sbUser.user_metadata?.name ||
-          cleanEmail.split('@')[0].replace('.', ' ');
-
-        const userProfile: UserProfile = {
-          id: sbUser.id,
-          email: cleanEmail,
-          fullName: extractedName,
-          phoneNumber: profileData?.phone_number || '',
-          role: (profileData?.role as UserRole) || 'user',
-          companyId: profileData?.company_id || matchedCompany.id,
-          companyName,
-          locationName: profileData?.location_name || matchedCompany.locationName,
-          buildingName: profileData?.building_name || matchedCompany.buildingName,
-          deliveryFloor:
-            profileData?.delivery_floor || matchedCompany.deliveryFloor || 'Floor 3 (Reception Pantry)',
-          createdAt: profileData?.created_at || new Date().toISOString(),
-        };
-
+        const userProfile = profileFromRow(sbUser, profileData);
         setPendingOAuthUser(null);
         setCurrentUser(userProfile);
         await AsyncStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(userProfile));
-      } else if (isOAuthAccount) {
+        return 'signed_in';
+      }
+
+      if (isOAuthAccount) {
         // New Google/Apple OAuth user: only collect their Full Name & Email and pre-populate "Complete Your Profile"
         const extractedFullName = (
           profileData?.full_name ||
@@ -215,14 +228,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           fullName: extractedFullName,
           provider: provider || 'google',
         });
-      } else if (!profileErr) {
-        // Drops a profile cached by an older build whose registration never saved.
-        setCurrentUser(null);
-        await AsyncStorage.removeItem(AUTH_STORAGE_KEY);
+        return 'not_registered';
       }
+
+      // Drops a profile cached by an older build whose registration never saved.
+      setCurrentUser(null);
+      await AsyncStorage.removeItem(AUTH_STORAGE_KEY);
+      return 'not_registered';
     },
     []
   );
+
+  const dropLocalSignIn = useCallback(async () => {
+    setCurrentUser(null);
+    await AsyncStorage.removeItem(AUTH_STORAGE_KEY);
+  }, []);
 
   // Restore stored session on mount & listen for password recovery / OAuth deep links & auth events
   useEffect(() => {
@@ -237,7 +257,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const pathname = window.location.pathname.toLowerCase();
           if (fullUrl.includes('type=recovery') || pathname.includes('reset-password')) {
             isRecoveryUrl = true;
-            setIsPasswordRecoveryMode(true);
           }
           if (
             pathname.includes('/auth/callback') ||
@@ -248,23 +267,66 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
         }
 
-        const stored = await AsyncStorage.getItem(AUTH_STORAGE_KEY);
-        if (stored) {
-          const parsedProfile = JSON.parse(stored);
-          if (isLegacyDummyProfile(parsedProfile)) {
-            await AsyncStorage.removeItem(AUTH_STORAGE_KEY);
-          } else if (!isRecoveryUrl) {
-            setCurrentUser(parsedProfile);
+        // The stored profile is only a cache. It never signs anyone in by itself:
+        // the account must have a live session that the auth server still accepts.
+        let cached: UserProfile | null = null;
+        try {
+          const stored = await AsyncStorage.getItem(AUTH_STORAGE_KEY);
+          cached = stored ? JSON.parse(stored) : null;
+        } catch {
+          cached = null;
+        }
+        if (cached && isLegacyDummyProfile(cached)) cached = null;
+
+        if (!isSupabaseConfigured()) {
+          await dropLocalSignIn();
+          return;
+        }
+
+        // Waits until any code in the link has been checked by the auth server.
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+
+        if (isRecoveryUrl) {
+          // The address alone proves nothing. Only a link the server confirmed opens the
+          // new-password form; otherwise a signed-in browser could have its password
+          // changed by anyone who types this address.
+          if (isRecoveryProven() && session?.user) {
+            if (session.user.email) setRecoveryEmail(session.user.email);
+            setCurrentUser(null);
+            setIsPasswordRecoveryMode(true);
+            return;
+          }
+          if (/[?#&](code|token_hash|error|error_code)=/.test(window.location.href)) {
+            setError(RESET_LINK_INVALID_MESSAGE);
           }
         }
 
-        if (isSupabaseConfigured() && !isRecoveryUrl) {
-          const {
-            data: { session },
-          } = await supabase.auth.getSession();
+        if (!session?.user) {
+          await dropLocalSignIn();
+          return;
+        }
 
-          if (session?.user) {
-            await hydrateFromSupabaseSessionUser(session.user, isOAuthCallbackUrl);
+        // getSession reads local storage only. getUser asks the server, which
+        // rejects a deleted account, a revoked session or an expired token.
+        const { data: verified, error: verifyErr } = await supabase.auth.getUser();
+        if (verifyErr || !verified?.user) {
+          if (isUnreachable(verifyErr) && cached?.id === session.user.id) {
+            setCurrentUser(cached);
+            return;
+          }
+          await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+          await dropLocalSignIn();
+          return;
+        }
+
+        const outcome = await hydrateFromSupabaseSessionUser(verified.user, isOAuthCallbackUrl);
+        if (outcome === 'error') {
+          if (cached?.id === verified.user.id) {
+            setCurrentUser(cached);
+          } else {
+            await dropLocalSignIn();
           }
         }
       } catch (err) {
@@ -278,7 +340,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     // Handle incoming deep links (kitchenco://reset-password, kitchenco://auth/callback, or Expo Go)
     const handleDeepLinkUrl = async (url: string | null) => {
-      if (!url) return;
+      // On the web the Supabase client reads the address bar itself (see restoreSession).
+      if (!url || Platform.OS === 'web') return;
       const isRecoveryLink =
         url.includes('reset-password') ||
         url.includes('type=recovery');
@@ -286,50 +349,41 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         url.includes('auth/callback') ||
         url.includes('auth-callback');
 
-      if (!isRecoveryLink && !isOAuthCallback) return;
+      if ((!isRecoveryLink && !isOAuthCallback) || !isSupabaseConfigured()) return;
 
       const params = parseAuthUrlParams(url);
-      if (isSupabaseConfigured()) {
-        try {
-          let sessionUser: any = null;
-          if (params.access_token && params.refresh_token) {
-            const { data } = await supabase.auth.setSession({
-              access_token: params.access_token,
-              refresh_token: params.refresh_token,
-            });
-            sessionUser = data?.user;
-          } else if (params.token_hash && isRecoveryLink) {
-            const { data } = await supabase.auth.verifyOtp({
-              token_hash: params.token_hash,
-              type: 'recovery',
-            });
-            sessionUser = data?.user;
-          } else if (params.code) {
-            const { data } = await supabase.auth.exchangeCodeForSession(params.code);
-            sessionUser = data?.user;
-          }
-
-          if (isRecoveryLink) {
-            if (sessionUser?.email) {
-              setRecoveryEmail(sessionUser.email);
-            }
-            setCurrentUser(null);
-            setIsPasswordRecoveryMode(true);
-            return;
-          }
-
-          if (isOAuthCallback && sessionUser) {
-            await hydrateFromSupabaseSessionUser(sessionUser, true);
-            return;
-          }
-        } catch (err) {
-          console.warn('Error hydrating session from deep link:', err);
+      let sessionUser: any = null;
+      try {
+        // Only single-use codes are accepted. A link that carries ready-made session
+        // tokens is ignored: anyone could send one to sign this device into their account.
+        if (params.token_hash && isRecoveryLink) {
+          const { data } = await supabase.auth.verifyOtp({
+            token_hash: params.token_hash,
+            type: 'recovery',
+          });
+          sessionUser = data?.user;
+        } else if (params.code) {
+          const { data } = await supabase.auth.exchangeCodeForSession(params.code);
+          sessionUser = data?.user;
         }
+      } catch (err) {
+        console.warn('Error hydrating session from deep link:', err);
       }
 
       if (isRecoveryLink) {
+        if (!sessionUser) {
+          setError(RESET_LINK_INVALID_MESSAGE);
+          return;
+        }
+        markRecoveryProven();
+        if (sessionUser.email) setRecoveryEmail(sessionUser.email);
         setCurrentUser(null);
         setIsPasswordRecoveryMode(true);
+        return;
+      }
+
+      if (sessionUser) {
+        await hydrateFromSupabaseSessionUser(sessionUser, true);
       }
     };
 
@@ -343,11 +397,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (isSupabaseConfigured()) {
       const { data } = supabase.auth.onAuthStateChange((event, session) => {
         if (event === 'PASSWORD_RECOVERY') {
+          markRecoveryProven();
           if (session?.user?.email) {
             setRecoveryEmail(session.user.email);
           }
           setCurrentUser(null);
           setIsPasswordRecoveryMode(true);
+        } else if (event === 'SIGNED_OUT') {
+          // Also fires when the server refuses to refresh the session, for example
+          // because the account was deleted or signed out elsewhere.
+          dropLocalSignIn().catch(() => {});
         } else if (event === 'SIGNED_IN' && session?.user) {
           const provider = session.user.app_metadata?.provider;
           const isSocial = provider === 'google' || provider === 'apple';
@@ -370,23 +429,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       linkSub.remove();
       if (authSub) authSub.unsubscribe();
     };
-  }, [hydrateFromSupabaseSessionUser]);
+  }, [hydrateFromSupabaseSessionUser, dropLocalSignIn]);
 
   const clearErrors = useCallback(() => {
     setError(null);
     setDomainError(null);
   }, []);
-
-  const extractDomain = (email: string): string => {
-    const parts = email.trim().toLowerCase().split('@');
-    return parts.length === 2 ? parts[1] : '';
-  };
-
-  const checkDomainWhitelist = (domain: string) => {
-    return WHITELISTED_COMPANY_DOMAINS.find(
-      (c) => c.domain.toLowerCase() === domain.toLowerCase() && c.isActive
-    );
-  };
 
   const sendPin = async (email: string): Promise<boolean> => {
     clearErrors();
@@ -405,16 +453,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return false;
       }
 
-      const redirectUrl =
-        Platform.OS === 'web' && typeof window !== 'undefined'
-          ? `${window.location.origin}/auth/verify`
-          : Linking.createURL('auth/verify');
-
+      // Sign-up is verified by the 8-digit code only. No redirect link is requested; the
+      // email template should carry {{ .Token }} and no confirmation link.
       const { error: otpError } = await supabase.auth.signInWithOtp({
         email: cleanEmail,
         options: {
           shouldCreateUser: true,
-          emailRedirectTo: redirectUrl,
         },
       });
 
@@ -510,14 +554,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const simulateSignUp = async (email: string): Promise<boolean> => {
-    clearErrors();
-    const cleanEmail = email.trim().toLowerCase();
-    setOtpSentEmail(cleanEmail);
-    setPendingOtpData({ email: cleanEmail });
-    return true;
-  };
-
   const completeRegistration = async (data: {
     fullName: string;
     password: string;
@@ -533,7 +569,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setIsLoading(true);
 
     try {
-      const cleanEmail = (data.email || pendingOAuthUser?.email || '').trim().toLowerCase();
       const isUuid = (val?: string) =>
         Boolean(val && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val));
 
@@ -551,6 +586,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!resolvedUserId) {
         throw new Error('Your verification has expired. Please sign up again.');
       }
+      // The email is the one the auth server confirmed, never the one typed into the form.
+      const cleanEmail = (session?.user?.email || data.email || '').trim().toLowerCase();
 
       const { error: updateErr } = await supabase.auth.updateUser({
         password: data.password,
@@ -592,7 +629,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       const newProfile: UserProfile = {
-        ...MOCK_USER_PROFILE,
         id: resolvedUserId,
         email: cleanEmail,
         fullName: data.fullName.trim(),
@@ -618,6 +654,56 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const completeStaffRegistration = async (data: {
+    fullName: string;
+    phoneNumber: string;
+    password: string;
+    inviteToken: string;
+  }): Promise<UserProfile> => {
+    clearErrors();
+    setIsLoading(true);
+    try {
+      if (!isSupabaseConfigured()) throw new Error('Authentication service is not configured.');
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      const userId = session?.user?.id;
+      if (!userId) throw new Error('Your verification has expired. Please sign up again.');
+
+      // Password first: if the invitation then fails, nothing about the account's access has changed.
+      const { error: pwdErr } = await supabase.auth.updateUser({
+        password: data.password,
+        data: { full_name: data.fullName.trim(), phone_number: data.phoneNumber.trim() },
+      });
+      const isSamePassword =
+        pwdErr?.code === 'same_password' || /different from the old password/i.test(pwdErr?.message || '');
+      if (pwdErr && !isSamePassword) throw new Error(pwdErr.message);
+
+      // The database checks the invitation and gives the role. The app cannot set a role itself.
+      await redeemStaffInviteInDb(data.inviteToken, data.fullName.trim(), data.phoneNumber.trim());
+
+      const { data: row, error: rowErr } = await supabase
+        .from('profiles')
+        .select('*, companies(name)')
+        .eq('id', userId)
+        .single();
+      if (rowErr || !row || (row.role !== 'chef' && row.role !== 'admin')) {
+        throw new Error('Your staff access could not be confirmed. Please sign in again.');
+      }
+
+      const profile = profileFromRow(session!.user, row);
+      setPendingOAuthUser(null);
+      setCurrentUser(profile);
+      await AsyncStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(profile));
+      setIsLoading(false);
+      return profile;
+    } catch (err: any) {
+      reportError('complete_staff_registration', err);
+      setIsLoading(false);
+      throw new Error(err.message || 'Could not finish joining the team.');
+    }
+  };
+
   const signInWithSocial = async (provider: 'google' | 'apple'): Promise<boolean> => {
     clearErrors();
     setIsLoading(true);
@@ -633,10 +719,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           ? `${window.location.origin}/auth/callback`
           : Linking.createURL('auth/callback');
 
-      const { error: oauthError } = await supabase.auth.signInWithOAuth({
+      const isNative = Platform.OS !== 'web';
+      const { data: oauthData, error: oauthError } = await supabase.auth.signInWithOAuth({
         provider,
         options: {
           redirectTo: redirectUrl,
+          // On a phone the Supabase client cannot open a browser itself.
+          skipBrowserRedirect: isNative,
           queryParams:
             provider === 'google'
               ? {
@@ -653,6 +742,39 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return false;
       }
 
+      if (isNative) {
+        if (!oauthData?.url) {
+          setError(`Could not sign in with ${provider}.`);
+          setIsLoading(false);
+          return false;
+        }
+        const result = await WebBrowser.openAuthSessionAsync(oauthData.url, redirectUrl);
+        if (result.type !== 'success' || !result.url) {
+          // Closed or cancelled by the person: not an error.
+          setIsLoading(false);
+          return false;
+        }
+        const code = parseAuthUrlParams(result.url).code;
+        let signedInUser: any = null;
+        if (code) {
+          const { data: exchanged } = await supabase.auth.exchangeCodeForSession(code);
+          signedInUser = exchanged?.user || null;
+        }
+        if (!signedInUser) {
+          // The same link may already have been handled by the deep-link listener.
+          const { data: current } = await supabase.auth.getSession();
+          signedInUser = current?.session?.user || null;
+        }
+        if (!signedInUser) {
+          setError(`Sign-in with ${provider} was not completed. Please try again.`);
+          setIsLoading(false);
+          return false;
+        }
+        await hydrateFromSupabaseSessionUser(signedInUser, true);
+        setIsLoading(false);
+        return true;
+      }
+
       // On web, browser redirects to Google/Apple OAuth screen and returns to /auth/callback
       setIsLoading(false);
       return true;
@@ -661,29 +783,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setIsLoading(false);
       return false;
     }
-  };
-
-  const simulateSignIn = async (role: UserRole = 'user'): Promise<void> => {
-    clearErrors();
-    setIsLoading(true);
-    const matchedCompany = WHITELISTED_COMPANY_DOMAINS[0];
-    const profile: UserProfile = {
-      ...MOCK_USER_PROFILE,
-      id: role === 'admin' ? 'usr_admin_demo' : `usr_demo_${Date.now()}`,
-      email: role === 'admin' ? 'admin@yourkitchenco.co.za' : '',
-      fullName: role === 'admin' ? 'Chef Marcus (Central Kitchen)' : 'Alex Van Der Berg',
-      role,
-      companyId: matchedCompany.id,
-      companyName: matchedCompany.companyName,
-      locationName: matchedCompany.locationName,
-      buildingName: matchedCompany.buildingName,
-      deliveryFloor: matchedCompany.deliveryFloor || 'Floor 3 (Reception Pantry)',
-      createdAt: new Date().toISOString(),
-    };
-
-    setCurrentUser(profile);
-    await AsyncStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(profile));
-    setIsLoading(false);
   };
 
   const verifyDomainAndSendOtp = async (email: string, _phoneNumber?: string): Promise<boolean> => {
@@ -696,8 +795,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     try {
       const cleanEmail = email.trim().toLowerCase();
-      const domain = extractDomain(cleanEmail);
-      const matchedCompany = checkDomainWhitelist(domain) || WHITELISTED_COMPANY_DOMAINS[0];
 
       if (!password || password.length < 4) {
         setError('Please enter your password.');
@@ -731,22 +828,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             return false;
           }
 
-          const companyName = profileData?.companies?.name || matchedCompany.companyName;
-
-          const userProfile: UserProfile = {
-            id: data.user.id,
-            email: cleanEmail,
-            fullName: profileData?.full_name || data.user.user_metadata?.full_name || cleanEmail.split('@')[0].replace('.', ' '),
-            phoneNumber: profileData?.phone_number || '',
-            role: (profileData?.role as UserRole) || 'user',
-            companyId: profileData?.company_id || matchedCompany.id,
-            companyName: companyName,
-            locationName: profileData?.location_name || matchedCompany.locationName,
-            buildingName: profileData?.building_name || matchedCompany.buildingName,
-            deliveryFloor: profileData?.delivery_floor || matchedCompany.deliveryFloor || 'Floor 3 (Reception Pantry)',
-            createdAt: profileData?.created_at || new Date().toISOString(),
-          };
-
+          const userProfile = profileFromRow(data.user, profileData);
           setCurrentUser(userProfile);
           await AsyncStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(userProfile));
           setIsLoading(false);
@@ -759,75 +841,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return false;
     } catch (err: any) {
       setError(err.message || 'Failed to sign in. Please check your credentials.');
-      setIsLoading(false);
-      return false;
-    }
-  };
-
-  const setPasswordAndCompleteProfile = async (
-    password: string,
-    fullName?: string,
-    phoneNumber?: string
-  ): Promise<boolean> => {
-    clearErrors();
-    setIsLoading(true);
-
-    try {
-      if (!password || password.length < 6) {
-        setError('Password must be at least 6 characters.');
-        setIsLoading(false);
-        return false;
-      }
-
-      const email = pendingOtpData?.email || otpSentEmail || MOCK_USER_PROFILE.email;
-      const phone = phoneNumber || pendingOtpData?.phone || '';
-      const domain = extractDomain(email);
-      const matchedCompany = checkDomainWhitelist(domain) || WHITELISTED_COMPANY_DOMAINS[0];
-
-      if (isSupabaseConfigured()) {
-        const { error: pwdError } = await supabase.auth.updateUser({
-          password,
-          data: {
-            full_name: fullName,
-            phone_number: phone,
-          },
-        });
-
-        if (pwdError) {
-          setError(pwdError.message);
-          setIsLoading(false);
-          return false;
-        }
-      }
-
-      const nameParts = email.split('@')[0].split('.');
-      const resolvedName =
-        fullName ||
-        nameParts.map((p) => p.charAt(0).toUpperCase() + p.slice(1)).join(' ');
-
-      const profile: UserProfile = {
-        id: `usr_${Date.now()}`,
-        email,
-        fullName: resolvedName,
-        phoneNumber: phone,
-        role: 'user',
-        companyId: matchedCompany.id,
-        companyName: matchedCompany.companyName,
-        locationName: matchedCompany.locationName,
-        buildingName: matchedCompany.buildingName,
-        deliveryFloor: matchedCompany.deliveryFloor || 'Floor 3 (Reception Pantry)',
-        createdAt: new Date().toISOString(),
-      };
-
-      setCurrentUser(profile);
-      await AsyncStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(profile));
-      setIsPasswordModalVisible(false);
-      setOtpSentEmail(null);
-      setPendingOtpData(null);
-      setIsLoading(false);
-      return true;
-    } catch (err: any) {
-      setError(err.message || 'Failed to set password. Please try again.');
       setIsLoading(false);
       return false;
     }
@@ -871,16 +884,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         await supabase.from('profiles').update(dbUpdates).eq('id', currentUser.id);
       }
     }
-  };
-
-  const setMockRole = async (role: UserRole) => {
-    if (!currentUser) return;
-    const updated: UserProfile = {
-      ...currentUser,
-      role,
-    };
-    setCurrentUser(updated);
-    await AsyncStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(updated));
   };
 
   const forgotPassword = async (email: string): Promise<boolean> => {
@@ -942,6 +945,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       }
 
+      markRecoveryProven();
       setRecoveryEmail(cleanEmail);
       setIsPasswordRecoveryMode(true);
       setIsLoading(false);
@@ -964,6 +968,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       if (isSupabaseConfigured()) {
+        // Refuse unless the auth server confirmed a reset link or code in this session.
+        if (!isRecoveryProven()) {
+          setIsPasswordRecoveryMode(false);
+          setError(RESET_LINK_INVALID_MESSAGE);
+          setIsLoading(false);
+          return false;
+        }
+
         const { data, error: updateErr } = await supabase.auth.updateUser({
           password: newPassword,
         });
@@ -973,6 +985,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setIsLoading(false);
           return false;
         }
+        clearRecoveryProof();
 
         // Clear URL hash on web if present
         if (Platform.OS === 'web' && typeof window !== 'undefined' && window.history?.replaceState) {
@@ -981,10 +994,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         // Hydrate the user's profile and sign them straight in
         if (data?.user) {
-          const cleanEmail = data.user.email || recoveryEmail;
-          const domain = extractDomain(cleanEmail);
-          const matchedCompany = checkDomainWhitelist(domain) || WHITELISTED_COMPANY_DOMAINS[0];
-
           const { data: profileData } = await supabase
             .from('profiles')
             .select('*, companies(name)')
@@ -999,22 +1008,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             return false;
           }
 
-          const companyName = profileData?.companies?.name || matchedCompany.companyName;
-
-          const userProfile: UserProfile = {
-            id: data.user.id,
-            email: cleanEmail,
-            fullName: profileData?.full_name || data.user.user_metadata?.full_name || cleanEmail.split('@')[0].replace('.', ' '),
-            phoneNumber: profileData?.phone_number || '',
-            role: (profileData?.role as UserRole) || 'user',
-            companyId: profileData?.company_id || matchedCompany.id,
-            companyName,
-            locationName: profileData?.location_name || matchedCompany.locationName,
-            buildingName: profileData?.building_name || matchedCompany.buildingName,
-            deliveryFloor: profileData?.delivery_floor || matchedCompany.deliveryFloor || 'Floor 3 (Reception Pantry)',
-            createdAt: profileData?.created_at || new Date().toISOString(),
-          };
-
+          const userProfile = profileFromRow({ ...data.user, email: data.user.email || recoveryEmail }, profileData);
           setIsPasswordRecoveryMode(false);
           setCurrentUser(userProfile);
           await AsyncStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(userProfile));
@@ -1034,21 +1028,32 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const signOut = async () => {
+    // While still signed in: stop this device receiving this customer's push notifications.
+    await Promise.race([
+      removeDeviceSubscription().catch(() => {}),
+      new Promise((resolve) => setTimeout(resolve, 1500)),
+    ]);
     try {
       setCurrentUser(null);
       setPendingOAuthUser(null);
       setHasPromptedDeliveryDate(false);
       setIsPasswordRecoveryMode(false);
 
+      clearRecoveryProof();
+
       await AsyncStorage.removeItem(AUTH_STORAGE_KEY);
 
       if (isSupabaseConfigured()) {
-        Promise.race([
+        // The server is asked to end the session, but the device never waits on the
+        // network to forget it: on a slow connection the stored session used to survive,
+        // so the next person to open the app on this device was signed in.
+        await Promise.race([
           supabase.auth.signOut(),
           new Promise((resolve) => setTimeout(resolve, 800)),
         ]).catch((e) => {
           console.warn('Supabase signOut notice:', e);
         });
+        await AsyncStorage.removeItem(SUPABASE_AUTH_STORAGE_KEY).catch(() => {});
       }
     } catch (err) {
       console.warn('Error clearing stored session:', err);
@@ -1057,14 +1062,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       setIsLoading(false);
     }
-  };
-
-  const openPasswordModalForPendingUser = () => {
-    setIsPasswordModalVisible(true);
-  };
-
-  const closePasswordModal = () => {
-    setIsPasswordModalVisible(false);
   };
 
   return (
@@ -1077,21 +1074,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         otpSentEmail,
         pendingOtpData,
         pendingOAuthUser,
-        isPasswordModalVisible,
         isPasswordRecoveryMode,
         recoveryEmail,
         verifyDomainAndSendOtp,
         sendPin,
         verifyPin,
-        simulateSignUp,
         completeRegistration,
+        completeStaffRegistration,
         signInWithPassword,
         signInWithSocial,
-        simulateSignIn,
-        setPasswordAndCompleteProfile,
         updateDropoffFloor,
         updateUserProfile,
-        setMockRole,
         forgotPassword,
         verifyRecoveryOtp,
         resetUserPassword,
@@ -1099,8 +1092,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         clearPendingOAuthUser,
         signOut,
         clearErrors,
-        openPasswordModalForPendingUser,
-        closePasswordModal,
         hasPromptedDeliveryDate,
         markDeliveryDatePrompted,
       }}

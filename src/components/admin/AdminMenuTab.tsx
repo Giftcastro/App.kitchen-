@@ -19,6 +19,9 @@ import { useTheme } from '../../theme/ThemeContext';
 import { useCart } from '../../context/CartContext';
 import { MenuItem, MenuCategory, CycleWeekPlan, CycleDayPlan } from '../../types';
 import { EIGHT_WEEK_CYCLE_DATA, INITIAL_CYCLE_WEEKS, getCategoryHeroImage } from '../../data/mockData';
+import { addWeeks, formatMondayLabel, mondayOf, nextOverrideMonday } from '../../utils/cycleWeek';
+import { chefsChoiceCategories } from '../../utils/chefsChoice';
+import { formatDateISO, getNowInSAST } from '../../utils/sastTime';
 
 const saveOrWarn = async <T,>(save: () => Promise<T>): Promise<T | null> => {
   try {
@@ -37,6 +40,7 @@ export const AdminMenuTab: React.FC = () => {
     cycleWeeks,
     cyclePlans: liveCyclePlans,
     activeCycleWeekNumber,
+    getCycleWeekForDate,
     setActiveCycleWeek,
     addMenuItem,
     updateMenuItem,
@@ -82,7 +86,6 @@ export const AdminMenuTab: React.FC = () => {
 
   // 8-Week Cycle scheduling & editing states
   const [browsingWeekNumber, setBrowsingWeekNumber] = useState<number>(activeCycleWeekNumber || 1);
-  const [scheduledAdvanceWeek, setScheduledAdvanceWeek] = useState<number | null>(null);
   const [editingCycleDay, setEditingCycleDay] = useState<{ week: number; day: CycleDayPlan } | null>(null);
   const [editMainMeal, setEditMainMeal] = useState<string>('');
   const [editVegMeal, setEditVegMeal] = useState<string>('');
@@ -330,12 +333,45 @@ export const AdminMenuTab: React.FC = () => {
     Alert.alert('Cycle Menu Updated ✓', `${day.day} (Week ${week}) meals saved to live database.`);
   };
 
-  // Set Browsed Week as Active Live Week in Supabase
-  const handleActivateWeekNow = async (weekNum: number) => {
-    if (!(await saveOrWarn(async () => (await setActiveCycleWeek(weekNum), true)))) return;
+  // The rotation: this week, the next two, and the first Monday an override can start on.
+  const rotation = useMemo(() => {
+    const thisMonday = mondayOf(formatDateISO(getNowInSAST()));
+    const overrideMonday = nextOverrideMonday();
+    return {
+      overrideMondayLabel: formatMondayLabel(overrideMonday),
+      weekAtOverride: getCycleWeekForDate(overrideMonday),
+      upcoming: [0, 1, 2].map((offset) => {
+        const monday = addWeeks(thisMonday, offset);
+        return { monday, label: formatMondayLabel(monday), week: getCycleWeekForDate(monday) };
+      }),
+    };
+  }, [getCycleWeekForDate]);
+
+  const chefsSlotCategories = useMemo(() => chefsChoiceCategories(categories), [categories]);
+
+  // Override: the rotation runs from this week at the next Monday still open for ordering.
+  const handleUseWeekFromNextOpenMonday = (weekNum: number) => {
+    const next = (weekNum % 8) + 1;
+    const confirm = async () => {
+      let startsOn = '';
+      const saved = await saveOrWarn(async () => {
+        startsOn = await setActiveCycleWeek(weekNum);
+        return true;
+      });
+      if (!saved || !startsOn) return;
+      Alert.alert(
+        'Rotation Updated ✓',
+        `Week ${weekNum} starts on ${formatMondayLabel(startsOn)}, then Week ${next} the week after, and so on.`
+      );
+    };
     Alert.alert(
-      'Active Rotation Week Updated ✓',
-      `Week ${weekNum} is now LIVE as the active Chef's Choice rotation week across all client devices.`
+      `Use Week ${weekNum}?`,
+      `Week ${weekNum} will start on ${rotation.overrideMondayLabel}, the next Monday still open for ordering. ` +
+        `The rotation then carries on with Week ${next}. Weeks customers can already order for stay as they are.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: `Use Week ${weekNum}`, onPress: confirm },
+      ]
     );
   };
 
@@ -373,14 +409,6 @@ export const AdminMenuTab: React.FC = () => {
     if (!(await saveOrWarn(async () => (await updateMenuItem(item.id, { isAvailable: nextAvailable }), true)))) {
       setLocalItems(menuItems);
     }
-  };
-
-  // Schedule Cycle Week (+2 Weeks in Advance)
-  const handleScheduleAdvanceWeek = (weekNum: number) => {
-    Alert.alert(
-      'Not Available Yet',
-      `Scheduling is not active yet. To start Week ${weekNum}, open it and use the option to make it the active week when it should begin.`
-    );
   };
 
   // Currently browsed cycle week plan & metadata
@@ -608,51 +636,71 @@ export const AdminMenuTab: React.FC = () => {
       ) : (
         /* 3. Sub-Tab 2: 8-Week Cycling Menu (Live Database Sync) */
         <ScrollView contentContainerStyle={styles.cycleContainer}>
-          {/* Live Database Sync Banner */}
+          {/* Rotation summary */}
           <View style={[styles.cycleNoticeBanner, { backgroundColor: theme.chipBg, borderColor: theme.surfaceBorder }]}>
             <Ionicons name="sync-circle" size={20} color={theme.brandGold} />
             <View style={{ flex: 1, gap: 2 }}>
               <Text style={[styles.cycleNoticeTitle, { color: theme.textPrimary }]}>
-                Live 8-Week Chef&apos;s Choice Rotation (Supabase Synced)
+                This week is Week {activeCycleWeekNumber} of 8
               </Text>
               <Text style={[styles.cycleNoticeDesc, { color: theme.textSecondary }]}>
-                Week {activeCycleWeekNumber} is currently set as the Live Active Week for this week&apos;s ordering window (and Week {((activeCycleWeekNumber % 8) + 1)} applies to next week&apos;s advance pre-orders).
+                The rotation moves on by one week every Monday and returns to Week 1 after Week 8. To change it,
+                open a week below and choose to use it. It starts on {rotation.overrideMondayLabel}, the next Monday
+                still open for ordering, and the count carries on from there.
               </Text>
             </View>
           </View>
 
-          {/* Active vs Advance Sequence Timeline */}
+          {/* This week and the next two */}
           <View style={[styles.timelineCard, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
-            <Text style={[styles.timelineHeading, { color: theme.textPrimary }]}>
-              Active Rotation &amp; 2-Week Window Progression
-            </Text>
+            <Text style={[styles.timelineHeading, { color: theme.textPrimary }]}>Coming Up</Text>
 
             <View style={styles.timelineFlow}>
-              <View style={[styles.timelineStep, { backgroundColor: theme.primary }]}>
-                <Text style={[styles.timelineStepText, { color: theme.onPrimary }]}>Week {activeCycleWeekNumber}</Text>
-                <Text style={[styles.timelineStepSub, { color: theme.onPrimary }]}>Active Week (Now)</Text>
-              </View>
-              <Ionicons name="arrow-forward" size={14} color={theme.textMuted} />
-              <View style={[styles.timelineStep, { backgroundColor: theme.chipBg, borderColor: theme.surfaceBorder, borderWidth: 1 }]}>
-                <Text style={[styles.timelineStepText, { color: theme.textPrimary }]}>
-                  Week {((activeCycleWeekNumber % 8) + 1)}
-                </Text>
-                <Text style={[styles.timelineStepSub, { color: theme.textSecondary }]}>Next Week (+1)</Text>
-              </View>
-              <Ionicons name="arrow-forward" size={14} color={theme.textMuted} />
-              <View style={[styles.timelineStep, { backgroundColor: theme.brandGold }]}>
-                <Text style={[styles.timelineStepText, { color: theme.onBrandGold }]}>
-                  Week {scheduledAdvanceWeek || (((activeCycleWeekNumber + 1) % 8) + 1)}
-                </Text>
-                <Text style={[styles.timelineStepSub, { color: theme.onBrandGold }]}>In 2 Weeks</Text>
-              </View>
+              {rotation.upcoming.map((w, i) => (
+                <React.Fragment key={w.monday}>
+                  {i > 0 && <Ionicons name="arrow-forward" size={14} color={theme.textMuted} />}
+                  <View
+                    style={[
+                      styles.timelineStep,
+                      i === 0
+                        ? { backgroundColor: theme.primary }
+                        : { backgroundColor: theme.chipBg, borderColor: theme.surfaceBorder, borderWidth: 1 },
+                    ]}
+                  >
+                    <Text style={[styles.timelineStepText, { color: i === 0 ? theme.onPrimary : theme.textPrimary }]}>
+                      Week {w.week}
+                    </Text>
+                    <Text style={[styles.timelineStepSub, { color: i === 0 ? theme.onPrimary : theme.textSecondary }]}>
+                      {i === 0 ? 'This week' : `From ${w.label}`}
+                    </Text>
+                  </View>
+                </React.Fragment>
+              ))}
             </View>
+          </View>
 
+          {/* Chef's Choice section images, shown above each daily slot on the customer menu */}
+          <View style={[styles.timelineCard, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
+            <Text style={[styles.timelineHeading, { color: theme.textPrimary }]}>Chef&apos;s Choice Sections</Text>
             <Text style={[styles.timelineRuleText, { color: theme.textMuted }]}>
-              {scheduledAdvanceWeek
-                ? `Progression Rule: Week ${activeCycleWeekNumber} → Week ${((activeCycleWeekNumber % 8) + 1)} → Week ${scheduledAdvanceWeek} → Week ${((scheduledAdvanceWeek % 8) + 1)} → Week 8 → Week 1`
-                : 'Default Progression: Cycles sequentially from Week 1 through Week 8 in a rolling loop.'}
+              Customers see each section&apos;s image followed by that day&apos;s meal. Tap a section to change its name or image.
             </Text>
+            <View style={{ gap: 8, marginTop: 4 }}>
+              {chefsSlotCategories.map((cat) => (
+                <TouchableOpacity
+                  key={cat.id}
+                  activeOpacity={0.8}
+                  onPress={() => handleOpenCatModal(cat)}
+                  style={[styles.sectionRow, { borderColor: theme.surfaceBorder }]}
+                >
+                  <Image source={{ uri: cat.heroImage }} style={styles.sectionThumb} />
+                  <Text style={[styles.sectionName, { color: theme.textPrimary }]} numberOfLines={1}>
+                    {cat.name}
+                  </Text>
+                  <Ionicons name="pencil" size={13} color={theme.primary} />
+                </TouchableOpacity>
+              ))}
+            </View>
           </View>
 
           {/* Week Selector Pills (Week 1 through Week 8) */}
@@ -715,29 +763,22 @@ export const AdminMenuTab: React.FC = () => {
             </View>
 
             <View style={{ gap: 8, marginTop: 4 }}>
-              {activeCycleWeekNumber !== browsingWeekNumber && (
+              {rotation.weekAtOverride !== browsingWeekNumber ? (
                 <TouchableOpacity
                   activeOpacity={0.85}
-                  onPress={() => handleActivateWeekNow(browsingWeekNumber)}
+                  onPress={() => handleUseWeekFromNextOpenMonday(browsingWeekNumber)}
                   style={[styles.scheduleBtn, { backgroundColor: theme.primary }]}
                 >
-                  <Ionicons name="flash" size={15} color={theme.textInverse} />
+                  <Ionicons name="calendar-outline" size={15} color={theme.textInverse} />
                   <Text style={[styles.scheduleBtnText, { color: theme.textInverse }]}>
-                    Set Week {browsingWeekNumber} as Live Active Week Now
+                    Use Week {browsingWeekNumber} from {rotation.overrideMondayLabel}
                   </Text>
                 </TouchableOpacity>
-              )}
-
-              <TouchableOpacity
-                activeOpacity={0.8}
-                onPress={() => handleScheduleAdvanceWeek(browsingWeekNumber)}
-                style={[styles.scheduleBtn, { backgroundColor: theme.brandGold }]}
-              >
-                <Ionicons name="calendar-outline" size={15} color={theme.onBrandGold} />
-                <Text style={[styles.scheduleBtnText, { color: theme.onBrandGold }]}>
-                  Schedule Week {browsingWeekNumber} to Take Effect in 2 Weeks
+              ) : (
+                <Text style={[styles.timelineRuleText, { color: theme.textMuted }]}>
+                  Week {browsingWeekNumber} already runs from {rotation.overrideMondayLabel}.
                 </Text>
-              </TouchableOpacity>
+              )}
             </View>
           </View>
 
@@ -1357,6 +1398,24 @@ const styles = StyleSheet.create({
   cycleNoticeTitle: {
     fontSize: 13,
     fontWeight: '800',
+  },
+  sectionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  sectionThumb: {
+    width: 48,
+    height: 32,
+    borderRadius: 6,
+  },
+  sectionName: {
+    flex: 1,
+    fontSize: 12.5,
+    fontWeight: '700',
   },
   cycleNoticeDesc: {
     fontSize: 11,

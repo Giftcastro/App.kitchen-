@@ -24,11 +24,25 @@
       "expo-web-browser",
       "expo-status-bar",
       [
+        "expo-notifications",
+        {
+          "color": "#ffffff"
+        }
+      ],
+      [
         "expo-splash-screen",
         {
           "image": "./assets/splash-icon.png",
           "resizeMode": "contain",
           "backgroundColor": "#ffffff"
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Kitchen Co. uses your photo library so you can choose a profile photo.",
+          "cameraPermission": false,
+          "microphonePermission": false
         }
       ]
     ]

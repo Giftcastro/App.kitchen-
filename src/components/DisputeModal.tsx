@@ -13,6 +13,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeContext';
 import { OrderHistoryItem } from '../types';
+import { useContactEmails } from '../services/contactEmails';
 
 interface DisputeModalProps {
   visible: boolean;
@@ -32,6 +33,7 @@ export const DisputeModal: React.FC<DisputeModalProps> = ({
   onConfirmDispute,
 }) => {
   const { theme } = useTheme();
+  const contact = useContactEmails();
   const [reason, setReason] = useState<string>('Package missing from floor pantry cooler after 12:15 PM');
 
   if (!visible || !order) return null;
@@ -58,7 +60,7 @@ export const DisputeModal: React.FC<DisputeModalProps> = ({
     onClose();
 
     // Trigger email client
-    Linking.openURL(`mailto:supportykc@csggroup.co.za?subject=${emailSubject}&body=${emailBody}`).catch(() => {
+    Linking.openURL(`mailto:${contact.helpSupport}?subject=${emailSubject}&body=${emailBody}`).catch(() => {
       Alert.alert(
         'Ticket Created',
         `Dispute ticket ${ticketId} has been logged. Our dispatch desk will investigate with the pantry logistics driver.`

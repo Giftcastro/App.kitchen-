@@ -21,7 +21,31 @@ export function addDaysIso(iso: string, days: number): string {
   return formatDateISO(date);
 }
 
-export const isPreparing = (o: Order): boolean =>
+/** The last day of the month that `iso` falls in. */
+export function endOfMonthIso(iso: string): string {
+  const date = parseDateISO(iso);
+  return formatDateISO(new Date(date.getFullYear(), date.getMonth() + 1, 0));
+}
+
+export type TimingHorizon = 'today' | 'next_drop' | 'next_7_days' | 'rest_of_month' | 'all_upcoming';
+
+/**
+ * The delivery dates each Overview horizon covers, first and last inclusive.
+ * Every horizon looks forward from today, so none can exceed All Upcoming.
+ */
+export function horizonRange(
+  horizon: TimingHorizon,
+  todayIso: string,
+  nextDropIso: string
+): { from: string; to: string | null } {
+  if (horizon === 'today') return { from: todayIso, to: todayIso };
+  if (horizon === 'next_drop') return { from: nextDropIso, to: nextDropIso };
+  if (horizon === 'next_7_days') return { from: todayIso, to: addDaysIso(todayIso, 6) };
+  if (horizon === 'rest_of_month') return { from: todayIso, to: endOfMonthIso(todayIso) };
+  return { from: todayIso, to: null };
+}
+
+export const isPreparing =(o: Order): boolean =>
   o.status === 'paid_scheduled' || o.status === 'kitchen_prepping';
 export const isOutForDelivery = (o: Order): boolean => o.status === 'out_for_delivery';
 export const isDelivered = (o: Order): boolean => o.status === 'delivered';
@@ -32,6 +56,12 @@ export const isActiveOrder = (o: Order): boolean => isPreparing(o) || isOutForDe
 
 /** A paid order. Unpaid checkouts never reach the admin screens; cancelled ones do not count. */
 export const isSale = (o: Order): boolean => o.status !== 'cancelled' && o.status !== 'pending_payment';
+
+/** Orders > Active: paid and not yet delivered, whatever the date (overdue included). */
+export const belongsInActiveOrders = (o: Order): boolean => isSale(o) && !isDelivered(o);
+
+/** Orders > Past: delivered only. An order joins history only once marked delivered. */
+export const belongsInPastOrders = (o: Order): boolean => isDelivered(o);
 
 export const mealsInOrder = (o: Order): number => o.items.reduce((sum, item) => sum + item.quantity, 0);
 export const sumMeals = (orders: Order[]): number => orders.reduce((sum, o) => sum + mealsInOrder(o), 0);

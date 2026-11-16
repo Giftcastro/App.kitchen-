@@ -8,10 +8,8 @@ import {
   XlsxWriter,
   XLSX_STYLE,
   PdfWriter,
-  INVOICE_BILLING_EMAIL,
-  INVOICE_SUPPORT_EMAIL,
-  PLATFORM_MASTER_EMAIL,
 } from '../export';
+import { DEFAULT_ROUTING_DIRECTORY, getContactEmails, setContactEmails } from '../contactEmails';
 import { OrderHistoryItem } from '../../types';
 
 const createSampleOrder = (overrides: Partial<OrderHistoryItem> = {}): OrderHistoryItem => ({
@@ -64,10 +62,20 @@ const createSampleOrder = (overrides: Partial<OrderHistoryItem> = {}): OrderHist
 });
 
 describe('YKC Kitchen Exports & Document Engine', () => {
-  it('standardizes official YKC email routing constants', () => {
-    expect(INVOICE_BILLING_EMAIL).toBe('invoicesykc@csggroup.co.za');
-    expect(INVOICE_SUPPORT_EMAIL).toBe('supportykc@csggroup.co.za');
-    expect(PLATFORM_MASTER_EMAIL).toBe('techykc@csggroup.co.za');
+  it('routes every mailbox to the client address except Platform Master', () => {
+    const { platformMaster, ...rest } = DEFAULT_ROUTING_DIRECTORY;
+    expect(platformMaster).toBe('techykc@csggroup.co.za');
+    expect(new Set(Object.values(rest))).toEqual(new Set(['iwantykc@csggroup.co.za']));
+    expect(getContactEmails().helpSupport).toBe('iwantykc@csggroup.co.za');
+  });
+
+  it('uses the support address saved by an admin and ignores invalid ones', () => {
+    setContactEmails({ helpSupport: 'help@example.co.za', billingInvoices: 'not an email' });
+    expect(getContactEmails()).toEqual({
+      helpSupport: 'help@example.co.za',
+      billingInvoices: 'iwantykc@csggroup.co.za',
+    });
+    setContactEmails({ helpSupport: DEFAULT_ROUTING_DIRECTORY.helpSupport });
   });
 
   it('builds flat meal records sorted by Company -> Category -> Meal -> Name with 1 of N stickers', () => {
@@ -212,6 +220,6 @@ describe('YKC Kitchen Exports & Document Engine', () => {
     expect(content).toContain('BILLED TO');
     expect(content).toContain('DELIVERED TO');
     expect(content).toContain('Gerhard Visser');
-    expect(content).toContain('supportykc@csggroup.co.za');
+    expect(content).toContain('iwantykc@csggroup.co.za');
   });
 });
