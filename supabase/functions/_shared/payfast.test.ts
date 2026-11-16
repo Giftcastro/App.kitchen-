@@ -24,6 +24,25 @@ describe('PayFast signature helpers', () => {
     expect(verifySignature(parseForm(raw), 'pw')).toBe(true);
   });
 
+  it('accepts a real-shaped ITN whose signature covers empty fields', () => {
+    const itn: Pair[] = [
+      ['m_payment_id', 'abc'],
+      ['pf_payment_id', '123'],
+      ['payment_status', 'COMPLETE'],
+      ['item_name', 'Lunch'],
+      ['name_first', 'Tam'],
+      ['name_last', ''],
+      ['custom_str1', ''],
+      ['amount_gross', '180.00'],
+      ['merchant_id', '10000100'],
+    ];
+    const base = 'm_payment_id=abc&pf_payment_id=123&payment_status=COMPLETE&item_name=Lunch&name_first=Tam&name_last=&custom_str1=&amount_gross=180.00&merchant_id=10000100';
+    const sig = createHash('md5').update(`${base}&passphrase=pw`).digest('hex');
+    const raw = `${base}&signature=${sig}`;
+    expect(verifySignature(parseForm(raw), 'pw')).toBe(true);
+    expect(verifySignature(parseForm(raw), 'wrong')).toBe(false);
+  });
+
   it('rejects a changed amount', () => {
     const raw = `${buildQuery(fields)}&signature=${signPairs(fields, 'pw')}`;
     const tampered = raw.replace('180.00', '1.00');

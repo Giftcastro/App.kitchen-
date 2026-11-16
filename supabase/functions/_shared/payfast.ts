@@ -35,10 +35,24 @@ export function parseForm(raw: string): Pair[] {
     });
 }
 
+/**
+ * ITN signatures differ from checkout ones: PayFast signs every field it posts, empty
+ * ones included (e.g. "name_last=&"). Dropping empties, as buildQuery does for checkout,
+ * makes every genuine notification fail as "bad signature".
+ */
+export function signItnPairs(pairs: Pair[], passphrase: string): string {
+  const base = pairs
+    .filter(([k]) => k !== 'signature')
+    .map(([k, v]) => `${k}=${pfEncode(v.trim())}`)
+    .join('&');
+  const salted = passphrase ? `${base}&passphrase=${pfEncode(passphrase.trim())}` : base;
+  return createHash('md5').update(salted).digest('hex');
+}
+
 export function verifySignature(pairs: Pair[], passphrase: string): boolean {
   const received = pairs.find(([k]) => k === 'signature')?.[1];
   if (!received) return false;
-  const expected = signPairs(pairs, passphrase);
+  const expected = signItnPairs(pairs, passphrase);
   if (expected.length !== received.length) return false;
   let diff = 0;
   for (let i = 0; i < expected.length; i++) {

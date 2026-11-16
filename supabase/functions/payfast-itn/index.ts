@@ -87,10 +87,10 @@ Deno.serve(async (req) => {
     return text('Invalid merchant', 400);
   }
 
-  // Check 3: the request came from one of PayFast's published hosts.
-  const hosts = sandbox
-    ? ['sandbox.payfast.co.za']
-    : ['www.payfast.co.za', 'w1w.payfast.co.za', 'w2w.payfast.co.za'];
+  // Check 3: the request came from one of PayFast's published hosts. PayFast's own list
+  // is the same for sandbox and live: sandbox notifications are sent from the w1w/w2w
+  // servers, while sandbox.payfast.co.za itself only resolves to an inbound load balancer.
+  const hosts = ['www.payfast.co.za', 'sandbox.payfast.co.za', 'w1w.payfast.co.za', 'w2w.payfast.co.za'];
   const caller = (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim();
   const allowed = (await Promise.all(hosts.map((h) => Deno.resolveDns(h, 'A').catch(() => [] as string[])))).flat();
   if (!caller || !allowed.includes(caller)) {
