@@ -140,4 +140,56 @@ describe('cart totals and session scoping', () => {
     expect(cart.cartItems).toHaveLength(0);
     expect(cart.getCartTotals().itemCount).toBe(0);
   });
+  describe('unpaid cart saved on the device', () => {
+    const openDay = () => calendar.deliveryDates.find((d) => d.isAvailable && !d.isLocked)!.dateString;
+
+    it('is there again after signing out and back in', async () => {
+      const day = openDay();
+      await act(async () => cart.addItem(MEAL, 2, 'No nuts', day));
+      await signInAs(tree, null);
+      expect(cart.cartItems).toHaveLength(0);
+
+      await signInAs(tree, 'user-a');
+      expect(cart.cartItems).toHaveLength(1);
+      expect(cart.cartItems[0]).toMatchObject({ quantity: 2, allergyNotes: 'No nuts', targetDeliveryDate: day });
+    });
+
+    it('is there again after the app is closed and reopened', async () => {
+      const day = openDay();
+      await act(async () => cart.addItem(MEAL, 1, undefined, day));
+      act(() => tree.unmount());
+      await act(async () => {
+        tree = renderer.create(<App />);
+      });
+      expect(cart.getCartTotals().itemCount).toBe(1);
+    });
+
+    it('still never reaches the next person, and returns to its owner afterwards', async () => {
+      const day = openDay();
+      await act(async () => cart.addItem(MEAL, 3, undefined, day));
+      await signInAs(tree, 'user-b');
+      expect(cart.cartItems).toHaveLength(0);
+      await act(async () => cart.addItem(MEAL, 1, undefined, day));
+
+      await signInAs(tree, 'user-a');
+      expect(cart.getCartTotals().itemCount).toBe(3);
+      await signInAs(tree, 'user-b');
+      expect(cart.getCartTotals().itemCount).toBe(1);
+    });
+
+    it('stays empty once the cart is cleared or paid for', async () => {
+      await act(async () => cart.addItem(MEAL, 1, undefined, openDay()));
+      await act(async () => cart.clearAllCart());
+      await signInAs(tree, null);
+      await signInAs(tree, 'user-a');
+      expect(cart.cartItems).toHaveLength(0);
+    });
+
+    it('does not bring back a meal for a day that has closed', async () => {
+      await act(async () => cart.addItem(MEAL, 1, undefined, '2020-01-06'));
+      await signInAs(tree, null);
+      await signInAs(tree, 'user-a');
+      expect(cart.cartItems).toHaveLength(0);
+    });
+  });
 });

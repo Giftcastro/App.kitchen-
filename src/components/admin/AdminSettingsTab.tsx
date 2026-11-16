@@ -14,6 +14,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import { useTheme } from '../../theme/ThemeContext';
+import { AppearanceModePicker } from '../AppearanceModePicker';
 import { useAuth } from '../../context/AuthContext';
 import { EmailRoutingDirectory } from '../../types';
 import {
@@ -38,7 +39,7 @@ const DIRECTORY_FIELDS: { key: keyof EmailRoutingDirectory; label: string; use: 
 const isValidEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
 
 export const AdminSettingsTab: React.FC = () => {
-  const { theme, isDark, setThemeMode, brandTheme, setBrandTheme } = useTheme();
+  const { theme, isDark, brandTheme, setBrandTheme } = useTheme();
   const { currentUser, signOut } = useAuth();
 
   const [pushNotifications, setPushNotifications] = useState(true);
@@ -367,19 +368,14 @@ export const AdminSettingsTab: React.FC = () => {
         </View>
 
         {/* Dark Interface Mode Toggle */}
-        <View style={styles.toggleRow}>
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.toggleTitle, { color: theme.textPrimary }]}>Dark Interface Mode</Text>
+        <View style={{ gap: 8 }}>
+          <View>
+            <Text style={[styles.toggleTitle, { color: theme.textPrimary }]}>Light or Dark</Text>
             <Text style={[styles.toggleDesc, { color: theme.textSecondary }]}>
-              Switch between light linen and deep obsidian display
+              Follow this device, or always use one
             </Text>
           </View>
-          <Switch
-            value={isDark}
-            onValueChange={(val) => setThemeMode(val ? 'dark' : 'light')}
-            trackColor={{ false: 'rgba(150, 150, 150, 0.3)', true: theme.primary }}
-            {...(Platform.OS === 'web' ? ({ activeThumbColor: theme.onPrimary } as object) : {})}
-          />
+          <AppearanceModePicker />
         </View>
 
         {/* Brand Theme Selector */}

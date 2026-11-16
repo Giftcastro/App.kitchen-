@@ -21,7 +21,8 @@ const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const systemColorScheme = useColorScheme();
-  const [themeMode, setThemeModeState] = useState<ThemeMode>('dark');
+  // Until the person chooses otherwise, the app follows the device's light or dark setting.
+  const [themeMode, setThemeModeState] = useState<ThemeMode>('system');
   const [brandTheme, setBrandThemeState] = useState<BrandTheme>('Current');
   const [isLoaded, setIsLoaded] = useState<boolean>(false);
 

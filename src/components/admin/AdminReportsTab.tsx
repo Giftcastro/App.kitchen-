@@ -7,48 +7,72 @@ import {
   TouchableOpacity,
   Alert,
   Linking,
+  Modal,
+  Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { BlurView } from 'expo-blur';
 import { useTheme } from '../../theme/ThemeContext';
 import { useCart } from '../../context/CartContext';
 import { useAuth } from '../../context/AuthContext';
-import { XlsxWriter, shareXlsx } from '../../services/export';
+import { shareXlsx } from '../../services/export';
+import { buildBusinessReportWorkbook, reportFileName } from '../../services/reportExport';
 import {
   CustomerComplaint,
   fetchComplaintsFromDb,
   setComplaintStatusInDb,
 } from '../../services/supabaseDataService';
 import { complaintCategoryLabel } from '../../utils/complaints';
+import { addDaysIso, getTodayIsoSAST, isActiveOrder, isSale, sumMeals } from '../../utils/adminMetrics';
 import {
-  ReportTimeframe,
-  addDaysIso,
-  fulfilmentRate,
-  getTodayIsoSAST,
-  isActiveOrder,
-  isInTimeframe,
-  isSale,
-  sumMeals,
-  sumRevenue,
-} from '../../utils/adminMetrics';
+  CHEFS_CHOICE_CATEGORY,
+  KpiChange,
+  OFF_MENU_CATEGORY,
+  REPORT_PERIODS,
+  ReportPeriod,
+  buildReport,
+  companyOfOrder,
+  createCategoryResolver,
+  periodRange,
+  rangeLabel,
+} from '../../utils/reportAnalytics';
+import { RevenueBarChart, RevenueSharePie } from './ReportCharts';
 
-const TIMEFRAMES: ReportTimeframe[] = ['Today', 'This Week', 'This Month', 'Last 30 Days'];
-const UNASSIGNED = 'Unassigned';
+type DetailTab = 'companies' | 'dishes' | 'kitchen' | 'ratings' | 'complaints';
+type PickerKind = 'period' | 'company' | 'category';
 
-type ReportTab = 'sales' | 'menu' | 'kitchen' | 'ratings' | 'complaints';
+interface PickerOption {
+  key: string;
+  label: string;
+  hint?: string;
+}
+
+const ALL = '__all__';
+const rand = (n: number) => `R ${n.toFixed(2)}`;
+
+const changeLine = (change: KpiChange | undefined, label: string | undefined): string | null => {
+  if (!change || !label) return null;
+  if (change.pct === null) return `No sales in ${label} to compare`;
+  return `${change.pct >= 0 ? '▲' : '▼'} ${Math.abs(change.pct).toFixed(1)}% vs ${label}`;
+};
 
 export const AdminReportsTab: React.FC = () => {
-  const { theme } = useTheme();
-  const { orderHistory, corporateAccounts } = useCart();
-
-  const [activeTab, setActiveTab] = useState<ReportTab>('sales');
-  const [timeframe, setTimeframe] = useState<ReportTimeframe>('This Month');
-  const todayIso = getTodayIsoSAST();
+  const { theme, isDark } = useTheme();
+  const { orderHistory, corporateAccounts, menuItems, categories } = useCart();
   const { currentUser } = useAuth();
   const isAdmin = currentUser?.role === 'admin';
+
+  const [period, setPeriod] = useState<ReportPeriod>('this_month');
+  const [company, setCompany] = useState<string | null>(null);
+  const [categoryId, setCategoryId] = useState<string | null>(null);
+  const [openPicker, setOpenPicker] = useState<PickerKind | null>(null);
+  const [activeTab, setActiveTab] = useState<DetailTab>('companies');
+  const todayIso = getTodayIsoSAST();
+
   const [complaints, setComplaints] = useState<CustomerComplaint[]>([]);
   const [complaintFilter, setComplaintFilter] = useState<'open' | 'resolved' | 'all'>('open');
 
-  // Reloaded whenever Issues is opened, so new complaints appear without leaving the portal.
+  // Loaded on opening Reports and again whenever Issues is opened, so new complaints appear.
   useEffect(() => {
     if (activeTab === 'complaints' || complaints.length === 0) {
       fetchComplaintsFromDb().then(setComplaints);
@@ -76,204 +100,223 @@ export const AdminReportsTab: React.FC = () => {
     [orderHistory]
   );
   const visibleComplaints = complaints.filter((c) => complaintFilter === 'all' || c.status === complaintFilter);
+  const openComplaints = complaints.filter((c) => c.status === 'open').length;
 
-  // Paid orders whose delivery date falls in the chosen period.
-  const periodOrders = useMemo(
-    () => orderHistory.filter((o) => isSale(o) && isInTimeframe(o.targetDeliveryDate, timeframe, todayIso)),
-    [orderHistory, timeframe, todayIso]
+  const knownCompanies = useMemo(() => corporateAccounts.map((c) => c.companyName), [corporateAccounts]);
+  const resolveCategory = useMemo(() => createCategoryResolver(menuItems, categories), [menuItems, categories]);
+
+  // One calculation feeds the blocks, both charts, every list below and the export.
+  const report = useMemo(
+    () =>
+      buildReport(
+        orderHistory,
+        complaints,
+        { period, company, categoryId },
+        { todayIso, resolveCategory, knownCompanies, menuItems, categories },
+        complaintCategoryLabel
+      ),
+    [orderHistory, complaints, period, company, categoryId, todayIso, resolveCategory, knownCompanies, menuItems, categories]
   );
+  const { totals, comparison } = report;
 
-  const totalRevenue = sumRevenue(periodOrders);
-  const totalOrders = periodOrders.length;
-  const totalMeals = sumMeals(periodOrders);
-  const avgBasket = totalOrders > 0 ? totalRevenue / totalOrders : 0;
-  const totalDeliveryFees = periodOrders.reduce((sum, o) => sum + (o.deliveryFee || 0), 0);
-  const fulfilment = useMemo(() => fulfilmentRate(periodOrders), [periodOrders]);
+  const companyOptions: PickerOption[] = useMemo(() => {
+    const names = new Set<string>(knownCompanies);
+    for (const o of orderHistory) if (isSale(o)) names.add(companyOfOrder(o, knownCompanies));
+    return [
+      { key: ALL, label: 'All Companies' },
+      ...[...names].filter(Boolean).sort((a, b) => a.localeCompare(b)).map((name) => ({ key: name, label: name })),
+    ];
+  }, [knownCompanies, orderHistory]);
 
-  // Revenue by company
-  const companyRevenue = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const c of corporateAccounts) map.set(c.companyName, 0);
+  const categoryOptions: PickerOption[] = useMemo(() => {
+    const standard = categories
+      .filter((c) => c.menuType === 'standard')
+      .sort((a, b) => a.displayOrder - b.displayOrder)
+      .map((c) => ({ key: c.id, label: c.name }));
+    const hasOffMenu = orderHistory.some(
+      (o) => isSale(o) && o.items.some((i) => resolveCategory(i).id === OFF_MENU_CATEGORY.id)
+    );
+    return [
+      { key: ALL, label: 'All Categories' },
+      ...standard,
+      { key: CHEFS_CHOICE_CATEGORY.id, label: CHEFS_CHOICE_CATEGORY.name, hint: 'The rotating daily meals' },
+      ...(hasOffMenu
+        ? [{ key: OFF_MENU_CATEGORY.id, label: OFF_MENU_CATEGORY.name, hint: 'Sold before, since removed from the menu' }]
+        : []),
+    ];
+  }, [categories, orderHistory, resolveCategory]);
 
-    for (const o of periodOrders) {
-      const comp =
-        o.companyName ||
-        corporateAccounts.find((c) => o.companyLocation?.includes(c.companyName))?.companyName ||
-        UNASSIGNED;
-      map.set(comp, (map.get(comp) ?? 0) + (o.totalPaid || 0));
-    }
+  const periodOptions: PickerOption[] = REPORT_PERIODS.map((p) => ({
+    key: p.id,
+    label: p.label,
+    hint: p.id === 'all_time' ? p.hint : `${rangeLabel(periodRange(p.id, todayIso))} · ${p.hint}`,
+  }));
 
-    return [...map.entries()]
-      .map(([name, amount]) => ({
-        name,
-        amount,
-        pct: totalRevenue > 0 ? (amount / totalRevenue) * 100 : 0,
-      }))
-      .sort((a, b) => b.amount - a.amount);
-  }, [periodOrders, corporateAccounts, totalRevenue]);
+  const categoryLabel = categoryOptions.find((c) => c.key === (categoryId ?? ALL))?.label || 'All Categories';
 
-  // Top selling dishes
-  const topDishes = useMemo(() => {
-    const map = new Map<string, { qty: number; revenue: number }>();
-    for (const o of periodOrders) {
-      for (const item of o.items) {
-        const name = item.menuItem.name;
-        const current = map.get(name) || { qty: 0, revenue: 0 };
-        map.set(name, {
-          qty: current.qty + item.quantity,
-          revenue: current.revenue + item.totalPrice,
-        });
-      }
-    }
-    return [...map.entries()]
-      .map(([name, stat]) => ({ name, ...stat }))
-      .sort((a, b) => b.qty - a.qty);
-  }, [periodOrders]);
-
-  // Today plus the following six days, always, whichever period is selected.
+  // Today plus the following six days, whichever period is selected.
   const upcomingDemand = useMemo(() => {
     const lastDay = addDaysIso(todayIso, 6);
     const map = new Map<string, { date: string; count: number }>();
     for (const o of orderHistory) {
-      if (isActiveOrder(o) && o.targetDeliveryDate >= todayIso && o.targetDeliveryDate <= lastDay) {
-        const entry = map.get(o.targetDeliveryDate) || {
-          date: o.deliveryDateFormatted || o.targetDeliveryDate,
-          count: 0,
-        };
-        entry.count += sumMeals([o]);
-        map.set(o.targetDeliveryDate, entry);
-      }
+      if (!isActiveOrder(o) || o.targetDeliveryDate < todayIso || o.targetDeliveryDate > lastDay) continue;
+      if (company !== null && companyOfOrder(o, knownCompanies) !== company) continue;
+      const entry = map.get(o.targetDeliveryDate) || { date: o.deliveryDateFormatted || o.targetDeliveryDate, count: 0 };
+      entry.count += sumMeals([o]);
+      map.set(o.targetDeliveryDate, entry);
     }
     return [...map.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, entry]) => entry);
-  }, [orderHistory, todayIso]);
+  }, [orderHistory, todayIso, company, knownCompanies]);
+  const peakDemand = Math.max(1, ...upcomingDemand.map((d) => d.count));
 
-  const ratedOrders = useMemo(
-    () =>
-      orderHistory
-        .filter((o) => o.rating && isInTimeframe(o.targetDeliveryDate, timeframe, todayIso))
-        .sort((a, b) => b.targetDeliveryDate.localeCompare(a.targetDeliveryDate)),
-    [orderHistory, timeframe, todayIso]
-  );
-  const averageRating =
-    ratedOrders.length > 0
-      ? ratedOrders.reduce((sum, o) => sum + (o.rating?.rating || 0), 0) / ratedOrders.length
-      : null;
-  const openComplaints = complaints.filter((c) => c.status === 'open').length;
-  const starCounts = [5, 4, 3, 2, 1].map((stars) => ({
-    stars,
-    count: ratedOrders.filter((o) => o.rating?.rating === stars).length,
-  }));
-
-  // Export report summary
   const handleExportReport = async () => {
-    const xlsx = new XlsxWriter();
-
-    const summary = xlsx.addSheet('Summary').widths(30, 20);
-    summary.header('Your Kitchen Co. Report', timeframe);
-    summary.row('Generated', new Date().toLocaleString('en-ZA'));
-    summary.row('Revenue (R)', Number(totalRevenue.toFixed(2)));
-    summary.row('Included delivery fees (R)', Number(totalDeliveryFees.toFixed(2)));
-    summary.row('Orders', totalOrders);
-    summary.row('Meals', totalMeals);
-    summary.row('Average per order (R)', Number(avgBasket.toFixed(2)));
-    summary.row('Average rating', averageRating === null ? 'No ratings' : Number(averageRating.toFixed(2)));
-    summary.row('Delivered vs reported missing (%)', fulfilment === null ? 'No data' : Number(fulfilment.toFixed(1)));
-
-    const orders = xlsx.addSheet('Orders').widths(24, 14, 16, 26, 28, 8, 12, 12, 12, 10, 12);
-    orders.header('Order', 'Delivery date', 'Status', 'Company', 'Customer', 'Meals', 'Subtotal', 'Discount', 'Delivery', 'VAT', 'Total');
-    for (const o of [...periodOrders].sort((a, b) => a.targetDeliveryDate.localeCompare(b.targetDeliveryDate))) {
-      orders.row(
-        o.orderNumber,
-        o.targetDeliveryDate,
-        o.status,
-        o.companyName || UNASSIGNED,
-        o.customerName || (o.userId ? 'Customer' : 'Anonymised customer'),
-        sumMeals([o]),
-        o.itemSubtotal,
-        o.discountZar,
-        o.deliveryFee,
-        o.vatAmount,
-        o.totalPaid
-      );
+    if (totals.orders === 0 && totals.complaints === 0) {
+      Alert.alert('Nothing to Export', 'No orders or complaints match these filters. Choose a longer period or clear a filter.');
+      return;
     }
-    orders.row(
-      'TOTAL',
-      null,
-      null,
-      null,
-      null,
-      totalMeals,
-      Number(periodOrders.reduce((s, o) => s + o.itemSubtotal, 0).toFixed(2)),
-      Number(periodOrders.reduce((s, o) => s + (o.discountZar || 0), 0).toFixed(2)),
-      Number(totalDeliveryFees.toFixed(2)),
-      Number(periodOrders.reduce((s, o) => s + o.vatAmount, 0).toFixed(2)),
-      Number(totalRevenue.toFixed(2))
-    );
-
-    const companies = xlsx.addSheet('Revenue by company').widths(34, 14, 10);
-    companies.header('Company', 'Revenue (R)', 'Share (%)');
-    companyRevenue.forEach((c) => companies.row(c.name, Number(c.amount.toFixed(2)), Number(c.pct.toFixed(1))));
-
-    const dishes = xlsx.addSheet('Top dishes').widths(48, 10, 14);
-    dishes.header('Dish', 'Meals', 'Revenue (R)');
-    topDishes.forEach((d) => dishes.row(d.name, d.qty, Number(d.revenue.toFixed(2))));
-
-    const ratings = xlsx.addSheet('Ratings').widths(24, 14, 26, 28, 8, 50);
-    ratings.header('Order', 'Delivery date', 'Company', 'Customer', 'Stars', 'Feedback');
-    ratedOrders.forEach((o) =>
-      ratings.row(
-        o.orderNumber,
-        o.targetDeliveryDate,
-        o.companyName || UNASSIGNED,
-        o.customerName || 'Anonymised customer',
-        o.rating?.rating,
-        o.rating?.feedback
-      )
-    );
-
     try {
-      await shareXlsx(`YKC_Report_${timeframe.replace(/ /g, '_')}_${todayIso}`, xlsx, 'YKC Report');
+      const generatedAt = new Date().toLocaleString('en-ZA', { timeZone: 'Africa/Johannesburg' });
+      await shareXlsx(reportFileName(report, todayIso), buildBusinessReportWorkbook(report, generatedAt), 'YKC Business Report');
     } catch {
       Alert.alert('Export Error', 'Could not create the report.');
     }
   };
 
+  const filterChip = (kind: PickerKind, icon: keyof typeof Ionicons.glyphMap, label: string) => (
+    <TouchableOpacity
+      activeOpacity={0.8}
+      onPress={() => setOpenPicker(kind)}
+      style={[styles.filterChip, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}
+      accessibilityRole="button"
+      accessibilityLabel={`Filter: ${label}`}
+    >
+      <Ionicons name={icon} size={13} color={theme.brandGold} />
+      <Text style={[styles.filterChipText, { color: theme.textPrimary }]} numberOfLines={1}>
+        {label}
+      </Text>
+      <Ionicons name="chevron-down" size={12} color={theme.textMuted} />
+    </TouchableOpacity>
+  );
+
+  const kpiCard = (title: string, value: string, subtitle: string | null, highlight = false) => (
+    <View style={[styles.kpiCard, { backgroundColor: theme.surface, borderColor: highlight ? theme.primary : theme.surfaceBorder }]}>
+      <Text style={[styles.kpiLabel, { color: theme.textSecondary }]}>{title}</Text>
+      <Text style={[styles.kpiValue, { color: theme.textPrimary }]} numberOfLines={2} adjustsFontSizeToFit>
+        {value}
+      </Text>
+      {subtitle ? (
+        <Text style={[styles.kpiSub, { color: theme.textMuted }]} numberOfLines={2}>
+          {subtitle}
+        </Text>
+      ) : null}
+    </View>
+  );
+
+  const picker =
+    openPicker === 'period'
+      ? { title: 'Delivery Period', sub: 'Orders are counted by the day they are delivered', options: periodOptions, selected: period as string }
+      : openPicker === 'company'
+      ? { title: 'Filter by Company', sub: 'Show one corporate account, or all of them', options: companyOptions, selected: company ?? ALL }
+      : openPicker === 'category'
+      ? { title: 'Filter by Menu Category', sub: 'Sales and meals then count that category only', options: categoryOptions, selected: categoryId ?? ALL }
+      : null;
+
+  const handlePick = (key: string) => {
+    if (openPicker === 'period') setPeriod(key as ReportPeriod);
+    if (openPicker === 'company') setCompany(key === ALL ? null : key);
+    if (openPicker === 'category') setCategoryId(key === ALL ? null : key);
+    setOpenPicker(null);
+  };
+
+  const filtersActive = company !== null || categoryId !== null;
+  const topDishMeals = report.dishes[0]?.meals || 1;
+
   return (
     <ScrollView contentContainerStyle={styles.container}>
-      {/* 1. Timeframe & Export Row */}
-      <View style={styles.topControls}>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
-          {TIMEFRAMES.map((tf) => (
-            <TouchableOpacity
-              key={tf}
-              onPress={() => setTimeframe(tf)}
-              style={[
-                styles.timeframePill,
-                timeframe === tf
-                  ? { backgroundColor: theme.primary, borderColor: theme.primary }
-                  : { backgroundColor: theme.surface, borderColor: theme.surfaceBorder },
-              ]}
-            >
-              <Text style={{ fontSize: 11, fontWeight: '700', color: timeframe === tf ? theme.textInverse : theme.textPrimary }}>
-                {tf}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </ScrollView>
-
+      {/* 1. Filters: delivery period and company, then menu category and export */}
+      <View style={styles.filterRow}>
+        {filterChip('period', 'calendar', report.periodLabel)}
+        {filterChip('company', 'business', company ?? 'All Companies')}
+      </View>
+      <View style={styles.filterRow}>
+        {filterChip('category', 'restaurant', categoryLabel)}
         <TouchableOpacity
           activeOpacity={0.8}
           onPress={handleExportReport}
           style={[styles.exportBtn, { backgroundColor: theme.brandGold }]}
+          accessibilityRole="button"
+          accessibilityLabel="Export this report to Excel"
         >
-          <Ionicons name="share-outline" size={13} color={theme.onBrandGold} />
+          <Ionicons name="download-outline" size={15} color={theme.onBrandGold} />
           <Text style={[styles.exportBtnText, { color: theme.onBrandGold }]}>Export</Text>
         </TouchableOpacity>
       </View>
 
-      {/* 2. Sub-Tab Switcher: Sales | Menu | Kitchen */}
+      <View style={styles.scopeRow}>
+        <Text style={[styles.scopeText, { color: theme.textSecondary }]}>
+          Deliveries: {report.rangeLabel} · paid orders only
+        </Text>
+        {filtersActive && (
+          <TouchableOpacity
+            onPress={() => {
+              setCompany(null);
+              setCategoryId(null);
+            }}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Text style={[styles.scopeClear, { color: theme.primary }]}>Clear filters</Text>
+          </TouchableOpacity>
+        )}
+      </View>
+
+      {/* 2. Four key blocks */}
+      <View style={styles.kpiGrid}>
+        {kpiCard(
+          'Total Sales',
+          rand(totals.sales),
+          changeLine(comparison?.sales, comparison?.label) ??
+            (categoryId ? 'This category\'s share of each order' : `Includes ${rand(totals.deliveryFees)} delivery fees`),
+          true
+        )}
+        {kpiCard(
+          'Orders Completed',
+          String(totals.delivered),
+          `Delivered, of ${totals.orders} paid · ${totals.active} still to deliver`
+        )}
+        {kpiCard(
+          'Avg. Order Value',
+          rand(totals.avgOrderValue),
+          changeLine(comparison?.avgOrderValue, comparison?.label) ?? `${totals.meals} meals across ${totals.orders} orders`
+        )}
+        {kpiCard(
+          'Top Item',
+          report.topItem?.name ?? 'No sales yet',
+          report.topItem ? `${report.topItem.meals} meals · ${rand(report.topItem.revenue)}` : null
+        )}
+      </View>
+
+      {/* 3. Revenue over time */}
+      <View style={[styles.chartCard, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
+        <Text style={[styles.chartHeading, { color: theme.textPrimary }]}>Revenue Over Time</Text>
+        <Text style={[styles.chartSub, { color: theme.textSecondary }]}>
+          Sales in rand per delivery {report.series.granularity}
+          {filtersActive ? ` · ${[company, categoryId ? categoryLabel : null].filter(Boolean).join(' · ')}` : ''}
+        </Text>
+        <RevenueBarChart buckets={report.series.buckets} />
+      </View>
+
+      {/* 4. Revenue share by item */}
+      <View style={[styles.chartCard, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
+        <Text style={[styles.chartHeading, { color: theme.textPrimary }]}>Revenue Share by Item</Text>
+        <Text style={[styles.chartSub, { color: theme.textSecondary }]}>
+          The three highest earning dishes, with every other dish grouped as Others
+        </Text>
+        <RevenueSharePie segments={report.revenueShare} total={totals.sales} />
+      </View>
+
+      {/* 5. Detail behind the headline figures */}
       <View style={[styles.segmentTrack, { backgroundColor: theme.chipBg }]}>
-        {(['sales', 'menu', 'kitchen', 'ratings', 'complaints'] as const).map((t) => {
+        {(['companies', 'dishes', 'kitchen', 'ratings', 'complaints'] as const).map((t) => {
           const isActive = activeTab === t;
           return (
             <TouchableOpacity
@@ -282,11 +325,15 @@ export const AdminReportsTab: React.FC = () => {
               onPress={() => setActiveTab(t)}
               style={[styles.segmentBtn, isActive && [styles.segmentBtnActive, { backgroundColor: theme.primary }]]}
             >
-              <Text style={[styles.segmentBtnText, { color: isActive ? theme.textInverse : theme.textSecondary }]}>
-                {t === 'sales'
-                  ? 'Sales'
-                  : t === 'menu'
-                  ? 'Menu'
+              <Text
+                style={[styles.segmentBtnText, { color: isActive ? theme.textInverse : theme.textSecondary }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+              >
+                {t === 'companies'
+                  ? 'Companies'
+                  : t === 'dishes'
+                  ? 'Dishes'
                   : t === 'kitchen'
                   ? 'Kitchen'
                   : t === 'ratings'
@@ -298,44 +345,35 @@ export const AdminReportsTab: React.FC = () => {
         })}
       </View>
 
-      {/* 3. Tab Content: Sales */}
-      {activeTab === 'sales' && (
+      {activeTab === 'companies' && (
         <View style={styles.tabContent}>
-          {/* KPI Cards Row */}
-          <View style={styles.kpiRow}>
-            <View style={[styles.kpiCard, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
-              <Text style={[styles.kpiLabel, { color: theme.textSecondary }]}>Revenue</Text>
-              <Text style={[styles.kpiValue, { color: theme.primary }]}>R {totalRevenue.toFixed(2)}</Text>
-              <Text style={[styles.kpiSub, { color: theme.brandGold }]}>Includes R {totalDeliveryFees.toFixed(2)} delivery</Text>
-            </View>
-            <View style={[styles.kpiCard, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
-              <Text style={[styles.kpiLabel, { color: theme.textSecondary }]}>Orders</Text>
-              <Text style={[styles.kpiValue, { color: theme.textPrimary }]}>{totalOrders}</Text>
-              <Text style={[styles.kpiSub, { color: theme.textMuted }]}>{totalMeals} meals · Average R {avgBasket.toFixed(2)}/order</Text>
-            </View>
-          </View>
-
-          {/* Revenue by Corporate Account Visual Bars */}
           <View style={[styles.chartCard, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
-            <Text style={[styles.chartHeading, { color: theme.textPrimary }]}>
-              Revenue by Corporate Partner
-            </Text>
+            <Text style={[styles.chartHeading, { color: theme.textPrimary }]}>Revenue by Company</Text>
             <Text style={[styles.chartSub, { color: theme.textSecondary }]}>
-              Distribution across enterprise accounts
+              Share of sales for each corporate account, {report.periodLabel.toLowerCase()}
             </Text>
-
+            {report.companies.length === 0 && (
+              <Text style={{ fontSize: 12, color: theme.textMuted }}>No sales for these filters.</Text>
+            )}
             <View style={styles.barsList}>
-              {companyRevenue.map((c) => (
+              {report.companies.map((c) => (
                 <View key={c.name} style={styles.barItem}>
                   <View style={styles.barLabelRow}>
-                    <Text style={[styles.barName, { color: theme.textPrimary }]}>{c.name}</Text>
-                    <Text style={[styles.barAmount, { color: theme.primary }]}>
-                      R {c.amount.toFixed(2)} ({c.pct.toFixed(0)}%)
+                    <Text style={[styles.barName, { color: theme.textPrimary }]} numberOfLines={1}>
+                      {c.name}
+                    </Text>
+                    <Text style={[styles.barAmount, { color: theme.textPrimary }]}>
+                      {rand(c.revenue)} ({c.sharePct.toFixed(0)}%)
                     </Text>
                   </View>
                   <View style={[styles.barTrack, { backgroundColor: theme.chipBg }]}>
-                    <View style={[styles.barFill, { width: `${Math.max(c.pct, 5)}%`, backgroundColor: theme.brandGold }]} />
+                    <View style={[styles.barFill, { width: `${c.sharePct}%`, backgroundColor: theme.primary }]} />
                   </View>
+                  <Text style={{ fontSize: 11, color: theme.textSecondary }}>
+                    {c.orders} order(s) · {c.meals} meal(s) · average {rand(c.avgOrderValue)}
+                    {c.avgRating !== null ? ` · ★ ${c.avgRating.toFixed(1)}` : ''}
+                    {c.complaints > 0 ? ` · ${c.complaints} complaint(s)` : ''}
+                  </Text>
                 </View>
               ))}
             </View>
@@ -343,42 +381,47 @@ export const AdminReportsTab: React.FC = () => {
         </View>
       )}
 
-      {/* 4. Tab Content: Menu Mix */}
-      {activeTab === 'menu' && (
+      {activeTab === 'dishes' && (
         <View style={styles.tabContent}>
           <View style={[styles.chartCard, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
-            <Text style={[styles.chartHeading, { color: theme.textPrimary }]}>
-              Top Selling Dishes by Volume
-            </Text>
+            <Text style={[styles.chartHeading, { color: theme.textPrimary }]}>Dishes by Meals Sold</Text>
             <Text style={[styles.chartSub, { color: theme.textSecondary }]}>
-              Client favorite selections ordered most frequently
+              Best seller first. The export adds slowest sellers and dishes nobody ordered.
             </Text>
-
+            {report.dishes.length === 0 && (
+              <Text style={{ fontSize: 12, color: theme.textMuted }}>No dishes sold for these filters.</Text>
+            )}
             <View style={styles.barsList}>
-              {topDishes.map((dish, idx) => (
-                <View key={dish.name} style={styles.barItem}>
+              {report.dishes.map((dish, idx) => (
+                <View key={`${dish.name}-${dish.category}`} style={styles.barItem}>
                   <View style={styles.barLabelRow}>
-                    <Text style={[styles.barName, { color: theme.textPrimary }]}>
+                    <Text style={[styles.barName, { color: theme.textPrimary, flex: 1 }]} numberOfLines={1}>
                       #{idx + 1} {dish.name}
                     </Text>
-                    <Text style={[styles.barAmount, { color: theme.brandGold }]}>
-                      {dish.qty} meals (R {dish.revenue.toFixed(2)})
+                    <Text style={[styles.barAmount, { color: theme.textPrimary }]}>
+                      {dish.meals} meal(s) · {rand(dish.revenue)}
                     </Text>
                   </View>
                   <View style={[styles.barTrack, { backgroundColor: theme.chipBg }]}>
                     <View
-                      style={[
-                        styles.barFill,
-                        {
-                          width: `${Math.min(100, Math.max(15, (dish.qty / (topDishes[0]?.qty || 1)) * 100))}%`,
-                          backgroundColor: theme.primary,
-                        },
-                      ]}
+                      style={[styles.barFill, { width: `${(dish.meals / topDishMeals) * 100}%`, backgroundColor: theme.primary }]}
                     />
                   </View>
+                  <Text style={{ fontSize: 11, color: dish.lowRatings + dish.complaints > 0 ? theme.error : theme.textSecondary }}>
+                    {dish.category}
+                    {dish.avgRating !== null ? ` · ★ ${dish.avgRating.toFixed(1)} from ${dish.ratedOrders}` : ' · not rated yet'}
+                    {dish.complaints > 0 ? ` · ${dish.complaints} complaint(s)` : ''}
+                  </Text>
                 </View>
               ))}
             </View>
+            {report.neverOrdered.length > 0 && (
+              <Text style={{ fontSize: 11, color: theme.textMuted, marginTop: 6 }}>
+                Not ordered in this period ({report.neverOrdered.length}):{' '}
+                {report.neverOrdered.slice(0, 8).map((d) => d.name).join(', ')}
+                {report.neverOrdered.length > 8 ? ` and ${report.neverOrdered.length - 8} more in the export` : ''}
+              </Text>
+            )}
           </View>
         </View>
       )}
@@ -388,21 +431,24 @@ export const AdminReportsTab: React.FC = () => {
           <View style={[styles.chartCard, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
             <Text style={[styles.chartHeading, { color: theme.textPrimary }]}>Customer Ratings</Text>
             <Text style={[styles.chartSub, { color: theme.textSecondary }]}>
-              {averageRating === null
-                ? `No ratings for deliveries in ${timeframe.toLowerCase()}. Customers rate a meal from the Orders screen once it is marked Delivered.`
-                : `Average ${averageRating.toFixed(1)} of 5 from ${ratedOrders.length} rated order(s), ${timeframe.toLowerCase()}. Ratings of 2 stars or less are highlighted.`}
+              {totals.avgRating === null
+                ? 'No ratings for these filters. Customers rate a meal from the Orders screen once it is marked Delivered.'
+                : `Average ${totals.avgRating.toFixed(1)} of 5 from ${totals.ratedOrders} rated order(s). Lowest first; 2 stars or less are highlighted.`}
             </Text>
 
-            {ratedOrders.length > 0 && (
+            {totals.ratedOrders > 0 && (
               <View style={[styles.barsList, { marginBottom: 12 }]}>
-                {starCounts.map(({ stars, count }) => (
+                {report.starCounts.map(({ stars, count }) => (
                   <View key={stars} style={styles.barLabelRow}>
-                    <Text style={{ width: 70, fontSize: 12, color: theme.brandGold }}>{'★'.repeat(stars)}</Text>
+                    <Text style={{ width: 70, fontSize: 12, color: theme.textPrimary }}>{'★'.repeat(stars)}</Text>
                     <View style={[styles.barTrack, { flex: 1, marginHorizontal: 8, backgroundColor: theme.chipBg }]}>
                       <View
                         style={[
                           styles.barFill,
-                          { width: `${(count / ratedOrders.length) * 100}%`, backgroundColor: stars <= 2 ? '#E53935' : theme.brandGold },
+                          {
+                            width: `${(count / totals.ratedOrders) * 100}%`,
+                            backgroundColor: stars <= 2 ? theme.error : theme.primary,
+                          },
                         ]}
                       />
                     </View>
@@ -413,30 +459,26 @@ export const AdminReportsTab: React.FC = () => {
             )}
 
             <View style={styles.barsList}>
-              {ratedOrders.map((o) => {
-                const stars = o.rating?.rating || 0;
-                const isLow = stars <= 2;
+              {report.ratedOrders.map((r) => {
+                const isLow = r.stars <= 2;
                 return (
                   <View
-                    key={o.id}
-                    style={[
-                      styles.barItem,
-                      isLow && { borderLeftWidth: 3, borderLeftColor: '#E53935', paddingLeft: 8 },
-                    ]}
+                    key={r.orderId}
+                    style={[styles.barItem, isLow && { borderLeftWidth: 3, borderLeftColor: theme.error, paddingLeft: 8 }]}
                   >
                     <View style={styles.barLabelRow}>
-                      <Text style={[styles.barName, { color: theme.textPrimary }]}>
-                        {o.customerName || 'Anonymised customer'}{o.companyName ? ` · ${o.companyName}` : ''}
+                      <Text style={[styles.barName, { color: theme.textPrimary, flex: 1 }]} numberOfLines={1}>
+                        {r.customer} · {r.company}
                       </Text>
-                      <Text style={[styles.barAmount, { color: isLow ? '#E53935' : theme.brandGold }]}>
-                        {'★'.repeat(stars)}{'☆'.repeat(5 - stars)} {stars}/5
+                      <Text style={[styles.barAmount, { color: isLow ? theme.error : theme.textPrimary }]}>
+                        {'★'.repeat(r.stars)}{'☆'.repeat(5 - r.stars)} {r.stars}/5
                       </Text>
                     </View>
                     <Text style={{ fontSize: 11, color: theme.textSecondary }}>
-                      {o.orderNumber} · {o.deliveryDateFormatted} · {o.items.map((i) => `${i.quantity}x ${i.menuItem.name}`).join(', ')}
+                      {r.orderNumber} · {r.deliveryDateFormatted} · {r.meals}
                     </Text>
-                    <Text style={{ fontSize: 12, color: o.rating?.feedback ? theme.textPrimary : theme.textMuted }}>
-                      {o.rating?.feedback ? `"${o.rating.feedback}"` : 'No comment left'}
+                    <Text style={{ fontSize: 12, color: r.feedback ? theme.textPrimary : theme.textMuted }}>
+                      {r.feedback ? `"${r.feedback}"` : 'No comment left'}
                     </Text>
                   </View>
                 );
@@ -451,9 +493,16 @@ export const AdminReportsTab: React.FC = () => {
           <View style={[styles.chartCard, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
             <Text style={[styles.chartHeading, { color: theme.textPrimary }]}>Customer Complaints</Text>
             <Text style={[styles.chartSub, { color: theme.textSecondary }]}>
-              {openComplaints} open · {complaints.length} in total. Customers send these from Profile, Report a Problem.
+              {openComplaints} open · {complaints.length} in total, all dates. Customers send these from Profile, Report a Problem.
               {isAdmin ? ' Contact the customer, then mark it resolved.' : ' Only an admin can mark one resolved.'}
             </Text>
+
+            {report.complaintsByCategory.length > 0 && (
+              <Text style={{ fontSize: 11, fontWeight: '600', color: theme.textPrimary }}>
+                Top issues, {report.periodLabel.toLowerCase()}:{' '}
+                {report.complaintsByCategory.map((c) => `${c.category} (${c.count})`).join(' · ')}
+              </Text>
+            )}
 
             <View style={{ flexDirection: 'row', gap: 6, marginBottom: 10 }}>
               {(['open', 'resolved', 'all'] as const).map((f) => (
@@ -533,30 +582,26 @@ export const AdminReportsTab: React.FC = () => {
         </View>
       )}
 
-      {/* 5. Tab Content: Kitchen */}
       {activeTab === 'kitchen' && (
         <View style={styles.tabContent}>
           <View style={[styles.chartCard, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
-            <Text style={[styles.chartHeading, { color: theme.textPrimary }]}>
-              7-Day Forward Demand Outlook
-            </Text>
+            <Text style={[styles.chartHeading, { color: theme.textPrimary }]}>7-Day Forward Demand</Text>
             <Text style={[styles.chartSub, { color: theme.textSecondary }]}>
-              Active committed orders per upcoming delivery slot
+              Meals still to deliver from today, {company ?? 'all companies'}. Not affected by the period.
             </Text>
-
+            {upcomingDemand.length === 0 && (
+              <Text style={{ fontSize: 12, color: theme.textMuted }}>Nothing scheduled in the next 7 days.</Text>
+            )}
             <View style={styles.barsList}>
               {upcomingDemand.map((item) => (
                 <View key={item.date} style={styles.barItem}>
                   <View style={styles.barLabelRow}>
-                    <Text style={[styles.barName, { color: theme.textPrimary }]}>📅 {item.date}</Text>
-                    <Text style={[styles.barAmount, { color: theme.primary }]}>{item.count} meals</Text>
+                    <Text style={[styles.barName, { color: theme.textPrimary }]}>{item.date}</Text>
+                    <Text style={[styles.barAmount, { color: theme.textPrimary }]}>{item.count} meals</Text>
                   </View>
                   <View style={[styles.barTrack, { backgroundColor: theme.chipBg }]}>
                     <View
-                      style={[
-                        styles.barFill,
-                        { width: `${Math.min(100, Math.max(10, item.count * 15))}%`, backgroundColor: '#059669' },
-                      ]}
+                      style={[styles.barFill, { width: `${(item.count / peakDemand) * 100}%`, backgroundColor: theme.primary }]}
                     />
                   </View>
                 </View>
@@ -564,31 +609,73 @@ export const AdminReportsTab: React.FC = () => {
             </View>
           </View>
 
-          {/* Fulfillment Reliability Card */}
           <View style={[styles.chartCard, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
-            <Text style={[styles.chartHeading, { color: theme.textPrimary }]}>
-              Delivery Fulfillment Rate
-            </Text>
+            <Text style={[styles.chartHeading, { color: theme.textPrimary }]}>Delivery Success</Text>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 8 }}>
-              <View style={[styles.rateCircle, { backgroundColor: 'rgba(67, 160, 71, 0.15)' }]}>
-                <Text style={{ fontSize: 20, fontWeight: '800', color: '#43A047' }}>
-                  {fulfilment === null ? '—' : `${fulfilment.toFixed(1)}%`}
+              <View style={[styles.rateCircle, { backgroundColor: theme.successSurface }]}>
+                <Text style={{ fontSize: 18, fontWeight: '800', color: theme.success }}>
+                  {totals.fulfilmentRate === null ? '—' : `${totals.fulfilmentRate.toFixed(0)}%`}
                 </Text>
               </View>
               <View style={{ flex: 1, gap: 3 }}>
                 <Text style={{ fontSize: 13, fontWeight: '700', color: theme.textPrimary }}>
-                  Delivered vs Reported Missing
+                  {totals.delivered} delivered · {totals.unfulfilled} reported not delivered
                 </Text>
                 <Text style={{ fontSize: 11, color: theme.textSecondary }}>
-                  {fulfilment === null
-                    ? 'No orders delivered or reported missing in this period yet.'
-                    : 'Delivered orders as a share of orders delivered or reported missing in this period.'}
+                  {totals.fulfilmentRate === null
+                    ? 'No orders delivered or reported missing for these filters yet.'
+                    : 'Delivered orders as a share of orders delivered or reported not delivered.'}
                 </Text>
               </View>
             </View>
           </View>
         </View>
       )}
+
+      {/* Filter picker, in the same style as the Orders tab */}
+      <Modal visible={picker !== null} transparent animationType="fade" onRequestClose={() => setOpenPicker(null)}>
+        <View style={styles.modalBackdrop}>
+          <BlurView intensity={Platform.OS === 'ios' ? 60 : 95} tint={isDark ? 'dark' : 'light'} style={StyleSheet.absoluteFill} />
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: theme.overlay }]} />
+          {picker && (
+            <View style={[styles.pickerCard, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder }]}>
+              <Text style={[styles.pickerTitle, { color: theme.textPrimary }]}>{picker.title}</Text>
+              <Text style={{ fontSize: 12, color: theme.textSecondary, marginBottom: 12 }}>{picker.sub}</Text>
+              <ScrollView style={{ maxHeight: 380 }} showsVerticalScrollIndicator={false}>
+                {picker.options.map((opt) => {
+                  const isSelected = picker.selected === opt.key;
+                  return (
+                    <TouchableOpacity
+                      key={opt.key}
+                      onPress={() => handlePick(opt.key)}
+                      style={[
+                        styles.pickerOption,
+                        {
+                          borderColor: isSelected ? theme.primary : theme.surfaceBorder,
+                          backgroundColor: isSelected ? theme.primaryMuted : theme.surface,
+                        },
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: isSelected }}
+                    >
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ fontSize: 14, fontWeight: '700', color: theme.textPrimary }}>{opt.label}</Text>
+                        {opt.hint ? (
+                          <Text style={{ fontSize: 11, color: theme.textSecondary, marginTop: 1 }}>{opt.hint}</Text>
+                        ) : null}
+                      </View>
+                      {isSelected && <Ionicons name="checkmark-circle" size={18} color={theme.primary} />}
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+              <TouchableOpacity onPress={() => setOpenPicker(null)} style={styles.pickerClose}>
+                <Text style={{ color: theme.textSecondary, fontWeight: '700' }}>Close</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+        </View>
+      </Modal>
     </ScrollView>
   );
 };
@@ -596,44 +683,94 @@ export const AdminReportsTab: React.FC = () => {
 const styles = StyleSheet.create({
   container: {
     padding: 16,
-    gap: 14,
+    gap: 12,
     paddingBottom: 40,
   },
-  topControls: {
+  filterRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  filterChip: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-  },
-  timeframePill: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 14,
+    gap: 6,
+    height: 38,
+    borderRadius: 10,
     borderWidth: 1,
+    paddingHorizontal: 12,
+  },
+  filterChipText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
   },
   exportBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 14,
+    gap: 6,
+    height: 38,
+    paddingHorizontal: 16,
+    borderRadius: 10,
   },
   exportBtnText: {
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  scopeRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: -4,
+  },
+  scopeText: {
+    flex: 1,
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  scopeClear: {
     fontSize: 11,
     fontWeight: '800',
+  },
+  kpiGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 12,
+  },
+  kpiCard: {
+    width: '48%',
+    flexGrow: 1,
+    borderRadius: 14,
+    borderWidth: 1,
+    padding: 14,
+    gap: 5,
+  },
+  kpiLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  kpiValue: {
+    fontSize: 19,
+    fontWeight: '800',
+    letterSpacing: -0.3,
+  },
+  kpiSub: {
+    fontSize: 11,
   },
   segmentTrack: {
     flexDirection: 'row',
     height: 40,
     borderRadius: 20,
     padding: 3,
+    marginTop: 4,
   },
   segmentBtn: {
     flex: 1,
     borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
+    paddingHorizontal: 2,
   },
   segmentBtnActive: {
     shadowColor: '#000',
@@ -648,28 +785,11 @@ const styles = StyleSheet.create({
   tabContent: {
     gap: 12,
   },
-  kpiRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  kpiCard: {
-    flex: 1,
-    borderRadius: 12,
+  timeframePill: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 14,
     borderWidth: 1,
-    padding: 14,
-    gap: 4,
-  },
-  kpiLabel: {
-    fontSize: 11,
-    fontWeight: '600',
-  },
-  kpiValue: {
-    fontSize: 18,
-    fontWeight: '800',
-  },
-  kpiSub: {
-    fontSize: 10,
-    fontWeight: '700',
   },
   chartCard: {
     borderRadius: 14,
@@ -696,10 +816,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
   },
   barName: {
     fontSize: 12,
     fontWeight: '600',
+    flexShrink: 1,
   },
   barAmount: {
     fontSize: 12,
@@ -720,5 +842,36 @@ const styles = StyleSheet.create({
     borderRadius: 30,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  modalBackdrop: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  pickerCard: {
+    width: '100%',
+    maxWidth: 420,
+    borderRadius: 18,
+    borderWidth: 1,
+    padding: 20,
+  },
+  pickerTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+  },
+  pickerOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 8,
+  },
+  pickerClose: {
+    alignItems: 'center',
+    paddingTop: 10,
   },
 });

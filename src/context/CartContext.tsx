@@ -51,7 +51,9 @@ import {
 } from '../services/supabaseDataService';
 import { setContactEmails } from '../services/contactEmails';
 import { CycleScheduleEntry, cycleWeekForDate, mondayOf } from '../utils/cycleWeek';
-import { formatDateISO, getNowInSAST } from '../utils/sastTime';
+import { formatDateISO, generateWeekdayOptions, getNowInSAST } from '../utils/sastTime';
+import { cartStorageKey, restoreSavedCart, serializeCart } from '../utils/savedCart';
+import { prefetchRemoteImages } from '../components/RemoteImage';
 
 const ORDER_HISTORY_STORAGE_KEY = '@kitchen_co_order_history_v3';
 const MENU_ITEMS_STORAGE_KEY = '@kitchen_co_menu_items_v3';
@@ -187,17 +189,76 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [unreadBroadcastCount, setUnreadBroadcastCount] = useState<number>(0);
   const [readBroadcastIds, setReadBroadcastIds] = useState<string[]>([]);
 
-  // The cart and the chosen delivery day belong to the signed-in person's session. When
-  // they sign out, or someone else signs in on the same device, both start empty again.
+  // The cart and the chosen delivery day belong to the signed-in person. On sign-out the
+  // screen empties, and another person on the same device never sees it. Each person's unpaid
+  // cart is saved on the device under their own id, so it is there again when they return,
+  // whether they closed the app or signed out and back in.
   const cartOwnerId = currentUser?.id ?? null;
-  const previousCartOwnerId = useRef<string | null>(cartOwnerId);
+  const previousCartOwnerId = useRef<string | null | undefined>(undefined);
+  // Whose saved cart has finished loading. Nothing is written back until then, so an empty
+  // cart on start-up can never overwrite the saved one.
+  const cartLoadedFor = useRef<string | null>(null);
   useEffect(() => {
+    const isFirstRun = previousCartOwnerId.current === undefined;
     if (previousCartOwnerId.current === cartOwnerId) return;
     previousCartOwnerId.current = cartOwnerId;
-    setCartItems([]);
-    setIsCartModalOpen(false);
-    resetSelectedDeliveryDate();
+    cartLoadedFor.current = null;
+    if (!isFirstRun) {
+      setCartItems([]);
+      setIsCartModalOpen(false);
+      resetSelectedDeliveryDate();
+    }
+    if (!cartOwnerId) return;
+
+    let alive = true;
+    (async () => {
+      let restored: CartItem[] = [];
+      try {
+        const [savedCart, savedMenu] = await Promise.all([
+          AsyncStorage.getItem(cartStorageKey(cartOwnerId)),
+          AsyncStorage.getItem(MENU_ITEMS_STORAGE_KEY),
+        ]);
+        let knownMenu: MenuItem[] = [];
+        try {
+          const parsedMenu = savedMenu ? JSON.parse(savedMenu) : [];
+          if (Array.isArray(parsedMenu)) knownMenu = parsedMenu;
+        } catch {
+          knownMenu = [];
+        }
+        restored = restoreSavedCart(savedCart, {
+          openDates: generateWeekdayOptions()
+            .filter((d) => d.isAvailable && !d.isLocked)
+            .map((d) => d.dateString),
+          menuItems: knownMenu,
+        });
+      } catch (e) {
+        console.warn('Error restoring the saved cart:', e);
+      }
+      if (!alive) return;
+      // Anything added while the saved cart was loading is kept alongside it.
+      setCartItems((current) => [...restored.filter((r) => !current.some((c) => c.id === r.id)), ...current]);
+      cartLoadedFor.current = cartOwnerId;
+    })();
+    return () => {
+      alive = false;
+    };
   }, [cartOwnerId]);
+
+  // Category pictures are fetched as soon as the menu is known and kept on the device, so
+  // they are already there when the menu, a dish or an order is opened.
+  const categoryImageKey = categories.map((c) => c.heroImage).join('|');
+  useEffect(() => {
+    if (!cartOwnerId) return;
+    prefetchRemoteImages(categories.map((c) => c.heroImage), 'banner');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [categoryImageKey, cartOwnerId]);
+
+  useEffect(() => {
+    if (!cartOwnerId || cartLoadedFor.current !== cartOwnerId) return;
+    const key = cartStorageKey(cartOwnerId);
+    const write = cartItems.length > 0 ? AsyncStorage.setItem(key, serializeCart(cartItems)) : AsyncStorage.removeItem(key);
+    write.catch(() => {});
+  }, [cartItems, cartOwnerId]);
 
   const ensureCorporateAccountsLoaded = async (force = false) => {
     if ((corporateAccounts.length > 0 && !force) || !isSupabaseConfigured()) return;

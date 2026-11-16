@@ -49,13 +49,52 @@ export function initialsFor(name?: string, email?: string): string {
   return letters.toUpperCase();
 }
 
+// Signed links already issued, kept for the life of the app session. Asking for a fresh link on
+// every screen visit cost a network round trip and, because each new link is a different
+// address, also defeated the phone's and the browser's image cache: the photo was downloaded
+// again and the circle stayed empty meanwhile.
+const signedLinks = new Map<string, { url: string; expiresAt: number }>();
+const pendingLinks = new Map<string, Promise<string | undefined>>();
+const RENEW_BEFORE_MS = 60 * 60 * 1000;
+
+/** The link if it is already known, with no waiting. Lets a photo show on the first frame. */
+export function cachedAvatarUri(avatar?: string): string | undefined {
+  if (!avatar || avatar === AVATAR_REMOVED) return undefined;
+  if (isGooglePhoto(avatar)) return sizedGooglePhoto(avatar);
+  const known = signedLinks.get(avatar);
+  return known && known.expiresAt - Date.now() > RENEW_BEFORE_MS ? known.url : undefined;
+}
+
+/** Forgets issued links, for sign-out and tests. */
+export function clearAvatarLinkCache(): void {
+  signedLinks.clear();
+  pendingLinks.clear();
+}
+
 /** A link the Image component can load, or undefined when there is no photo. */
 export async function resolveAvatarUri(avatar?: string): Promise<string | undefined> {
   if (!avatar || avatar === AVATAR_REMOVED) return undefined;
-  if (isGooglePhoto(avatar)) return sizedGooglePhoto(avatar);
+  const cached = cachedAvatarUri(avatar);
+  if (cached) return cached;
   if (!isStoredAvatar(avatar) || !isSupabaseConfigured()) return undefined;
-  const { data, error } = await supabase.storage.from(AVATAR_BUCKET).createSignedUrl(avatar, SIGNED_LINK_SECONDS);
-  return error ? undefined : data?.signedUrl;
+
+  // Several avatars for the same person on one screen share a single request.
+  const inFlight = pendingLinks.get(avatar);
+  if (inFlight) return inFlight;
+  const request = (async () => {
+    try {
+      const { data, error } = await supabase.storage.from(AVATAR_BUCKET).createSignedUrl(avatar, SIGNED_LINK_SECONDS);
+      if (error || !data?.signedUrl) return undefined;
+      signedLinks.set(avatar, { url: data.signedUrl, expiresAt: Date.now() + SIGNED_LINK_SECONDS * 1000 });
+      return data.signedUrl;
+    } catch {
+      return undefined;
+    } finally {
+      pendingLinks.delete(avatar);
+    }
+  })();
+  pendingLinks.set(avatar, request);
+  return request;
 }
 
 export type AvatarUploadResult =
