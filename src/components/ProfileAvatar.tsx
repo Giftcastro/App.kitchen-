@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Image, StyleSheet, Text, View, ViewStyle } from 'react-native';
+import { StyleSheet, Text, View, ViewStyle } from 'react-native';
+import { RemoteImage } from './RemoteImage';
 import { useTheme } from '../theme/ThemeContext';
-import { initialsFor, resolveAvatarUri } from '../services/avatars';
+import { cachedAvatarUri, initialsFor, resolveAvatarUri } from '../services/avatars';
 
 interface ProfileAvatarProps {
   avatarUrl?: string;
@@ -14,13 +15,15 @@ interface ProfileAvatarProps {
 /** The customer's photo, or their initials when there is none or it fails to load. */
 export const ProfileAvatar: React.FC<ProfileAvatarProps> = ({ avatarUrl, name, email, size = 68, style }) => {
   const { theme } = useTheme();
-  const [uri, setUri] = useState<string | undefined>();
+  // A link already issued this session is used on the first frame, so returning to a screen
+  // shows the photo at once instead of an empty circle.
+  const [uri, setUri] = useState<string | undefined>(() => cachedAvatarUri(avatarUrl));
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     let alive = true;
     setFailed(false);
-    setUri(undefined);
+    setUri(cachedAvatarUri(avatarUrl));
     resolveAvatarUri(avatarUrl).then((resolved) => {
       if (alive) setUri(resolved);
     });
@@ -37,13 +40,7 @@ export const ProfileAvatar: React.FC<ProfileAvatarProps> = ({ avatarUrl, name, e
       style={[styles.base, circle, { backgroundColor: theme.primaryMuted }, style]}
     >
       {uri && !failed ? (
-        <Image
-          testID="profile-avatar-image"
-          source={{ uri }}
-          style={circle}
-          resizeMode="cover"
-          onError={() => setFailed(true)}
-        />
+        <RemoteImage testID="profile-avatar-image" uri={uri} style={circle} onError={() => setFailed(true)} />
       ) : (
         <Text testID="profile-avatar-initials" style={[styles.initials, { color: theme.primary, fontSize: size * 0.36 }]}>
           {initialsFor(name, email)}

@@ -346,6 +346,7 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
       <AllergyModal
         visible={isAllergyModalVisible}
         dish={selectedDishForModal}
+        heroImage={allCategories.find((c) => c.id === selectedDishForModal?.categoryId)?.heroImage}
         selectedDateOption={selectedDateOption}
         selectedDateFormatted={selectedDateOption?.fullFormattedDate || selectedDate}
         availableDates={deliveryDates}
@@ -359,7 +360,10 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
         }}
         onOpenDateSelector={() => {
           setIsAllergyModalVisible(false);
-          setIsDateModalVisible(true);
+          // iOS must finish closing one Modal before it can open the next; opening both in the
+          // same moment leaves the screen unresponsive.
+          if (Platform.OS === 'ios') setTimeout(() => setIsDateModalVisible(true), 450);
+          else setIsDateModalVisible(true);
         }}
       />
 

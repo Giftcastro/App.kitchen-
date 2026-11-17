@@ -3,10 +3,9 @@ import {
   View,
   Text,
   StyleSheet,
-  FlatList,
+  SectionList,
   TouchableOpacity,
   TextInput,
-  Image,
   Alert,
   Modal,
   ScrollView,
@@ -22,6 +21,8 @@ import { EIGHT_WEEK_CYCLE_DATA, INITIAL_CYCLE_WEEKS, getCategoryHeroImage } from
 import { addWeeks, formatMondayLabel, mondayOf, nextOverrideMonday } from '../../utils/cycleWeek';
 import { chefsChoiceCategories } from '../../utils/chefsChoice';
 import { formatDateISO, getNowInSAST } from '../../utils/sastTime';
+import { imageUrlProblem } from '../../utils/imageUrl';
+import { RemoteImage } from '../RemoteImage';
 
 const saveOrWarn = async <T,>(save: () => Promise<T>): Promise<T | null> => {
   try {
@@ -83,6 +84,8 @@ export const AdminMenuTab: React.FC = () => {
   const [editingCat, setEditingCat] = useState<MenuCategory | null>(null);
   const [catNameInput, setCatNameInput] = useState<string>('');
   const [catHeroUrlInput, setCatHeroUrlInput] = useState<string>('');
+  // The link whose preview failed to load, so a broken image is never saved.
+  const [catPreviewFailedUrl, setCatPreviewFailedUrl] = useState<string | null>(null);
 
   // 8-Week Cycle scheduling & editing states
   const [browsingWeekNumber, setBrowsingWeekNumber] = useState<number>(activeCycleWeekNumber || 1);
@@ -108,7 +111,9 @@ export const AdminMenuTab: React.FC = () => {
   const DIETARY_OPTIONS = ['Halaal', 'Vegetarian', 'Vegan', 'Gluten-Free', 'High-Protein', 'Dairy-Free'];
 
   const standardCategories = useMemo(() => {
-    return categories.filter((c) => c.menuType === 'standard');
+    return categories
+      .filter((c) => c.menuType === 'standard')
+      .sort((a, b) => a.displayOrder - b.displayOrder);
   }, [categories]);
 
   // Filtered static menu items
@@ -123,6 +128,22 @@ export const AdminMenuTab: React.FC = () => {
       return matchCat && matchQuery;
     });
   }, [localItems, selectedCategory, searchQuery]);
+
+  // One section per category, in customer menu order: its image, then its dishes. While
+  // searching, categories with no match are left out; otherwise an empty category still
+  // shows, so its image can be set before its first dish is added.
+  const catalogSections = useMemo(() => {
+    const isSearching = searchQuery.trim().length > 0;
+    const shown = standardCategories.filter((c) => selectedCategory === 'all' || c.id === selectedCategory);
+    const sections: { category: MenuCategory | null; data: MenuItem[] }[] = shown
+      .map((category) => ({ category, data: filteredItems.filter((i) => i.categoryId === category.id) }))
+      .filter((section) => section.data.length > 0 || !isSearching);
+
+    const knownIds = new Set(standardCategories.map((c) => c.id));
+    const orphans = filteredItems.filter((i) => !knownIds.has(i.categoryId));
+    if (orphans.length > 0) sections.push({ category: null, data: orphans });
+    return sections;
+  }, [standardCategories, selectedCategory, filteredItems, searchQuery]);
 
   // Open Create Dish Modal
   const handleOpenCreateDish = () => {
@@ -262,6 +283,7 @@ export const AdminMenuTab: React.FC = () => {
 
   // Open Category Create / Edit Modal
   const handleOpenCatModal = (cat?: MenuCategory) => {
+    setCatPreviewFailedUrl(null);
     if (cat) {
       setEditingCat(cat);
       setCatNameInput(cat.name);
@@ -279,12 +301,25 @@ export const AdminMenuTab: React.FC = () => {
       Alert.alert('Invalid Category', 'Category name is required.');
       return;
     }
+    const newImageUrl = catHeroUrlInput.trim();
+    // An unchanged image is left alone, so an older link is never the reason a rename fails.
+    if (newImageUrl && newImageUrl !== (editingCat?.heroImage || '')) {
+      const problem = imageUrlProblem(newImageUrl);
+      if (problem) {
+        Alert.alert('Image Link Not Accepted', problem);
+        return;
+      }
+      if (catPreviewFailedUrl === newImageUrl) {
+        Alert.alert('Image Did Not Load', 'That link did not show an image. Check it opens a picture, then try again.');
+        return;
+      }
+    }
     setIsCatModalOpen(false);
     if (editingCat) {
       const saved = await saveOrWarn(async () => {
         await updateCategory(editingCat.id, {
           name: catNameInput.trim(),
-          heroImage: catHeroUrlInput.trim() || editingCat.heroImage,
+          heroImage: newImageUrl || editingCat.heroImage,
         });
         return true;
       });
@@ -296,7 +331,7 @@ export const AdminMenuTab: React.FC = () => {
         addCategory({
           name: catNameInput.trim(),
           slug,
-          heroImage: catHeroUrlInput.trim() || getCategoryHeroImage(undefined, catNameInput.trim()),
+          heroImage: newImageUrl || getCategoryHeroImage(undefined, catNameInput.trim()),
           menuType: 'standard',
           displayOrder: categories.length + 1,
           isActive: true,
@@ -516,22 +551,31 @@ export const AdminMenuTab: React.FC = () => {
             </TouchableOpacity>
           </View>
 
-          {/* Category Filter Pills + Add/Edit Category */}
+          {/* Category filter. "All Categories" stays put while the rest scroll beside it,
+              the same as "All" on the customer menu. */}
           <View style={styles.categoriesRow}>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, alignItems: 'center' }}>
-              <TouchableOpacity
-                onPress={() => setSelectedCategory('all')}
-                style={[
-                  styles.categoryPill,
-                  selectedCategory === 'all'
-                    ? { backgroundColor: theme.primary, borderColor: theme.primary }
-                    : { backgroundColor: theme.surface, borderColor: theme.surfaceBorder },
-                ]}
-              >
-                <Text style={{ fontSize: 11, fontWeight: '700', color: selectedCategory === 'all' ? theme.textInverse : theme.textPrimary }}>
-                  All Categories
-                </Text>
-              </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => setSelectedCategory('all')}
+              style={[
+                styles.categoryPill,
+                selectedCategory === 'all'
+                  ? { backgroundColor: theme.primary, borderColor: theme.primary }
+                  : { backgroundColor: theme.surface, borderColor: theme.surfaceBorder },
+              ]}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: selectedCategory === 'all' }}
+            >
+              <Text style={{ fontSize: 11, fontWeight: '700', color: selectedCategory === 'all' ? theme.textInverse : theme.textPrimary }}>
+                All Categories
+              </Text>
+            </TouchableOpacity>
+            <View style={[styles.categoriesDivider, { backgroundColor: theme.surfaceBorder }]} />
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={{ flex: 1 }}
+              contentContainerStyle={{ gap: 8, alignItems: 'center', paddingRight: 16 }}
+            >
               {standardCategories.map((cat) => (
                 <TouchableOpacity
                   key={cat.id}
@@ -543,24 +587,14 @@ export const AdminMenuTab: React.FC = () => {
                       ? { backgroundColor: theme.primary, borderColor: theme.primary }
                       : { backgroundColor: theme.surface, borderColor: theme.surfaceBorder },
                   ]}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: selectedCategory === cat.id }}
                 >
                   <Text style={{ fontSize: 11, fontWeight: '700', color: selectedCategory === cat.id ? theme.textInverse : theme.textPrimary }}>
                     {cat.name}
                   </Text>
                 </TouchableOpacity>
               ))}
-              {selectedCategory !== 'all' && (
-                <TouchableOpacity
-                  onPress={() => {
-                    const activeCat = standardCategories.find((c) => c.id === selectedCategory);
-                    if (activeCat) handleOpenCatModal(activeCat);
-                  }}
-                  style={[styles.categoryPill, { backgroundColor: theme.primaryMuted, borderColor: theme.primary, flexDirection: 'row', alignItems: 'center', gap: 4 }]}
-                >
-                  <Ionicons name="pencil" size={11} color={theme.primary} />
-                  <Text style={{ fontSize: 11, fontWeight: '700', color: theme.primary }}>Edit Category</Text>
-                </TouchableOpacity>
-              )}
               <TouchableOpacity
                 onPress={() => handleOpenCatModal()}
                 style={[styles.categoryPill, { backgroundColor: theme.surface, borderColor: theme.brandGold, flexDirection: 'row', alignItems: 'center', gap: 4 }]}
@@ -571,23 +605,73 @@ export const AdminMenuTab: React.FC = () => {
             </ScrollView>
           </View>
 
-          {/* Static Dishes List */}
-          <FlatList
-            data={filteredItems}
+          {/* Each category: its image, as customers see it, then its dishes */}
+          <SectionList
+            sections={catalogSections}
             keyExtractor={(item) => item.id}
             contentContainerStyle={styles.listContainer}
+            stickySectionHeadersEnabled={false}
+            ListEmptyComponent={
+              <View style={{ alignItems: 'center', paddingVertical: 40, gap: 8 }}>
+                <Ionicons name="restaurant-outline" size={36} color={theme.textMuted} />
+                <Text style={{ fontSize: 13, color: theme.textMuted, textAlign: 'center' }}>
+                  {searchQuery.trim() ? `No dishes match "${searchQuery.trim()}".` : 'No categories yet. Add one to start the menu.'}
+                </Text>
+              </View>
+            }
+            renderSectionHeader={({ section }) => {
+              const cat = section.category;
+              if (!cat) {
+                return (
+                  <Text style={[styles.orphanHeading, { color: theme.textSecondary }]}>
+                    Dishes without a category
+                  </Text>
+                );
+              }
+              const liveCount = section.data.filter((i) => i.isAvailable !== false).length;
+              return (
+                <View style={styles.catBannerWrap}>
+                  <RemoteImage
+                    uri={cat.heroImage}
+                    size="banner"
+                    style={[styles.catBanner, { backgroundColor: theme.chipBg }]}
+                    imageStyle={styles.catBannerImage}
+                  >
+                    <TouchableOpacity
+                      activeOpacity={0.85}
+                      onPress={() => handleOpenCatModal(cat)}
+                      style={styles.catBannerEditBtn}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Change the image or name of ${cat.name}`}
+                    >
+                      <Ionicons name="image-outline" size={13} color="#FFFFFF" />
+                      <Text style={styles.catBannerEditText}>Change Image</Text>
+                    </TouchableOpacity>
+                    <View style={styles.catBannerOverlay}>
+                      <Text style={styles.catBannerTitle} numberOfLines={1}>
+                        {cat.name}
+                      </Text>
+                      <Text style={styles.catBannerMeta}>
+                        {liveCount} in stock
+                        {section.data.length - liveCount > 0 ? ` · ${section.data.length - liveCount} sold out` : ''}
+                        {cat.isActive === false ? ' · hidden from customers' : ''}
+                      </Text>
+                    </View>
+                  </RemoteImage>
+                </View>
+              );
+            }}
+            renderSectionFooter={({ section }) =>
+              section.data.length === 0 ? (
+                <Text style={{ fontSize: 12, color: theme.textMuted, paddingVertical: 4 }}>
+                  No dishes in this category yet. Use Add Dish to create one.
+                </Text>
+              ) : null
+            }
             renderItem={({ item }) => {
               const isAvailable = item.isAvailable !== false;
-              const matchedCat = categories.find((c) => c.id === item.categoryId);
-              const thumbUrl =
-                matchedCat?.heroImage ||
-                getCategoryHeroImage(item.categoryId, item.categoryName || matchedCat?.name, item.name);
               return (
                 <View style={[styles.dishCard, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
-                  <Image
-                    source={{ uri: thumbUrl }}
-                    style={styles.dishThumbnail}
-                  />
                   <View style={styles.dishInfo}>
                     <View style={styles.dishTopRow}>
                       <Text style={[styles.dishName, { color: theme.textPrimary }]}>{item.name}</Text>
@@ -605,13 +689,11 @@ export const AdminMenuTab: React.FC = () => {
                       </TouchableOpacity>
                     </View>
 
-                    <Text style={[styles.dishCategoryTag, { color: theme.brandGold }]}>
-                      {item.categoryName || matchedCat?.name || 'Standard Menu'}
-                    </Text>
-
-                    <Text style={[styles.dishDesc, { color: theme.textSecondary }]} numberOfLines={2}>
-                      {item.description}
-                    </Text>
+                    {item.description ? (
+                      <Text style={[styles.dishDesc, { color: theme.textSecondary }]} numberOfLines={2}>
+                        {item.description}
+                      </Text>
+                    ) : null}
 
                     <View style={styles.dishBottomRow}>
                       <Text style={[styles.dishPrice, { color: theme.primary }]}>
@@ -693,7 +775,7 @@ export const AdminMenuTab: React.FC = () => {
                   onPress={() => handleOpenCatModal(cat)}
                   style={[styles.sectionRow, { borderColor: theme.surfaceBorder }]}
                 >
-                  <Image source={{ uri: cat.heroImage }} style={styles.sectionThumb} />
+                  <RemoteImage uri={cat.heroImage} size="thumb" style={styles.sectionThumb} />
                   <Text style={[styles.sectionName, { color: theme.textPrimary }]} numberOfLines={1}>
                     {cat.name}
                   </Text>
@@ -1163,15 +1245,64 @@ export const AdminMenuTab: React.FC = () => {
               </View>
 
               <View style={styles.inputGroup}>
-                <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Hero Image URL (Optional):</Text>
+                <Text style={[styles.inputLabel, { color: theme.brandGold }]}>Category Image Link:</Text>
                 <TextInput
                   value={catHeroUrlInput}
-                  onChangeText={setCatHeroUrlInput}
-                  placeholder="https://images.unsplash.com/..."
+                  onChangeText={(text) => {
+                    setCatHeroUrlInput(text);
+                    setCatPreviewFailedUrl(null);
+                  }}
+                  placeholder="https://..."
                   placeholderTextColor={theme.textMuted}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  keyboardType="url"
                   style={[styles.inputField, { backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.surfaceBorder }]}
                 />
+                <Text style={{ fontSize: 10.5, lineHeight: 15, color: theme.textMuted }}>
+                  Paste a link to a wide photo, starting with https://. Customers see it above this
+                  category&apos;s dishes.
+                </Text>
               </View>
+
+              {/* Live preview, so the image is checked before it is saved */}
+              {(() => {
+                const typed = catHeroUrlInput.trim();
+                if (!typed) return null;
+                const unchanged = typed === (editingCat?.heroImage || '');
+                const problem = unchanged ? null : imageUrlProblem(typed);
+                const failed = catPreviewFailedUrl === typed;
+                if (problem || failed) {
+                  return (
+                    <View style={[styles.catPreviewNote, { backgroundColor: theme.errorSurface, borderColor: theme.errorBorder }]}>
+                      <Ionicons name="alert-circle-outline" size={15} color={theme.error} />
+                      <Text style={{ flex: 1, fontSize: 11.5, color: theme.error }}>
+                        {problem || 'That link did not show an image.'}
+                      </Text>
+                    </View>
+                  );
+                }
+                return (
+                  <View style={styles.inputGroup}>
+                    <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>
+                      {unchanged ? 'Current image:' : 'Preview:'}
+                    </Text>
+                    {/* Loaded exactly as typed, so the preview proves this very link works. */}
+                    <RemoteImage
+                      uri={typed}
+                      onError={() => setCatPreviewFailedUrl(typed)}
+                      style={[styles.catPreview, { backgroundColor: theme.chipBg }]}
+                      imageStyle={styles.catBannerImage}
+                    >
+                      <View style={styles.catBannerOverlay}>
+                        <Text style={styles.catBannerTitle} numberOfLines={1}>
+                          {catNameInput.trim() || 'Category name'}
+                        </Text>
+                      </View>
+                    </RemoteImage>
+                  </View>
+                );
+              })()}
             </View>
 
             <View style={styles.modalBtnRow}>
@@ -1306,8 +1437,81 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
   categoriesRow: {
-    paddingHorizontal: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingLeft: 16,
     marginBottom: 10,
+  },
+  categoriesDivider: {
+    width: 1,
+    height: 22,
+    marginHorizontal: 8,
+  },
+  catBannerWrap: {
+    marginTop: 8,
+    borderRadius: 14,
+    overflow: 'hidden',
+  },
+  catBanner: {
+    height: 112,
+    justifyContent: 'space-between',
+  },
+  catBannerImage: {
+    borderRadius: 14,
+  },
+  catBannerEditBtn: {
+    alignSelf: 'flex-end',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    margin: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 14,
+    backgroundColor: 'rgba(0, 0, 0, 0.7)',
+  },
+  catBannerEditText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  catBannerOverlay: {
+    backgroundColor: 'rgba(0, 0, 0, 0.62)',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  catBannerTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    letterSpacing: 0.4,
+    textTransform: 'uppercase',
+  },
+  catBannerMeta: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: 'rgba(255, 255, 255, 0.85)',
+    marginTop: 1,
+  },
+  catPreview: {
+    height: 96,
+    borderRadius: 14,
+    overflow: 'hidden',
+    justifyContent: 'flex-end',
+  },
+  catPreviewNote: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    padding: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  orphanHeading: {
+    fontSize: 12,
+    fontWeight: '800',
+    textTransform: 'uppercase',
+    marginTop: 10,
   },
   categoryPill: {
     paddingHorizontal: 12,
@@ -1327,11 +1531,6 @@ const styles = StyleSheet.create({
     padding: 12,
     gap: 12,
   },
-  dishThumbnail: {
-    width: 70,
-    height: 70,
-    borderRadius: 10,
-  },
   dishInfo: {
     flex: 1,
     gap: 3,
@@ -1350,11 +1549,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 4,
-  },
-  dishCategoryTag: {
-    fontSize: 10,
-    fontWeight: '700',
-    textTransform: 'uppercase',
   },
   dishDesc: {
     fontSize: 11,

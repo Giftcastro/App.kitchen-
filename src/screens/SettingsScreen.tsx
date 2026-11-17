@@ -7,6 +7,7 @@ import { useAuth } from '../context/AuthContext';
 import { BrandTheme } from '../types';
 import { SubPageHeader } from '../components/SubPageHeader';
 import { PushStatus, getPushStatus, enablePush, disablePush } from '../services/pushNotifications';
+import { AppearanceModePicker } from '../components/AppearanceModePicker';
 
 interface SettingsScreenProps {
   onBack: () => void;
@@ -35,7 +36,7 @@ function pushNotice(status: PushStatus | null): string | null {
 
 /** App preferences, opened from Profile › Settings. */
 export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack }) => {
-  const { theme, isDark, setThemeMode, brandTheme, setBrandTheme, brandThemes } = useTheme();
+  const { theme, brandTheme, setBrandTheme, brandThemes } = useTheme();
   const { currentUser } = useAuth();
   const isStaff = currentUser?.role === 'admin' || currentUser?.role === 'chef';
 
@@ -119,14 +120,12 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack }) => {
 
         <Text style={[styles.sectionTitle, { color: theme.textSecondary }]}>APPEARANCE</Text>
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
-          <View style={styles.switchRow}>
-            <View style={styles.switchText}>
-              <Text style={[styles.switchTitle, { color: theme.textPrimary }]}>Dark Interface Mode</Text>
-              <Text style={[styles.switchSubtitle, { color: theme.textSecondary }]}>
-                Switch between high-contrast light and dark OLED themes
-              </Text>
-            </View>
-            <Switch value={isDark} onValueChange={(val) => setThemeMode(val ? 'dark' : 'light')} {...switchColors} />
+          <View>
+            <Text style={[styles.switchTitle, { color: theme.textPrimary }]}>Light or Dark</Text>
+            <Text style={[styles.switchSubtitle, { color: theme.textSecondary, marginBottom: 10 }]}>
+              Follow this device, or always use one
+            </Text>
+            <AppearanceModePicker />
           </View>
 
           <View style={[styles.divider, { backgroundColor: theme.surfaceBorder }]} />

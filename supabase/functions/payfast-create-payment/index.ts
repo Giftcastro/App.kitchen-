@@ -47,12 +47,29 @@ Deno.serve(async (req) => {
     return json({ error: safe ? error.message : 'Unable to start checkout' }, 400);
   }
 
+  // Where PayFast's "back" buttons send the browser. Phones use the kitchenco:// link via
+  // payfast-return. A web browser cannot open that link, so it returns to the web app
+  // instead, but only to an origin on the allowlist (localhost only while in sandbox),
+  // so this can never be used to redirect someone to another site. The return page
+  // proves nothing about payment; only payfast-itn marks orders paid.
+  const origin = req.headers.get('Origin') ?? '';
+  const webOrigins = (Deno.env.get('ALLOWED_ORIGIN') ?? '')
+    .split(',')
+    .map((o) => o.trim().replace(/\/+$/, ''))
+    .filter((o) => o && o !== '*');
+  const isLocalDev = /^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/.test(origin);
+  const webReturn = origin && (webOrigins.includes(origin) || (sandbox && isLocalDev)) ? origin : null;
+  const returnTo = (result: 'success' | 'cancel') =>
+    webReturn
+      ? `${webReturn}/payment-complete.html?result=${result}`
+      : `${supabaseUrl}/functions/v1/payfast-return?result=${result}`;
+
   const amount = Number(data.amount).toFixed(2);
   const pairs: Pair[] = [
     ['merchant_id', merchantId],
     ['merchant_key', merchantKey],
-    ['return_url', `${supabaseUrl}/functions/v1/payfast-return?result=success`],
-    ['cancel_url', `${supabaseUrl}/functions/v1/payfast-return?result=cancel`],
+    ['return_url', returnTo('success')],
+    ['cancel_url', returnTo('cancel')],
     ['notify_url', `${supabaseUrl}/functions/v1/payfast-itn`],
     ['email_address', data.email ?? ''],
     ['m_payment_id', data.intentId],
