@@ -6,28 +6,21 @@ import {
   MenuCategory,
   OrderHistoryItem,
   OrderStatus,
-  CycleWeekConfig,
-  CycleWeekPlan,
   CorporateAccount,
   AggregatedPrepItem,
   BatchSiteGroup,
   MenuAddOn,
-  CycleDayPlan,
   BroadcastNotification,
+  PersonalDiscount,
+  SelectedOption,
 } from '../types';
-import {
-  getDeliveryFeeForDistance,
-  EIGHT_WEEK_CYCLE_DATA,
-} from '../data/mockData';
+import { getDeliveryFeeForDistance } from '../data/mockData';
 import { useAuth } from './AuthContext';
 import { resetSelectedDeliveryDate } from '../hooks/useDeliveryCalendar';
 import { supabase, isSupabaseConfigured } from '../config/supabase';
 import {
   fetchCategoriesFromDb,
   fetchMenuItemsFromDb,
-  fetchCycleRotationsFromDb,
-  fetchCycleScheduleFromDb,
-  fetchAllCycleDayPlansFromDb,
   fetchUserOrdersFromDb,
   fetchAllOrdersFromDb,
   fetchCorporateAccountsFromDb,
@@ -40,26 +33,23 @@ import {
   adminArchiveMenuItemInDb,
   adminAddCategoryToDb,
   adminUpdateCategoryInDb,
-  updateCycleDayPlanInDb,
-  updateCycleRotationInDb,
-  setActiveCycleWeekInDb,
   fetchBroadcastMessagesFromDb,
   adminAddCompanyToDb,
   adminUpdateCompanyInDb,
   adminAddDomainToCompanyInDb,
   fetchContactEmailsFromDb,
+  fetchMyPersonalDiscountFromDb,
 } from '../services/supabaseDataService';
+import { computeMealDiscounts, shortDiscount } from '../utils/mealDiscounts';
+import { optionsKey, optionsPrice } from '../utils/menuOptions';
 import { setContactEmails } from '../services/contactEmails';
-import { CycleScheduleEntry, cycleWeekForDate, mondayOf } from '../utils/cycleWeek';
-import { formatDateISO, generateWeekdayOptions, getNowInSAST } from '../utils/sastTime';
+import { generateWeekdayOptions } from '../utils/sastTime';
 import { cartStorageKey, restoreSavedCart, serializeCart } from '../utils/savedCart';
 import { prefetchRemoteImages } from '../components/RemoteImage';
 
 const ORDER_HISTORY_STORAGE_KEY = '@kitchen_co_order_history_v3';
 const MENU_ITEMS_STORAGE_KEY = '@kitchen_co_menu_items_v3';
 const CATEGORIES_STORAGE_KEY = '@kitchen_co_categories_v3';
-const CYCLE_STORAGE_KEY = '@kitchen_co_cycles_v3';
-const CYCLE_PLANS_STORAGE_KEY = '@kitchen_co_cycle_plans_v3';
 const CORPORATE_STORAGE_KEY = '@kitchen_co_corporate_accounts_v3';
 const READ_BROADCASTS_STORAGE_KEY = '@kitchen_co_read_broadcasts_v3';
 
@@ -68,14 +58,7 @@ interface CartContextType {
   orderHistory: OrderHistoryItem[];
   menuItems: MenuItem[];
   categories: MenuCategory[];
-  cycleWeeks: CycleWeekConfig[];
-  cyclePlans: CycleWeekPlan[];
   corporateAccounts: CorporateAccount[];
-  /** Rotation week (1-8) of the current calendar week. */
-  activeCycleWeekNumber: number;
-  /** Rotation week (1-8) for any delivery date, following the schedule and overrides. */
-  getCycleWeekForDate: (dateString: string) => number;
-  isAdvanceCycleLocked: boolean;
   latestPlacedOrder: OrderHistoryItem | null;
   activeTrackerOrder: OrderHistoryItem | null;
   activeDateCartItems: (deliveryDate: string) => CartItem[];
@@ -85,7 +68,8 @@ interface CartContextType {
     allergyNotes?: string,
     deliveryDate?: string,
     size?: 'standard' | 'large',
-    selectedAddOns?: MenuAddOn[]
+    selectedAddOns?: MenuAddOn[],
+    selectedOptions?: SelectedOption[]
   ) => void;
   updateQuantity: (itemId: string, newQuantity: number) => void;
   removeItem: (itemId: string) => void;
@@ -100,7 +84,11 @@ interface CartContextType {
     discountType: 'percentage' | 'fixed_zar';
     discountValue: number;
     discountPercentage: number;
+    /** Everything off the meals: company discount + meal subsidy + personal discount. */
     discountZar: number;
+    companyDiscountZar: number;
+    mealSubsidyZar: number;
+    personalDiscountZar: number;
     discountedSubtotalZar: number;
     deliveryFee: number;
     vatAmount: number;
@@ -116,9 +104,21 @@ interface CartContextType {
     deliveryDates: string[];
     subtotalZar: number;
     discountZar: number;
+    companyDiscountZar: number;
+    mealSubsidyZar: number;
+    personalDiscountZar: number;
     deliveryFee: number;
     totalZar: number;
   };
+  /** The signed-in person's own discount (on top of their company's), or null. */
+  personalDiscount: PersonalDiscount | null;
+  /**
+   * Staff only: the company being previewed in Customer View ("Simulate Company"). A preview
+   * on this device only: it never changes the staff member's own profile, which stays at
+   * Your Kitchen Co's address.
+   */
+  previewCompanyId: string | null;
+  setPreviewCompanyId: (companyId: string | null) => void;
   completePaidCheckout: () => Promise<OrderHistoryItem | null>;
   submitOrderRating: (orderId: string, rating: number, feedback?: string) => Promise<void>;
   reportOrderNonDelivery: (orderId: string, reason?: string) => Promise<void>;
@@ -134,9 +134,6 @@ interface CartContextType {
   archiveMenuItem: (id: string) => Promise<void>;
   addCategory: (cat: Omit<MenuCategory, 'id'>) => Promise<MenuCategory>;
   updateCategory: (id: string, updates: Partial<MenuCategory>) => Promise<void>;
-  /** Admin override. Resolves to the Monday (YYYY-MM-DD) it takes effect. */
-  setActiveCycleWeek: (weekNumber: number) => Promise<string>;
-  toggleAdvanceCycleLock: () => Promise<void>;
   addCorporateAccount: (
     name: string,
     domain: string,
@@ -159,8 +156,6 @@ interface CartContextType {
     updates: Partial<CorporateAccount>
   ) => Promise<void>;
   addDomainToAccount: (accountId: string, domain: string) => Promise<void>;
-  updateCycleDayPlan: (weekNumber: number, dayName: string, updates: Partial<CycleDayPlan>) => Promise<void>;
-  updateCycleRotation: (weekNumber: number, updates: { title?: string; description?: string }) => Promise<void>;
   broadcastMessages: BroadcastNotification[];
   unreadBroadcastCount: number;
   /** Messages already seen in Kitchen Messages on this device. */
@@ -178,16 +173,34 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [orderHistory, setOrderHistory] = useState<OrderHistoryItem[]>([]);
   const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
   const [categories, setCategories] = useState<MenuCategory[]>([]);
-  const [cycleRotations, setCycleRotations] = useState<CycleWeekConfig[]>([]);
-  const [cycleSchedule, setCycleSchedule] = useState<CycleScheduleEntry[]>([]);
-  const [cyclePlans, setCyclePlans] = useState<CycleWeekPlan[]>(EIGHT_WEEK_CYCLE_DATA);
   const [corporateAccounts, setCorporateAccounts] = useState<CorporateAccount[]>([]);
-  const [isAdvanceCycleLocked, setIsAdvanceCycleLocked] = useState<boolean>(false);
   const [latestPlacedOrder, setLatestPlacedOrder] = useState<OrderHistoryItem | null>(null);
   const [isCartModalOpen, setIsCartModalOpen] = useState<boolean>(false);
   const [broadcastMessages, setBroadcastMessages] = useState<BroadcastNotification[]>([]);
   const [unreadBroadcastCount, setUnreadBroadcastCount] = useState<number>(0);
   const [readBroadcastIds, setReadBroadcastIds] = useState<string[]>([]);
+  const [personalDiscount, setPersonalDiscount] = useState<PersonalDiscount | null>(null);
+  const [previewCompanyId, setPreviewCompanyId] = useState<string | null>(null);
+  const isStaffAccount = currentUser?.role === 'admin' || currentUser?.role === 'chef';
+  // A preview belongs to one signed-in staff member and never outlives their session.
+  useEffect(() => {
+    setPreviewCompanyId(null);
+  }, [currentUser?.id]);
+
+  // The person's own discount. Reloaded on sign-in and whenever an admin changes it.
+  const personalDiscountUserId = currentUser?.id ?? null;
+  const reloadPersonalDiscount = useCallback(async () => {
+    if (!personalDiscountUserId) {
+      setPersonalDiscount(null);
+      return;
+    }
+    const found = await fetchMyPersonalDiscountFromDb(personalDiscountUserId);
+    setPersonalDiscount(found);
+  }, [personalDiscountUserId]);
+  useEffect(() => {
+    setPersonalDiscount(null);
+    reloadPersonalDiscount();
+  }, [reloadPersonalDiscount]);
 
   // The cart and the chosen delivery day belong to the signed-in person. On sign-out the
   // screen empties, and another person on the same device never sees it. Each person's unpaid
@@ -278,11 +291,10 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const loadPersistedData = async () => {
       try {
         // Fast parallel read from local cache so UI paints immediately
-        const [storedMenu, storedCats, storedCorporate, storedCyclePlans] = await Promise.all([
+        const [storedMenu, storedCats, storedCorporate] = await Promise.all([
           AsyncStorage.getItem(MENU_ITEMS_STORAGE_KEY),
           AsyncStorage.getItem(CATEGORIES_STORAGE_KEY),
           AsyncStorage.getItem(CORPORATE_STORAGE_KEY),
-          AsyncStorage.getItem(CYCLE_PLANS_STORAGE_KEY),
         ]);
 
         if (storedMenu) {
@@ -296,10 +308,6 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (storedCorporate) {
           const parsed = JSON.parse(storedCorporate);
           if (Array.isArray(parsed) && parsed.length > 0) setCorporateAccounts(parsed);
-        }
-        if (storedCyclePlans) {
-          const parsed = JSON.parse(storedCyclePlans);
-          if (Array.isArray(parsed) && parsed.length > 0) setCyclePlans(parsed);
         }
 
         // Security & Performance: Do NOT fire unauthenticated DB queries on the Sign-In screen
@@ -315,12 +323,9 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
               ? fetchAllOrdersFromDb()
               : fetchUserOrdersFromDb(currentUser.id);
 
-          const [dbCats, dbItems, dbCycles, dbSchedule, dbCyclePlans, dbCorps, dbOrders] = await Promise.all([
+          const [dbCats, dbItems, dbCorps, dbOrders] = await Promise.all([
             fetchCategoriesFromDb(),
             fetchMenuItemsFromDb(),
-            fetchCycleRotationsFromDb(),
-            fetchCycleScheduleFromDb(),
-            fetchAllCycleDayPlansFromDb(),
             fetchCorporateAccountsFromDb(),
             ordersPromise,
             refreshBroadcasts(),
@@ -334,12 +339,6 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
           if (dbItems.length > 0) {
             setMenuItems(dbItems);
             AsyncStorage.setItem(MENU_ITEMS_STORAGE_KEY, JSON.stringify(dbItems)).catch(() => {});
-          }
-          if (dbCycles.length > 0) setCycleRotations(dbCycles);
-          setCycleSchedule(dbSchedule);
-          if (dbCyclePlans.length > 0) {
-            setCyclePlans(dbCyclePlans);
-            AsyncStorage.setItem(CYCLE_PLANS_STORAGE_KEY, JSON.stringify(dbCyclePlans)).catch(() => {});
           }
           if (dbCorps.length > 0) {
             setCorporateAccounts(dbCorps);
@@ -359,19 +358,16 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const refreshBroadcasts = async () => {
     try {
       const allMsgs = await fetchBroadcastMessagesFromDb();
-      // The database already returns only a customer's own messages. Staff can
-      // read every message, so their customer-view inbox keeps only KitchenCo
-      // messages and those for the company they are previewing; personal
-      // messages stay in Admin > Notifications.
+      // The database already returns only a customer's own messages. Staff can read every
+      // message, so their customer-view inbox keeps messages to all customers and those for
+      // the company they are previewing; personal messages stay in Admin > Notifications.
       const isStaff = currentUser?.role === 'admin' || currentUser?.role === 'chef';
-      const previewCompany = (currentUser?.companyName || '').trim().toLowerCase();
+      const previewName = (corporateAccounts.find((c) => c.id === previewCompanyId)?.companyName || '').trim().toLowerCase();
       const relevant = isStaff
         ? allMsgs.filter(
             (msg) =>
               msg.channel === 'kitchenco' ||
-              (msg.channel === 'company' &&
-                Boolean(previewCompany) &&
-                msg.targetAudience.trim().toLowerCase() === previewCompany)
+              (msg.channel === 'company' && !!previewName && msg.targetAudience.trim().toLowerCase() === previewName)
           )
         : allMsgs;
       setBroadcastMessages(relevant);
@@ -385,6 +381,12 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       console.warn('Error refreshing broadcasts:', e);
     }
   };
+
+  // Previewing another company shows that company's messages straight away.
+  useEffect(() => {
+    if (isStaffAccount && currentUser?.id) refreshBroadcasts();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [previewCompanyId]);
 
   const markBroadcastsAsRead = async () => {
     try {
@@ -421,32 +423,6 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       )
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'cycle_rotations' },
-        async () => {
-          const freshCycles = await fetchCycleRotationsFromDb();
-          if (freshCycles.length > 0) setCycleRotations(freshCycles);
-        }
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'cycle_schedule' },
-        async () => {
-          setCycleSchedule(await fetchCycleScheduleFromDb());
-        }
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'cycle_day_plans' },
-        async () => {
-          const freshPlans = await fetchAllCycleDayPlansFromDb();
-          if (freshPlans.length > 0) {
-            setCyclePlans(freshPlans);
-            AsyncStorage.setItem(CYCLE_PLANS_STORAGE_KEY, JSON.stringify(freshPlans)).catch(() => {});
-          }
-        }
-      )
-      .on(
-        'postgres_changes',
         { event: '*', schema: 'public', table: 'orders' },
         async () => {
           const dbOrders =
@@ -471,6 +447,13 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
           await refreshBroadcasts();
         }
       )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'personal_discounts', filter: `user_id=eq.${currentUser.id}` },
+        async () => {
+          await reloadPersonalDiscount();
+        }
+      )
       .subscribe();
 
     return () => {
@@ -488,7 +471,8 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     allergyNotes?: string,
     deliveryDate?: string,
     size: 'standard' | 'large' = 'standard',
-    selectedAddOns: MenuAddOn[] = []
+    selectedAddOns: MenuAddOn[] = [],
+    selectedOptions: SelectedOption[] = []
   ) => {
     if (quantity <= 0 || !deliveryDate) return;
 
@@ -496,9 +480,11 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       ? menuItem.prices.large
       : (menuItem.prices?.standard || menuItem.price);
     const addOnsTotal = (selectedAddOns || []).reduce((sum, a) => sum + a.price, 0);
-    const unitPrice = basePrice + addOnsTotal;
+    // Choices such as the bread are part of the price and of what makes a line distinct.
+    const unitPrice = basePrice + addOnsTotal + optionsPrice(selectedOptions);
 
     const addOnsKey = (selectedAddOns || []).map((a) => a.name).sort().join('|');
+    const choicesKey = optionsKey(selectedOptions);
 
     setCartItems((prevItems) => {
       const existingIndex = prevItems.findIndex(
@@ -507,6 +493,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
           item.targetDeliveryDate === deliveryDate &&
           (item.size || 'standard') === size &&
           ((item.selectedAddOns || []).map((a) => a.name).sort().join('|') === addOnsKey) &&
+          optionsKey(item.selectedOptions) === choicesKey &&
           (item.allergyNotes || '').trim() === (allergyNotes || '').trim()
       );
 
@@ -528,6 +515,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         quantity,
         size,
         selectedAddOns: selectedAddOns.length > 0 ? selectedAddOns : undefined,
+        selectedOptions: selectedOptions.length > 0 ? selectedOptions : undefined,
         allergyNotes: allergyNotes?.trim() || undefined,
         targetDeliveryDate: deliveryDate,
         unitPrice,
@@ -577,9 +565,13 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const subtotalZar = items.reduce((sum, item) => sum + item.totalPrice, 0);
 
     // Calculate delivery fee based on corporate partner deliveryFeeMode ('free' | 'flat' | 'distance')
-    const userCompany = corporateAccounts.find(
-      (c) => c.id === currentUser?.companyId || c.companyName === currentUser?.companyName || c.domains.includes(currentUser?.email?.split('@')[1] || '')
-    ) || corporateAccounts[0];
+    // Customers can only read their own company. Staff can read all of them, so for staff
+    // only the company they are previewing counts, never the first in the list.
+    const userCompany = isStaffAccount
+      ? corporateAccounts.find((c) => c.id === previewCompanyId)
+      : corporateAccounts.find(
+          (c) => c.id === currentUser?.companyId || c.companyName === currentUser?.companyName || c.domains.includes(currentUser?.email?.split('@')[1] || '')
+        ) || corporateAccounts[0];
     const distanceKm = userCompany?.distanceKm !== undefined ? userCompany.distanceKm : 8.0;
     let deliveryFee = 0.0;
     if (itemCount > 0) {
@@ -592,26 +584,27 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     }
 
-    // Corporate discount per company (Percentage or Fixed Rands)
+    // Company discount, company meal subsidy and the person's own discount, exactly as
+    // checkout works them out (utils/mealDiscounts.ts mirrors migration v23).
     const discountType = userCompany?.discountType || 'percentage';
     const discountValue = userCompany?.discountValue !== undefined
       ? userCompany.discountValue
       : (userCompany?.discountPercentage || 0);
+    const meal = computeMealDiscounts(subtotalZar, userCompany, personalDiscount);
+    const discountZar = meal.totalDiscountZar;
 
-    let discountZar = 0;
-    if (discountType === 'fixed_zar') {
-      discountZar = Math.min(subtotalZar, Math.max(0, discountValue));
-    } else {
-      discountZar = (subtotalZar * Math.max(0, discountValue)) / 100;
-    }
+    const discountedSubtotalZar = meal.mealsAfterDiscountsZar;
+    const totalZar = Math.round((discountedSubtotalZar + deliveryFee) * 100) / 100;
+    const vatAmount = 0.0; // Prices include VAT (15%); nothing is added on top. See config/business.ts
 
-    const discountedSubtotalZar = Math.max(0, subtotalZar - discountZar);
-    const totalZar = discountedSubtotalZar + deliveryFee;
-    const vatAmount = 0.0; // Strictly zero VAT per client requirements
-
-    const discountLabel = discountType === 'fixed_zar'
-      ? `-R ${discountZar.toFixed(2)} (Fixed R${discountValue} Corporate Discount)`
-      : `-R ${discountZar.toFixed(2)} (${discountValue}% Corporate Discount)`;
+    const discountParts = [
+      meal.companyDiscountZar > 0 ? `${shortDiscount(discountType, discountValue)} company discount` : '',
+      meal.mealSubsidyZar > 0 ? 'company meal subsidy' : '',
+      meal.personalDiscountZar > 0 && personalDiscount
+        ? `${shortDiscount(personalDiscount.discountType, personalDiscount.discountValue)} personal discount`
+        : '',
+    ].filter(Boolean);
+    const discountLabel = `-R ${discountZar.toFixed(2)}${discountParts.length ? ` (${discountParts.join(' + ')})` : ''}`;
 
     return {
       itemCount,
@@ -620,6 +613,9 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       discountValue,
       discountPercentage: discountType === 'percentage' ? discountValue : 0,
       discountZar,
+      companyDiscountZar: meal.companyDiscountZar,
+      mealSubsidyZar: meal.mealSubsidyZar,
+      personalDiscountZar: meal.personalDiscountZar,
       discountedSubtotalZar,
       deliveryFee,
       vatAmount,
@@ -642,11 +638,24 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         acc.itemCount += day.itemCount;
         acc.subtotalZar += day.subtotalZar;
         acc.discountZar += day.discountZar;
+        acc.companyDiscountZar += day.companyDiscountZar;
+        acc.mealSubsidyZar += day.mealSubsidyZar;
+        acc.personalDiscountZar += day.personalDiscountZar;
         acc.deliveryFee += day.deliveryFee;
         acc.totalZar += day.totalZar;
         return acc;
       },
-      { itemCount: 0, deliveryDates, subtotalZar: 0, discountZar: 0, deliveryFee: 0, totalZar: 0 }
+      {
+        itemCount: 0,
+        deliveryDates,
+        subtotalZar: 0,
+        discountZar: 0,
+        companyDiscountZar: 0,
+        mealSubsidyZar: 0,
+        personalDiscountZar: 0,
+        deliveryFee: 0,
+        totalZar: 0,
+      }
     );
   };
 
@@ -952,22 +961,6 @@ const mustSave = async (saving: Promise<boolean>, what: string) => {
     await AsyncStorage.setItem(CATEGORIES_STORAGE_KEY, JSON.stringify(updated));
   };
 
-  const setActiveCycleWeek = async (weekNumber: number): Promise<string> => {
-    if (!isSupabaseConfigured()) {
-      const startsOn = mondayOf(formatDateISO(getNowInSAST()));
-      setCycleSchedule((prev) => [...prev.filter((e) => e.startsOn !== startsOn), { startsOn, weekNumber }]);
-      return startsOn;
-    }
-    const startsOn = await setActiveCycleWeekInDb(weekNumber);
-    if (!startsOn) throw new Error('The rotation week could not be changed. Please try again.');
-    setCycleSchedule(await fetchCycleScheduleFromDb());
-    return startsOn;
-  };
-
-  const toggleAdvanceCycleLock = async () => {
-    setIsAdvanceCycleLocked((prev) => !prev);
-  };
-
   const addCorporateAccount = async (
     name: string,
     domain: string,
@@ -1110,62 +1103,6 @@ const mustSave = async (saving: Promise<boolean>, what: string) => {
     await AsyncStorage.setItem(CORPORATE_STORAGE_KEY, JSON.stringify(updated));
   };
 
-  const updateCycleDayPlan = async (weekNumber: number, dayName: string, updates: Partial<CycleDayPlan>) => {
-    await mustSave(updateCycleDayPlanInDb(weekNumber, dayName, updates), 'The day plan');
-    const updatedPlans = cyclePlans.map((w) => {
-      if (w.week === weekNumber) {
-        return {
-          ...w,
-          days: w.days.map((d) => (d.day === dayName ? { ...d, ...updates } : d)),
-        };
-      }
-      return w;
-    });
-    setCyclePlans(updatedPlans);
-    await AsyncStorage.setItem(CYCLE_PLANS_STORAGE_KEY, JSON.stringify(updatedPlans));
-  };
-
-  const updateCycleRotation = async (weekNumber: number, updates: { title?: string; description?: string }) => {
-    await mustSave(updateCycleRotationInDb(weekNumber, updates), 'The week');
-    const updatedCycles = cycleRotations.map((w) => {
-      if (w.weekNumber === weekNumber) {
-        return {
-          ...w,
-          ...(updates.title !== undefined ? { title: updates.title } : {}),
-          ...(updates.description !== undefined ? { description: updates.description } : {}),
-        };
-      }
-      return w;
-    });
-    setCycleRotations(updatedCycles);
-    await AsyncStorage.setItem(CYCLE_STORAGE_KEY, JSON.stringify(updatedCycles));
-  };
-
-  // The rotation. Without a schedule (offline, or before migration v17) the week marked
-  // active in cycle_rotations is treated as this week, as before.
-  const todaySast = formatDateISO(getNowInSAST());
-  const effectiveSchedule = useMemo<CycleScheduleEntry[]>(() => {
-    if (cycleSchedule.length > 0) return cycleSchedule;
-    const flagged = cycleRotations.find((w) => w.status === 'active_now')?.weekNumber ?? 1;
-    return [{ startsOn: mondayOf(todaySast), weekNumber: flagged }];
-  }, [cycleSchedule, cycleRotations, todaySast]);
-
-  const getCycleWeekForDate = useCallback(
-    (dateString: string) => cycleWeekForDate(effectiveSchedule, dateString),
-    [effectiveSchedule]
-  );
-  const activeCycleWeekNumber = cycleWeekForDate(effectiveSchedule, todaySast);
-
-  // Week statuses follow the calendar: this week is active, next week is up next.
-  const cycleWeeks = useMemo<CycleWeekConfig[]>(() => {
-    const nextWeek = cycleWeekForDate(effectiveSchedule, formatDateISO(new Date(getNowInSAST().getTime() + 7 * 86400000)));
-    return cycleRotations.map((w) => ({
-      ...w,
-      status:
-        w.weekNumber === activeCycleWeekNumber ? 'active_now' : w.weekNumber === nextWeek ? 'scheduled_next' : 'inactive',
-    }));
-  }, [cycleRotations, effectiveSchedule, activeCycleWeekNumber]);
-
   return (
     <CartContext.Provider
       value={{
@@ -1173,12 +1110,7 @@ const mustSave = async (saving: Promise<boolean>, what: string) => {
         orderHistory,
         menuItems,
         categories,
-        cycleWeeks,
-        cyclePlans,
         corporateAccounts,
-        activeCycleWeekNumber,
-        getCycleWeekForDate,
-        isAdvanceCycleLocked,
         latestPlacedOrder,
         activeTrackerOrder,
         activeDateCartItems,
@@ -1192,6 +1124,9 @@ const mustSave = async (saving: Promise<boolean>, what: string) => {
         closeCartModal,
         getActiveDateTotals,
         getCartTotals,
+        personalDiscount,
+        previewCompanyId,
+        setPreviewCompanyId,
         completePaidCheckout,
         submitOrderRating,
         reportOrderNonDelivery,
@@ -1205,15 +1140,11 @@ const mustSave = async (saving: Promise<boolean>, what: string) => {
         archiveMenuItem,
         addCategory,
         updateCategory,
-        setActiveCycleWeek,
-        toggleAdvanceCycleLock,
         addCorporateAccount,
         updateCorporateAccountDistance,
         updateCorporateAccountDiscount,
         updateCorporateAccountDetails,
         addDomainToAccount,
-        updateCycleDayPlan,
-        updateCycleRotation,
         broadcastMessages,
         unreadBroadcastCount,
         readBroadcastIds,

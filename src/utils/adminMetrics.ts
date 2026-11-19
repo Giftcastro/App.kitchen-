@@ -101,6 +101,32 @@ export function isInTimeframe(deliveryIso: string, timeframe: ReportTimeframe, t
   return deliveryIso >= monday && deliveryIso <= addDaysIso(monday, 6);
 }
 
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** True for a real calendar date written YYYY-MM-DD (rejects 2026-02-30). */
+export function isValidIsoDate(value: string): boolean {
+  if (!ISO_DATE.test(value)) return false;
+  const [y, m, d] = value.split('-').map(Number);
+  const date = new Date(Date.UTC(y, m - 1, d));
+  return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
+}
+
+/** Why a custom from/to delivery range cannot be used, or null when it is fine. */
+export function customRangeProblem(from: string, to: string, todayIso: string): string | null {
+  const start = from.trim();
+  const end = to.trim();
+  if (!start || !end) return 'Enter both a start date and an end date.';
+  if (!isValidIsoDate(start)) return `Start date "${start}" is not a real date. Use YYYY-MM-DD, e.g. ${todayIso}.`;
+  if (!isValidIsoDate(end)) return `End date "${end}" is not a real date. Use YYYY-MM-DD, e.g. ${todayIso}.`;
+  if (start > end) return 'The start date must be on or before the end date.';
+  if (start > todayIso) return 'The start date is in the future. Past orders run up to today.';
+  return null;
+}
+
+/** Inclusive YYYY-MM-DD range check. */
+export const isInDateRange = (deliveryIso: string, from: string, to: string): boolean =>
+  !!deliveryIso && deliveryIso >= from && deliveryIso <= to;
+
 /** Delivered as a percentage of orders that were delivered or reported missing. Null if neither. */
 export function fulfilmentRate(orders: Order[]): number | null {
   const delivered = orders.filter(isDelivered).length;

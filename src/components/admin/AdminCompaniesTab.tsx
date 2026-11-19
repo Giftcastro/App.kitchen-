@@ -16,7 +16,6 @@ import { BlurView } from 'expo-blur';
 import { useTheme } from '../../theme/ThemeContext';
 import { useCart } from '../../context/CartContext';
 import { CorporateAccount } from '../../types';
-import { sendBroadcastMessageToDb } from '../../services/supabaseDataService';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -125,6 +124,7 @@ export const AdminCompaniesTab: React.FC<AdminCompaniesTabProps> = ({ focusCompa
   const [billingEmailInput, setBillingEmailInput] = useState('');
   const [discountTypeInput, setDiscountTypeInput] = useState<'percentage' | 'fixed_zar' | 'none'>('percentage');
   const [discountValInput, setDiscountValInput] = useState('');
+  const [subsidyInput, setSubsidyInput] = useState('');
 
   // Delivery Fee Modal (with customizable Flat Fee)
   const [isDeliveryFeeModalOpen, setIsDeliveryFeeModalOpen] = useState(false);
@@ -149,6 +149,7 @@ export const AdminCompaniesTab: React.FC<AdminCompaniesTabProps> = ({ focusCompa
     setBillingEmailInput(company.billingEmail || '');
     setDiscountTypeInput(!company.discountValue ? 'none' : company.discountType === 'fixed_zar' ? 'fixed_zar' : 'percentage');
     setDiscountValInput(String(company.discountValue ?? 0));
+    setSubsidyInput(company.mealSubsidyAmount ? company.mealSubsidyAmount.toFixed(2) : '');
     setIsFinancialsModalOpen(true);
   };
 
@@ -168,6 +169,12 @@ export const AdminCompaniesTab: React.FC<AdminCompaniesTabProps> = ({ focusCompa
         return;
       }
     }
+    const subsidyText = subsidyInput.trim().replace(/^Rs*/i, '');
+    const subsidy = subsidyText === '' ? 0 : Number(subsidyText);
+    if (!Number.isFinite(subsidy) || subsidy < 0 || subsidy > 1000 || !/^d+(.d{1,2})?$/.test(subsidyText || '0')) {
+      Alert.alert('Check the Meal Subsidy', 'Enter a Rand amount from 0 to 1000 (for example 25 or 25.50), or leave it empty for none.');
+      return;
+    }
     const billing = billingEmailInput.trim();
     if (billing && !EMAIL_PATTERN.test(billing)) {
       Alert.alert('Check the Billing Email', 'Enter a valid email address, or leave it empty.');
@@ -177,13 +184,15 @@ export const AdminCompaniesTab: React.FC<AdminCompaniesTabProps> = ({ focusCompa
     const effectiveType = discountTypeInput === 'fixed_zar' ? 'fixed_zar' : 'percentage';
     const discountChanged =
       discountVal !== (editingCompany.discountValue || 0) ||
-      (discountVal > 0 && effectiveType !== (editingCompany.discountType || 'percentage'));
+      (discountVal > 0 && effectiveType !== (editingCompany.discountType || 'percentage')) ||
+      subsidy !== (editingCompany.mealSubsidyAmount || 0);
 
     setIsFinancialsModalOpen(false);
     const financialsSaved = await saveOrRestore(() =>
       updateCorporateAccountDetails(editingCompany.id, {
         discountType: effectiveType,
         discountValue: discountVal,
+        mealSubsidyAmount: subsidy,
         billingEmail: billing,
       })
     );
@@ -191,26 +200,24 @@ export const AdminCompaniesTab: React.FC<AdminCompaniesTabProps> = ({ focusCompa
     setCompanies((prev) =>
       prev.map((c) =>
         c.id === editingCompany.id
-          ? { ...c, discountType: effectiveType, discountValue: discountVal, billingEmail: billing }
+          ? { ...c, discountType: effectiveType, discountValue: discountVal, mealSubsidyAmount: subsidy, billingEmail: billing }
           : c
       )
     );
 
-    const discountSummary =
+    const discountParts = [
       discountVal === 0
-        ? 'no corporate discount'
+        ? ''
         : effectiveType === 'percentage'
         ? `${discountVal}% off the meals in each order`
-        : `R${discountVal.toFixed(2)} off the meals in each order`;
+        : `R${discountVal.toFixed(2)} off the meals in each order`,
+      subsidy > 0 ? `a meal subsidy of R${subsidy.toFixed(2)} towards the meals in each order` : '',
+    ].filter(Boolean);
+    const discountSummary = discountParts.length ? discountParts.join(' and ') : 'no company discount or meal subsidy';
 
-    if (discountChanged) {
-      await sendBroadcastMessageToDb(
-        'Your meal discount has changed',
-        `${editingCompany.companyName} now has ${discountSummary}. It applies automatically to new orders at checkout; orders already paid keep their price.`,
-        editingCompany.companyName
-      );
-      await refreshBroadcasts();
-    }
+    // The database tells the company's staff (in-app and push) whenever the discount or
+    // meal subsidy changes (migration v24), so it is never missed or sent twice.
+    if (discountChanged) await refreshBroadcasts();
 
     Alert.alert(
       'Saved',
@@ -523,6 +530,12 @@ export const AdminCompaniesTab: React.FC<AdminCompaniesTabProps> = ({ focusCompa
                       </Text>
                     </View>
                     <View style={styles.benefitCol}>
+                      <Text style={[styles.benefitLabel, { color: theme.textSecondary }]}>Meal Subsidy:</Text>
+                      <Text style={[styles.benefitValue, { color: theme.brandGold }]}>
+                        {company.mealSubsidyAmount ? `R${company.mealSubsidyAmount.toFixed(2)} / order` : 'None'}
+                      </Text>
+                    </View>
+                    <View style={styles.benefitCol}>
                       <Text style={[styles.benefitLabel, { color: theme.textSecondary }]}>Delivery Fee:</Text>
                       <Text style={[styles.benefitValue, { color: theme.textPrimary }]}>
                         {deliverySummary}
@@ -630,7 +643,7 @@ export const AdminCompaniesTab: React.FC<AdminCompaniesTabProps> = ({ focusCompa
             </Text>
 
             <Text style={[styles.modalSub, { color: theme.textMuted }]}>
-              The discount comes off the meals in each new order, not the delivery fee. Orders already paid keep their price.
+              The discount and the meal subsidy both come off the meals in each day's order (never the delivery fee), followed by any personal discount set under Users. Orders already paid keep their price.
             </Text>
 
             {/* Billing contact */}
@@ -688,6 +701,22 @@ export const AdminCompaniesTab: React.FC<AdminCompaniesTabProps> = ({ focusCompa
                 />
               </View>
             )}
+
+            {/* Meal subsidy: Rands the company pays towards each day's meals, on top of the discount */}
+            <View style={styles.inputGroup}>
+              <Text style={[styles.inputLabel, { color: theme.brandGold }]}>
+                Meal Subsidy per Order (R, optional):
+              </Text>
+              <TextInput
+                testID="meal-subsidy-input"
+                value={subsidyInput}
+                onChangeText={setSubsidyInput}
+                keyboardType="decimal-pad"
+                placeholder="0.00"
+                placeholderTextColor={theme.textMuted}
+                style={[styles.inputField, { backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.surfaceBorder }]}
+              />
+            </View>
 
             <View style={styles.modalBtnRow}>
               <TouchableOpacity

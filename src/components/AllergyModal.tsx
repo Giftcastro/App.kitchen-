@@ -13,7 +13,9 @@ import {
   Image,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { MenuItem, DeliveryDateOption, MenuAddOn } from '../types';
+import { MenuItem, DeliveryDateOption, MenuAddOn, SelectedOption } from '../types';
+import { useMenuOptions } from '../context/MenuOptionsContext';
+import { checkChoices, groupRuleText, optionsPrice, selectedOptionsFor, canBeOrderedWithOptions } from '../utils/menuOptions';
 import { useTheme } from '../theme/ThemeContext';
 import { typography } from '../theme';
 import {
@@ -42,7 +44,8 @@ interface AllergyModalProps {
     notes: string,
     size?: 'standard' | 'large',
     selectedAddOns?: MenuAddOn[],
-    dateAllocations?: { dateString: string; quantity: number }[]
+    dateAllocations?: { dateString: string; quantity: number }[],
+    selectedOptions?: SelectedOption[]
   ) => void;
   onNavigateToCheckout?: () => void;
   onOpenDateSelector?: () => void;
@@ -101,6 +104,17 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
   const [notes, setNotes] = useState<string>('');
   const [selectedSize, setSelectedSize] = useState<'standard' | 'large'>('standard');
   const [selectedAddOns, setSelectedAddOns] = useState<MenuAddOn[]>([]);
+  // Options such as the type of bread. Required groups must be answered before adding.
+  const { groupsFor } = useMenuOptions();
+  const optionGroups = useMemo(() => groupsFor(activeDish), [groupsFor, activeDish]);
+  const [chosenOptionIds, setChosenOptionIds] = useState<string[]>([]);
+  const [showOptionErrors, setShowOptionErrors] = useState<boolean>(false);
+  const optionCheck = useMemo(
+    () => checkChoices(optionGroups, chosenOptionIds, activeDish?.name),
+    [optionGroups, chosenOptionIds, activeDish?.name]
+  );
+  const optionsOrderable = canBeOrderedWithOptions(optionGroups);
+  const chosenOptions = useMemo(() => selectedOptionsFor(optionGroups, chosenOptionIds), [optionGroups, chosenOptionIds]);
   const [selectedDates, setSelectedDates] = useState<string[]>([]);
   const [dateQuantities, setDateQuantities] = useState<Record<string, number>>({});
 
@@ -110,6 +124,8 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
       setNotes('');
       setSelectedSize('standard');
       setSelectedAddOns([]);
+      setChosenOptionIds([]);
+      setShowOptionErrors(false);
       setShowPostAddChoice(false);
 
       const activeOrderableDate =
@@ -180,6 +196,21 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
     });
   };
 
+  // One-choice groups behave like radio buttons; others toggle up to their maximum.
+  const handleToggleChoice = (groupId: string, choiceId: string) => {
+    const group = optionGroups.find((g) => g.id === groupId);
+    if (!group) return;
+    const choice = group.choices.find((c) => c.id === choiceId);
+    if (!choice || !choice.isAvailable) return;
+    setChosenOptionIds((prev) => {
+      const inGroup = new Set(group.choices.map((c) => c.id));
+      if (prev.includes(choiceId)) return prev.filter((id) => id !== choiceId);
+      if (group.maxChoices === 1) return [...prev.filter((id) => !inGroup.has(id)), choiceId];
+      const pickedInGroup = prev.filter((id) => inGroup.has(id)).length;
+      return pickedInGroup >= group.maxChoices ? prev : [...prev, choiceId];
+    });
+  };
+
   const handleToggleDate = (dateStr: string) => {
     const isOrderable = orderableWeekdays.some((d) => d.dateString === dateStr);
     if (!isOrderable) return;
@@ -218,7 +249,7 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
     : selectedDates.reduce((sum, d) => sum + (dateQuantities[d] || 1), 0);
 
   const addOnsTotal = selectedAddOns.reduce((sum, a) => sum + a.price, 0);
-  const singlePortionTotal = basePrice + addOnsTotal;
+  const singlePortionTotal = basePrice + addOnsTotal + optionsPrice(chosenOptions);
   const totalCalculated = (totalPortions * singlePortionTotal).toFixed(2);
 
   const handleIncrement = () => setQuantity((q) => Math.min(20, q + 1));
@@ -226,6 +257,10 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
 
   const handleAdd = () => {
     if (!activeDish) return;
+    if (!optionCheck.ok) {
+      setShowOptionErrors(true);
+      return;
+    }
 
     // Record delivery day name for the choice popup
     const targetDateStr = selectedDates[0] || selectedDateOption?.dateString || '';
@@ -238,9 +273,9 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
         dateString: d,
         quantity: selectedDates.length >= 2 ? (dateQuantities[d] || 1) : quantity,
       }));
-      onConfirm(activeDish, totalPortions, notes, selectedSize, selectedAddOns, dateAllocations);
+      onConfirm(activeDish, totalPortions, notes, selectedSize, selectedAddOns, dateAllocations, chosenOptions);
     } else {
-      onConfirm(activeDish, quantity, notes, selectedSize, selectedAddOns);
+      onConfirm(activeDish, quantity, notes, selectedSize, selectedAddOns, undefined, chosenOptions);
     }
 
     // Present the 3 choices modal
@@ -520,7 +555,75 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
               </View>
             )}
 
-            {/* 5. Add-Ons Checklist */}
+            {/* 5a. Options, such as the type of bread. Required ones must be chosen. */}
+            {optionGroups.map((group) => {
+              const required = group.minChoices > 0;
+              const single = group.maxChoices === 1;
+              const problem = showOptionErrors ? optionCheck.byGroup[group.id] : undefined;
+              return (
+                <View key={group.id} style={styles.sectionContainer} testID={`option-group-${group.id}`}>
+                  <View style={styles.sectionHeaderRow}>
+                    <Text style={[styles.sectionHeading, { color: problem ? theme.error : theme.textSecondary }]}>
+                      {group.name.toUpperCase()}
+                    </Text>
+                    <Text style={[styles.optionalTag, { color: required ? theme.primary : theme.textMuted }]}>
+                      {groupRuleText(group)}
+                    </Text>
+                  </View>
+                  <View style={styles.addOnsGrid}>
+                    {group.choices.map((choice) => {
+                      const isChecked = chosenOptionIds.includes(choice.id);
+                      const disabled = !choice.isAvailable;
+                      return (
+                        <TouchableOpacity
+                          key={choice.id}
+                          testID={`option-choice-${choice.id}`}
+                          activeOpacity={disabled ? 1 : 0.75}
+                          disabled={disabled}
+                          onPress={() => handleToggleChoice(group.id, choice.id)}
+                          accessibilityRole={single ? 'radio' : 'checkbox'}
+                          accessibilityState={{ checked: isChecked, disabled }}
+                          style={[
+                            styles.addOnItem,
+                            {
+                              backgroundColor: isChecked ? theme.primaryMuted : theme.surface,
+                              borderColor: isChecked ? theme.primary : problem ? theme.error : theme.surfaceBorder,
+                              opacity: disabled ? 0.45 : 1,
+                            },
+                          ]}
+                        >
+                          <View style={styles.addOnLeft}>
+                            <Ionicons
+                              name={
+                                single
+                                  ? isChecked ? 'radio-button-on' : 'radio-button-off'
+                                  : isChecked ? 'checkbox' : 'square-outline'
+                              }
+                              size={18}
+                              color={isChecked ? theme.primary : theme.textMuted}
+                            />
+                            <Text style={[styles.addOnName, { color: theme.textPrimary }]}>
+                              {choice.name}
+                              {disabled ? ' (sold out)' : ''}
+                            </Text>
+                          </View>
+                          {choice.priceDelta > 0 ? (
+                            <Text style={[styles.addOnPrice, { color: theme.primary }]}>+ R {choice.priceDelta.toFixed(2)}</Text>
+                          ) : null}
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                  {problem ? (
+                    <Text testID={`option-error-${group.id}`} style={{ color: theme.error, fontSize: 12, marginTop: 6, fontWeight: '600' }}>
+                      {problem}
+                    </Text>
+                  ) : null}
+                </View>
+              );
+            })}
+
+            {/* 5b. Add-Ons Checklist */}
             {availableAddOns.length > 0 && (
               <View style={styles.sectionContainer}>
                 <View style={styles.sectionHeaderRow}>
@@ -615,13 +718,27 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
             </View>
 
             {/* 8. Add to Basket Button */}
+            {!optionsOrderable && (
+              <Text style={{ color: theme.error, fontSize: 12, textAlign: 'center', marginBottom: 8, fontWeight: '600' }}>
+                This meal cannot be ordered right now: one of its required choices is sold out.
+              </Text>
+            )}
+            {showOptionErrors && !optionCheck.ok && optionsOrderable && (
+              <Text testID="option-errors-summary" style={{ color: theme.error, fontSize: 12, textAlign: 'center', marginBottom: 8, fontWeight: '600' }}>
+                {optionCheck.problems[0]}
+              </Text>
+            )}
             <TouchableOpacity
+              testID="add-to-basket-button"
               activeOpacity={0.85}
               onPress={handleAdd}
-              style={[styles.confirmButton, { backgroundColor: theme.primary }]}
+              disabled={!optionsOrderable}
+              style={[styles.confirmButton, { backgroundColor: optionsOrderable ? theme.primary : theme.buttonDisabled }]}
             >
               <Text style={[styles.confirmButtonText, { color: theme.textInverse }]}>
-                ADD TO BASKET — R {totalCalculated}
+                {optionGroups.some((g) => g.minChoices > 0) && !optionCheck.ok
+                  ? 'MAKE YOUR CHOICES ABOVE'
+                  : `ADD TO BASKET — R ${totalCalculated}`}
               </Text>
             </TouchableOpacity>
           </ScrollView>

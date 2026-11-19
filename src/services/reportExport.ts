@@ -5,6 +5,7 @@
  */
 import { XLSX_STYLE, XlsxRowCell, XlsxSheet, XlsxWriter } from './export';
 import { BusinessReport, DishStat, KpiChange } from '../utils/reportAnalytics';
+import { vatIncluded } from '../config/business';
 
 const money = (n: number): number => Math.round((n + Number.EPSILON) * 100) / 100;
 const one = (n: number): number => Math.round(n * 10) / 10;
@@ -127,7 +128,7 @@ export function buildBusinessReportWorkbook(report: BusinessReport, generatedAt:
   section(summary, categoryChosen ? 'Money on the orders containing this category' : 'Money', 4);
   summary.row('Delivery fees charged (R)', money(totals.deliveryFees));
   summary.row('Discounts given (R)', money(totals.discounts));
-  summary.row('VAT recorded (R)', money(totals.vat));
+  summary.row('VAT included in amounts paid (R)', money(totals.vat));
   summary.blank();
 
   section(summary, 'Customer feedback', 4);
@@ -334,7 +335,7 @@ export function buildBusinessReportWorkbook(report: BusinessReport, generatedAt:
       ? 'Whole-order amounts are shown. Sales in this report counts only the chosen category\'s share of each order.'
       : undefined
   );
-  orders.header('Order', 'Delivery date', 'Status', 'Company', 'Customer', 'Meals', 'Subtotal', 'Discount', 'Delivery', 'VAT', 'Total paid', 'Sales in report', 'Stars');
+  orders.header('Order', 'Delivery date', 'Status', 'Company', 'Customer', 'Meals', 'Subtotal', 'Discount', 'Delivery', 'VAT incl.', 'Total paid', 'Sales in report', 'Stars');
   for (const o of report.orders) {
     orders.row(
       o.orderNumber,
@@ -346,7 +347,7 @@ export function buildBusinessReportWorkbook(report: BusinessReport, generatedAt:
       money(o.itemSubtotal || 0),
       money(o.discountZar || 0),
       money(o.deliveryFee || 0),
-      money(o.vatAmount || 0),
+      money(vatIncluded(o.totalPaid || 0).vat),
       money(o.totalPaid || 0),
       money(report.revenueByOrder.get(o.id) || 0),
       o.rating?.rating ?? ''
@@ -373,7 +374,7 @@ export function buildBusinessReportWorkbook(report: BusinessReport, generatedAt:
   // ── 10. Order lines (for pivot tables) ─────────────────────────────────
   const lineSheet = xlsx.addSheet('Order lines').widths(24, 14, 22, 28, 44, 24, 10, 6, 14, 13, 30, 8);
   titleBlock(lineSheet, 'Order Lines', report, 'One row per dish on an order. Use this sheet for pivot tables.');
-  lineSheet.header('Order', 'Delivery date', 'Status', 'Company', 'Dish', 'Category', 'Size', 'Qty', 'Menu value (R)', 'Sales (R)', 'Add-ons', 'Stars');
+  lineSheet.header('Order', 'Delivery date', 'Status', 'Company', 'Dish', 'Category', 'Size', 'Qty', 'Menu value (R)', 'Sales (R)', 'Choices & add-ons', 'Stars');
   report.orderLines.forEach((l) =>
     lineSheet.row(
       l.orderNumber,

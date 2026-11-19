@@ -27,14 +27,15 @@ export interface UserProfile {
   createdAt: string;
 }
 
-export type DietaryTag = 
-  | 'Vegetarian' 
-  | 'Halaal' 
-  | 'Gluten-Free' 
-  | 'Vegan' 
-  | 'Dairy-Free' 
-  | 'Low Carb' 
-  | 'Nut-Free';
+/** A dietary tag name, e.g. "Halaal". The list is editable by admins (table dietary_tags, v21). */
+export type DietaryTag = string;
+
+export interface DietaryTagDef {
+  id: string;
+  name: string;
+  displayOrder: number;
+  isActive: boolean;
+}
 
 export type MenuType = 'standard' | 'chefs_choice';
 
@@ -73,6 +74,47 @@ export interface MenuItem {
   menuType: MenuType;
   isAvailable: boolean;
   calories?: number;
+  /** Chef's Choice only: the cycle dish behind this placement (for its options). */
+  cycleDishId?: string;
+}
+
+/** One choice in an option group, e.g. "Brown" in "Bread" (v24). */
+export interface OptionChoice {
+  id: string;
+  groupId: string;
+  name: string;
+  /** Added to the meal price; 0 for most choices. */
+  priceDelta: number;
+  isAvailable: boolean;
+  displayOrder: number;
+}
+
+/** A reusable set of choices, e.g. "Bread". minChoices 0 means optional (v24). */
+export interface OptionGroup {
+  id: string;
+  name: string;
+  minChoices: number;
+  maxChoices: number;
+  isActive: boolean;
+  choices: OptionChoice[];
+}
+
+/** Which option groups a dish has, in order (table dish_option_groups, v24). */
+export interface DishOptionLink {
+  id: string;
+  menuItemId?: string;
+  cycleDishId?: string;
+  groupId: string;
+  displayOrder: number;
+}
+
+/** A choice the customer made, as kept on the cart line and the order line. */
+export interface SelectedOption {
+  groupId: string;
+  group: string;
+  choiceId: string;
+  choice: string;
+  price: number;
 }
 
 export interface CartItem {
@@ -81,6 +123,8 @@ export interface CartItem {
   quantity: number;
   size?: 'standard' | 'large';
   selectedAddOns?: MenuAddOn[];
+  /** Choices such as the type of bread (v24). Part of the price and of the line's identity. */
+  selectedOptions?: SelectedOption[];
   allergyNotes?: string;
   targetDeliveryDate: string; // YYYY-MM-DD
   unitPrice: number;
@@ -99,6 +143,41 @@ export interface CycleDayPlan {
 export interface CycleWeekPlan {
   week: number;
   days: CycleDayPlan[];
+}
+
+export type Weekday = 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday';
+export const WEEKDAY_NAMES: Weekday[] = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+
+/** A Chef's Choice rotation week (table cycle_weeks, v21). `id` never changes; order is `position`. */
+export interface CycleWeek {
+  id: number;
+  position: number;
+  title: string;
+  description: string;
+  isActive: boolean;
+}
+
+/** A dish in the Chef's Choice library (table cycle_dishes, v21). */
+export interface CycleDish {
+  id: string;
+  name: string;
+  description: string;
+  ingredients: string;
+  dietaryTags: DietaryTag[];
+  priceRegular: number;
+  priceLarge?: number;
+  isAvailable: boolean;
+  isDeleted: boolean;
+}
+
+/** A dish served on one week, weekday and category (table cycle_day_dishes, v21). */
+export interface CycleDayDish {
+  id: string;
+  weekId: number;
+  dayName: Weekday;
+  categoryId: string;
+  dishId: string;
+  displayOrder: number;
 }
 
 export interface DeliveryDateOption {
@@ -239,8 +318,14 @@ export interface OrderHistoryItem {
   discountValue?: number;
   discountZar?: number;
   discountPercentage?: number;
+  /** Each reduction on its own (v23 onwards). Older orders have only discountZar. */
+  companyDiscountZar?: number;
+  mealSubsidyZar?: number;
+  personalDiscountType?: 'percentage' | 'fixed_zar';
+  personalDiscountValue?: number;
+  personalDiscountZar?: number;
   deliveryFee: number;
-  vatAmount: number; // 0 or omitted
+  vatAmount: number; // VAT included in totalPaid (v23 onwards); 0 on older orders
   totalPaid: number;
   paymentMethod: 'Instant EFT' | 'Credit/Debit Card' | 'Masterpass' | 'PayFast Sandbox';
   paymentReference: string;
@@ -341,6 +426,15 @@ export interface CorporateAccount {
   flatFeeAmount?: number;
   isActive?: boolean;
   createdAt: string;
+}
+
+/** A discount an admin gives one person, on top of their company's. */
+export interface PersonalDiscount {
+  userId: string;
+  discountType: 'percentage' | 'fixed_zar';
+  discountValue: number;
+  note?: string;
+  updatedAt?: string;
 }
 
 export interface DeliveryFeeTier {

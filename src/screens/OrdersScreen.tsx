@@ -20,12 +20,15 @@ import { generateWeekdayOptions } from '../utils/sastTime';
 import { getCategoryHeroImage } from '../data/mockData';
 import { RemoteImage } from '../components/RemoteImage';
 import { OrderRatingCard } from '../components/OrderRatingCard';
+import { REORDER_BLOCK_LABEL, ReorderLine, resolveReorder } from '../utils/reorder';
 import {
   splitCustomerOrders,
   customerViewStatus,
   customerStatusStage,
   todaySAST,
 } from '../utils/customerOrders';
+import { describeOptions } from '../utils/menuOptions';
+import { useMenuOptions } from '../context/MenuOptionsContext';
 
 interface OrdersScreenProps {
   onNavigateToMenu?: () => void;
@@ -47,31 +50,6 @@ const STAGES: [string, string][] = [
 export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onNavigateToMenu, focus }) => {
   const { theme } = useTheme();
   const { orderHistory, submitOrderRating, addItem, categories, menuItems } = useCart();
-
-  // Helper to detect whether an order line item is from the Chef's Choice rotation menu
-  const isChefsChoiceItem = (item?: CartItem): boolean => {
-    if (!item?.menuItem) return false;
-    const m = item.menuItem;
-    if (
-      m.menuType === 'chefs_choice' ||
-      m.categoryId === 'cat_chefs_choice' ||
-      (typeof m.id === 'string' && m.id.startsWith('chef_')) ||
-      (m.categoryName && m.categoryName.toLowerCase().includes("chef's choice"))
-    ) {
-      return true;
-    }
-    if (menuItems.length > 0) {
-      const matchesStandardCatalog = menuItems.some(
-        (std) =>
-          std.menuType === 'standard' &&
-          (std.id === m.id || std.name.trim().toLowerCase() === m.name.trim().toLowerCase())
-      );
-      if (!matchesStandardCatalog) {
-        return true;
-      }
-    }
-    return false;
-  };
 
   const [activeTab, setActiveTab] = useState<'active' | 'history'>('active');
   const [expandedOrders, setExpandedOrders] = useState<Set<string>>(new Set());
@@ -168,47 +146,40 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onNavigateToMenu, fo
     setTimeout(() => setIsRefreshing(false), 600);
   };
 
-  const handleReorder = (order: OrderHistoryItem) => {
-    if (!order.items || order.items.length === 0) {
-      return;
-    }
+  const { catalog: optionsCatalog } = useMenuOptions();
 
-    const standardItems = order.items.filter((item) => !isChefsChoiceItem(item));
-    const chefsChoiceCount = order.items.length - standardItems.length;
+  /** Adds reorderable lines to the basket for the next open delivery day. Others are skipped. */
+  const reorderLines = (resolved: ReorderLine[]) => {
+    const ready = resolved.filter((r): r is Extract<ReorderLine, { ok: true }> => r.ok);
+    if (ready.length === 0) return; // Disabled buttons do nothing.
 
-    if (standardItems.length === 0) {
-      Alert.alert(
-        'Reorder Not Available',
-        "Chef's Choice meals are prepared exclusively for their specific weekly rotation date and cannot be reordered for future dates."
-      );
-      return;
-    }
-
-    // Reorder standard catalog items for the next available delivery weekday
     const weekdays = generateWeekdayOptions(undefined, 14);
-    const nextAvailableOption = weekdays.find((d) => d.isAvailable && !d.isLocked) || weekdays[0];
-    const nextDate = nextAvailableOption?.dateString || '';
-    const nextDateLabel = nextAvailableOption?.fullFormattedDate || nextDate;
+    const nextAvailableOption = weekdays.find((d) => d.isAvailable && !d.isLocked);
+    if (!nextAvailableOption) return;
 
-    standardItems.forEach((item) => {
+    ready.forEach((r) => {
       addItem(
-        item.menuItem,
-        item.quantity,
-        item.allergyNotes,
-        nextDate,
-        item.size || 'standard',
-        item.selectedAddOns || []
+        r.menuItem,
+        r.line.quantity,
+        r.line.allergyNotes,
+        nextAvailableOption.dateString,
+        r.line.size || 'standard',
+        r.addOns,
+        r.options
       );
     });
 
-    const exclusionNote =
-      chefsChoiceCount > 0
-        ? `\n\nNote: ${chefsChoiceCount} Chef's Choice item(s) were excluded as rotation meals are only served on their specific scheduled day.`
-        : '';
+    const skipped = resolved.length - ready.length;
+    const dropped = Array.from(new Set(ready.flatMap((r) => r.droppedAddOns)));
+    const notes = [
+      skipped > 0 ? `${skipped} item(s) could not be added: they are Chef's Choice, sold out, no longer on the menu, or their choices have changed.` : '',
+      dropped.length > 0 ? `No longer offered, so left off: ${dropped.join(', ')}.` : '',
+      "Prices are today's menu prices.",
+    ].filter(Boolean);
 
     Alert.alert(
       'Added to Basket ✓',
-      `${standardItems.reduce((sum, i) => sum + i.quantity, 0)} Standard Classics meal(s) from this order have been added to your basket for ${nextDateLabel}.${exclusionNote}`,
+      `${ready.reduce((sum, r) => sum + r.line.quantity, 0)} meal(s) added for ${nextAvailableOption.fullFormattedDate}.\n\n${notes.join('\n')}`,
       [
         ...(onNavigateToMenu ? [{ text: 'Go to Menu', onPress: onNavigateToMenu }] : []),
         { text: 'OK' },
@@ -462,6 +433,7 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onNavigateToMenu, fo
                     </Text>
                     {order.items.map((line, idx) => {
                       const lineCategoryImg = resolveItemCategoryImage(line);
+                      const lineReorder = resolveReorder([line], menuItems, categories, optionsCatalog)[0];
                       return (
                         <View key={line.id || idx} style={styles.itemLineRow}>
                           <View style={[styles.itemLineThumbWrap, { backgroundColor: theme.chipBg, borderColor: theme.surfaceBorder }]}>
@@ -472,6 +444,11 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onNavigateToMenu, fo
                               {line.quantity}x {line.menuItem.name}
                               {line.size === 'large' ? ' (Large)' : ''}
                             </Text>
+                            {line.selectedOptions && line.selectedOptions.length > 0 && (
+                              <Text style={[styles.itemLineAddOns, { color: theme.textMuted }]}>
+                                {describeOptions(line.selectedOptions)}
+                              </Text>
+                            )}
                             {line.selectedAddOns && line.selectedAddOns.length > 0 && (
                               <Text style={[styles.itemLineAddOns, { color: theme.textMuted }]}>
                                 + {line.selectedAddOns.map((a) => a.name).join(', ')}
@@ -483,9 +460,36 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onNavigateToMenu, fo
                               </Text>
                             ) : null}
                           </View>
-                          <Text style={[styles.itemLinePrice, { color: theme.textPrimary }]}>
-                            R{line.totalPrice.toFixed(2)}
-                          </Text>
+                          <View style={{ alignItems: 'flex-end', gap: 4 }}>
+                            <Text style={[styles.itemLinePrice, { color: theme.textPrimary }]}>
+                              R{line.totalPrice.toFixed(2)}
+                            </Text>
+                            {activeTab === 'history' &&
+                              (lineReorder.ok ? (
+                                <TouchableOpacity
+                                  onPress={() => reorderLines([lineReorder])}
+                                  activeOpacity={0.8}
+                                  style={[styles.lineReorderBtn, { borderColor: theme.primary }]}
+                                  accessibilityRole="button"
+                                  accessibilityLabel={`Reorder ${line.menuItem.name}`}
+                                >
+                                  <Ionicons name="repeat" size={11} color={theme.primary} />
+                                  <Text style={[styles.lineReorderText, { color: theme.primary }]}>Reorder</Text>
+                                </TouchableOpacity>
+                              ) : (
+                                <View
+                                  style={[styles.lineReorderBtn, { borderColor: theme.surfaceBorder, opacity: 0.6 }]}
+                                  accessibilityRole="button"
+                                  accessibilityState={{ disabled: true }}
+                                  accessibilityLabel={`Reorder ${line.menuItem.name}: ${REORDER_BLOCK_LABEL[lineReorder.reason]}`}
+                                >
+                                  <Ionicons name="lock-closed-outline" size={10} color={theme.textMuted} />
+                                  <Text style={[styles.lineReorderText, { color: theme.textMuted }]}>
+                                    {REORDER_BLOCK_LABEL[lineReorder.reason]}
+                                  </Text>
+                                </View>
+                              ))}
+                          </View>
                         </View>
                       );
                     })}
@@ -502,39 +506,35 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onNavigateToMenu, fo
 
                       {/* 1. Reorder Button (First / Top button in Order History — Disabled for Chef's Choice Rotation Orders) */}
                       {activeTab === 'history' && (() => {
-                        const allChefsChoice =
-                          order.items.length > 0 && order.items.every((it) => isChefsChoiceItem(it));
-                        if (allChefsChoice) {
+                        const resolved = resolveReorder(order.items, menuItems, categories, optionsCatalog);
+                        const readyCount = resolved.filter((r) => r.ok).length;
+                        if (readyCount === 0) {
+                          const allChefs = resolved.length > 0 && resolved.every((r) => !r.ok && r.reason === 'chefs_choice');
                           return (
                             <View
                               style={[
                                 styles.verticalActionBtn,
-                                {
-                                  borderColor: theme.surfaceBorder,
-                                  backgroundColor: theme.background,
-                                  opacity: 0.7,
-                                },
+                                { borderColor: theme.surfaceBorder, backgroundColor: theme.background, opacity: 0.7 },
                               ]}
+                              accessibilityRole="button"
+                              accessibilityState={{ disabled: true }}
                             >
                               <Ionicons name="lock-closed-outline" size={15} color={theme.textMuted} />
                               <Text style={[styles.verticalActionBtnText, { color: theme.textMuted }]}>
-                                Chef&apos;s Choice (Fixed Day — No Reorder)
+                                {allChefs ? "Chef's Choice (Fixed Day — No Reorder)" : 'Nothing in this order can be reordered'}
                               </Text>
                             </View>
                           );
                         }
                         return (
                           <TouchableOpacity
-                            onPress={() => handleReorder(order)}
+                            onPress={() => reorderLines(resolved)}
                             activeOpacity={0.8}
-                            style={[
-                              styles.verticalActionBtn,
-                              { borderColor: theme.surfaceBorder, backgroundColor: theme.chipBg },
-                            ]}
+                            style={[styles.verticalActionBtn, { borderColor: theme.surfaceBorder, backgroundColor: theme.chipBg }]}
                           >
                             <Ionicons name="repeat" size={16} color={theme.textPrimary} />
                             <Text style={[styles.verticalActionBtnText, { color: theme.textPrimary }]}>
-                              Reorder
+                              {readyCount === resolved.length ? 'Reorder' : `Reorder available items (${readyCount} of ${resolved.length})`}
                             </Text>
                           </TouchableOpacity>
                         );
@@ -848,6 +848,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     borderRadius: 12,
     borderWidth: 1,
+  },
+  lineReorderBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    maxWidth: 150,
+  },
+  lineReorderText: {
+    fontSize: 10,
+    fontWeight: '700',
   },
   verticalActionBtnText: {
     fontSize: 13,

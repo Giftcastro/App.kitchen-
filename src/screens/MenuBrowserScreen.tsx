@@ -33,8 +33,9 @@ import { AllergyModal } from '../components/AllergyModal';
 import { FloatingCartBar } from '../components/FloatingCartBar';
 import { CartModal } from '../components/CartModal';
 import { BrandLogo } from '../components/BrandLogo';
-import { MenuItem, MenuType, MenuAddOn } from '../types';
-import { buildChefsChoiceDishes, chefsChoiceCategories } from '../utils/chefsChoice';
+import { MenuItem, MenuType, MenuAddOn, SelectedOption } from '../types';
+import { chefsChoiceCategories } from '../utils/chefsChoice';
+import { useCycleMenu } from '../context/CycleMenuContext';
 
 interface MenuBrowserScreenProps {
   onNavigateToCheckout?: () => void;
@@ -59,9 +60,8 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
     activeDateCartItems,
     menuItems,
     categories: allCategories,
-    cyclePlans,
-    getCycleWeekForDate,
   } = useCart();
+  const { getWeekIdForDate, labelForWeek, chefsDishesForDate } = useCycleMenu();
   const { hasPromptedDeliveryDate, markDeliveryDatePrompted } = useAuth();
 
   const {
@@ -120,14 +120,14 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
   };
 
   // The rotation week for the chosen delivery day, shown on the Chef's Choice toggle.
-  const chefsWeekNumber = getCycleWeekForDate(selectedDate);
+  const chefsWeekLabel = labelForWeek(getWeekIdForDate(selectedDate));
 
   const effectiveDishes = useMemo(() => {
     if (activeMenuType === 'chefs_choice') {
-      return buildChefsChoiceDishes(chefsWeekNumber, selectedDate, cyclePlans);
+      return chefsDishesForDate(selectedDate, allCategories);
     }
     return menuItems.filter((dish) => dish.menuType === 'standard' && dish.isAvailable !== false);
-  }, [activeMenuType, chefsWeekNumber, selectedDate, menuItems, cyclePlans]);
+  }, [activeMenuType, chefsDishesForDate, selectedDate, menuItems, allCategories]);
 
   // Only categories that have something to order on the chosen day get a tab.
   const sliderCategories = useMemo(
@@ -188,16 +188,17 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
     notes: string,
     size: 'standard' | 'large' = 'standard',
     selectedAddOns: MenuAddOn[] = [],
-    dateAllocations?: { dateString: string; quantity: number }[]
+    dateAllocations?: { dateString: string; quantity: number }[],
+    selectedOptions: SelectedOption[] = []
   ) => {
     if (dateAllocations && dateAllocations.length > 0) {
       dateAllocations.forEach((alloc) => {
         if (alloc.quantity > 0) {
-          addItem(item, alloc.quantity, notes, alloc.dateString, size, selectedAddOns);
+          addItem(item, alloc.quantity, notes, alloc.dateString, size, selectedAddOns, selectedOptions);
         }
       });
     } else {
-      addItem(item, quantity, notes, selectedDate, size, selectedAddOns);
+      addItem(item, quantity, notes, selectedDate, size, selectedAddOns, selectedOptions);
     }
   };
 
@@ -262,7 +263,7 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
       <MenuSegmentToggle
         activeMenuType={activeMenuType}
         onMenuTypeChange={handleMenuTypeChange}
-        chefsWeekNumber={chefsWeekNumber}
+        chefsWeekLabel={chefsWeekLabel}
       />
 
       {/* 6. Horizontal Sliding Category Filter Bar */}
@@ -393,6 +394,8 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
         onConfirm={handleConfirmDate}
         onClose={handleCloseDateModal}
         canDismiss={true}
+        // After signing in the picker fills the screen; from the calendar icon it is a card.
+        fullScreen={!hasPromptedDeliveryDate}
         // Skip and Orders belong to the prompt shown after login only. Opened from the calendar
         // icon, the picker is just Confirm (and the close button).
         onSkip={!hasPromptedDeliveryDate ? handleCloseDateModal : undefined}

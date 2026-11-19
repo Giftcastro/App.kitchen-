@@ -13,6 +13,11 @@ jest.mock('../../theme/ThemeContext', () => {
 const textOf = (node: renderer.ReactTestInstance): string =>
   node.children.map((c) => (typeof c === 'string' ? c : textOf(c))).join('');
 
+// Dish options (v24): none in these tests.
+jest.mock('../../context/MenuOptionsContext', () => ({
+  useMenuOptions: () => ({ groupsFor: () => [], catalog: { groups: [], links: [] }, isAvailable: true, isLoaded: true, setDishGroups: jest.fn() }),
+}));
+
 describe('AllergyModal cutoff notice', () => {
   it('describes the cutoff of the date being ordered, not a fixed 9:00 AM message', () => {
     const dates = generateWeekdayOptions(undefined, 14);

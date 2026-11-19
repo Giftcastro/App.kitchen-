@@ -68,18 +68,63 @@ jest.mock('../../context/CartContext', () => ({
     corporateAccounts: [{ id: 'c1', companyName: 'Ecogra' }, { id: 'c2', companyName: 'RCL' }],
     menuItems: mockMenu,
     categories: mockCategories,
-    cycleWeeks: [],
-    cyclePlans: [],
-    activeCycleWeekNumber: 1,
-    getCycleWeekForDate: () => 1,
-    setActiveCycleWeek: jest.fn(),
     addMenuItem: jest.fn(),
     updateMenuItem: jest.fn(),
     archiveMenuItem: jest.fn(),
     addCategory: jest.fn(),
     updateCategory: (...args: unknown[]) => mockUpdateCategory(...args),
-    updateCycleDayPlan: jest.fn(),
-    updateCycleRotation: jest.fn(),
+  }),
+}));
+
+
+// Chef's Choice cycle: five weeks. Customers can see weeks 1-3 (locked); 4 and 5 are editable.
+const mockUpdateDish = jest.fn().mockResolvedValue(undefined);
+const mockRemoveWeek = jest.fn().mockResolvedValue('2026-12-07');
+const mockPlaceDish = jest.fn().mockResolvedValue(undefined);
+const mockWeeks = [1, 2, 3, 4, 5].map((id) => ({ id, position: id, title: 'Theme ' + id, description: '', isActive: true }));
+const mockDishes = [
+  { id: 'd1', name: 'Butter Chicken', description: '', ingredients: '', dietaryTags: ['Halaal'], priceRegular: 80, isAvailable: true, isDeleted: false },
+  { id: 'd2', name: 'Veg Lasagne', description: '', ingredients: '', dietaryTags: [], priceRegular: 75, isAvailable: true, isDeleted: false },
+];
+const mockPlacements = [
+  { id: 'p1', weekId: 1, dayName: 'Monday', categoryId: 'cat_chefs_main', dishId: 'd1', displayOrder: 1 },
+  { id: 'p2', weekId: 4, dayName: 'Monday', categoryId: 'cat_chefs_main', dishId: 'd1', displayOrder: 1 },
+];
+const mockWeekFor: Record<string, number> = { '2026-11-16': 1, '2026-11-23': 2, '2026-11-30': 3, '2026-12-07': 4 };
+jest.mock('../../context/CycleMenuContext', () => ({
+  useCycleMenu: () => ({
+    isLoaded: true,
+    weeks: mockWeeks,
+    activeWeeks: mockWeeks,
+    schedule: [],
+    dishes: mockDishes,
+    placements: mockPlacements,
+    dietaryTags: [],
+    activeDietaryTagNames: ['Halaal', 'Vegetarian'],
+    getWeekIdForDate: (d: string) => {
+      const [y, m, day] = d.split('-').map(Number);
+      const dt = new Date(Date.UTC(y, m - 1, day));
+      dt.setUTCDate(dt.getUTCDate() - ((dt.getUTCDay() + 6) % 7));
+      return mockWeekFor[dt.toISOString().slice(0, 10)] ?? 5;
+    },
+    labelForWeek: (id: number | null) => (id == null ? 'No week' : 'Week ' + id),
+    lockedWeeks: new Set([1, 2, 3]),
+    firstEditableMonday: '2026-12-07',
+    chefsDishesForDate: () => [],
+    refresh: jest.fn(),
+    setNextWeek: jest.fn(),
+    addWeek: jest.fn(),
+    removeWeek: (...a: unknown[]) => mockRemoveWeek(...a),
+    moveWeek: jest.fn(),
+    updateWeekDetails: jest.fn(),
+    addDish: jest.fn(),
+    updateDish: (...a: unknown[]) => mockUpdateDish(...a),
+    deleteDish: jest.fn(),
+    placeDish: (...a: unknown[]) => mockPlaceDish(...a),
+    removePlacement: jest.fn(),
+    addDietaryTag: jest.fn(),
+    updateDietaryTag: jest.fn(),
+    deleteDietaryTag: jest.fn(),
   }),
 }));
 
@@ -102,12 +147,20 @@ beforeEach(() => {
   jest.useFakeTimers().setSystemTime(NOW);
   jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   mockUpdateCategory.mockClear();
+  mockUpdateDish.mockClear();
+  mockRemoveWeek.mockClear();
+  mockPlaceDish.mockClear();
   mockShareXlsx.mockClear();
 });
 afterEach(() => {
   jest.useRealTimers();
   jest.restoreAllMocks();
 });
+
+// Dish options (v24): none in these tests.
+jest.mock('../../context/MenuOptionsContext', () => ({
+  useMenuOptions: () => ({ groupsFor: () => [], catalog: { groups: [], links: [] }, isAvailable: true, isLoaded: true, setDishGroups: jest.fn() }),
+}));
 
 describe('Reports tab', () => {
   const render = async () => {
@@ -222,6 +275,7 @@ describe('Menu Catalog', () => {
     expect(mockUpdateCategory).toHaveBeenCalledWith('cat_italy', {
       name: 'Ciao Italy',
       heroImage: 'https://img.example.com/new-italy.jpg',
+      isActive: true,
     });
   });
 
@@ -245,5 +299,72 @@ describe('Menu Catalog', () => {
     expect(allText(tree.root)).toContain('That link did not show an image.');
     await act(async () => pressText(tree.root, 'Save Category'));
     expect(mockUpdateCategory).not.toHaveBeenCalled();
+  });
+});
+
+describe("Chef's Choice Cycle", () => {
+  let tree: renderer.ReactTestRenderer;
+  const openCycle = async () => {
+    await act(async () => {
+      tree = renderer.create(<AdminMenuTab />);
+    });
+    await act(async () => pressText(tree.root, "Chef's Choice Cycle"));
+  };
+
+  it('shows the order, which weeks customers can see, and when changes apply', async () => {
+    await openCycle();
+    const text = allText(tree.root);
+    expect(text).toContain('Week 1 · Theme 1');
+    expect(text).toContain('Week 5 · Theme 5');
+    expect(text.match(/Showing to customers/g)).toHaveLength(3);
+    expect(text).toContain('Mon 7 Dec');
+  });
+
+  it('will not remove a week customers can see', async () => {
+    await openCycle();
+    expect(byLabel(tree.root, 'Remove Theme 2').props.disabled).toBe(true);
+    await act(async () => byLabel(tree.root, 'Remove Theme 2').props.onPress());
+    expect(mockRemoveWeek).not.toHaveBeenCalled();
+  });
+
+  it('removes an unseen week only after confirming', async () => {
+    await openCycle();
+    await act(async () => byLabel(tree.root, 'Remove Theme 5').props.onPress());
+    expect(mockRemoveWeek).not.toHaveBeenCalled();
+    const buttons = (Alert.alert as jest.Mock).mock.calls.at(-1)[2];
+    await act(async () => buttons.find((b: { text: string }) => b.text === 'Remove Week').onPress());
+    expect(mockRemoveWeek).toHaveBeenCalledWith(5);
+  });
+
+  it('locks adding dishes to a visible week but still allows editing a dish', async () => {
+    await openCycle();
+    expect(allText(tree.root)).toContain('Customers can already see this week');
+    expect(byLabel(tree.root, 'Add a dish to MAIN MEAL OF THE DAY on Monday').props.disabled).toBe(true);
+    expect(byLabel(tree.root, 'Edit Butter Chicken').props.disabled).toBeFalsy();
+  });
+
+  it('checks prices before saving a dish, then saves them as numbers', async () => {
+    await openCycle();
+    await act(async () => byLabel(tree.root, 'Edit Butter Chicken').props.onPress());
+    expect(allText(tree.root)).toContain('This dish is on 2 days');
+    const inputs = tree.root.findAllByType(TextInput);
+    const priceInput = inputs.find((i) => i.props.placeholder === '85.00')!;
+    await act(async () => priceInput.props.onChangeText('abc'));
+    await act(async () => pressText(tree.root, 'Save Dish'));
+    expect(mockUpdateDish).not.toHaveBeenCalled();
+    expect((Alert.alert as jest.Mock).mock.calls.at(-1)[0]).toBe('Invalid Price');
+
+    await act(async () => priceInput.props.onChangeText('92.50'));
+    await act(async () => tree.root.findAllByType(TextInput).find((i) => i.props.placeholder === 'None')!.props.onChangeText('110'));
+    await act(async () => pressText(tree.root, 'Save Dish'));
+    expect(mockUpdateDish).toHaveBeenCalledWith('d1', expect.objectContaining({ priceRegular: 92.5, priceLarge: 110, dietaryTags: ['Halaal'] }));
+  });
+
+  it('adds a library dish to a day of an editable week', async () => {
+    await openCycle();
+    await act(async () => pressText(tree.root, 'Week 4 · Theme 4'));
+    await act(async () => byLabel(tree.root, 'Add a dish to VEGETARIAN MEAL OF THE DAY on Monday').props.onPress());
+    await act(async () => pressText(tree.root, 'Veg Lasagne'));
+    expect(mockPlaceDish).toHaveBeenCalledWith(4, 'Monday', 'cat_chefs_veg', 'd2');
   });
 });
