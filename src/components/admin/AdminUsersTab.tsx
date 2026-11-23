@@ -35,11 +35,14 @@ import {
   adminMoveCustomerInDb,
   CompanySite,
 } from '../../services/supabaseDataService';
+import { exportCompanyUsers } from '../../services/userExport';
 
 interface ManagedUser {
   id: string;
   fullName: string;
   email: string;
+  phoneNumber?: string;
+  hasCompany?: boolean;
   role: UserRole | 'customer';
   companyName: string;
   deliveryFloor: string;
@@ -241,6 +244,8 @@ export const AdminUsersTab: React.FC = () => {
             id: u.id,
             fullName: u.fullName,
             email: u.email,
+            phoneNumber: u.phoneNumber,
+            hasCompany: u.hasCompany,
             role: u.role,
             companyName: u.companyName,
             deliveryFloor: u.deliveryFloor,
@@ -447,6 +452,30 @@ export const AdminUsersTab: React.FC = () => {
     loadInvites();
   };
 
+  const [exportingUsers, setExportingUsers] = useState(false);
+  const runExportUsers = async () => {
+    setExportingUsers(true);
+    try {
+      const count = await exportCompanyUsers(users, companyFilter);
+      if (count === 0) Alert.alert('Nothing to Export', 'There are no registered customers for this company yet.');
+    } catch {
+      Alert.alert('Export Failed', 'The user list could not be created. Please try again.');
+    } finally {
+      setExportingUsers(false);
+    }
+  };
+  const handleExportUsers = () => {
+    const scope = companyFilter === 'All' ? 'every company (one sheet per company)' : companyFilter;
+    Alert.alert(
+      'Export Registered Users',
+      `Names, surnames, telephone numbers and emails of the customers at ${scope}. This is personal information: share it only with the company's authorised contact, and delete your copy once the list is checked.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Export', onPress: runExportUsers },
+      ]
+    );
+  };
+
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       {/* Search Bar */}
@@ -494,6 +523,20 @@ export const AdminUsersTab: React.FC = () => {
             {companyFilter === 'All' ? 'All Companies' : companyFilter}
           </Text>
           <Ionicons name="chevron-down" size={12} color={theme.textMuted} />
+        </TouchableOpacity>
+
+        {/* Export the customers of the selected company (or all companies, one sheet each) */}
+        <TouchableOpacity
+          activeOpacity={0.8}
+          onPress={handleExportUsers}
+          disabled={exportingUsers}
+          accessibilityLabel="Export registered users"
+          style={[styles.filterDropdownChip, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder, flex: 0 }]}
+        >
+          <Ionicons name="download-outline" size={13} color={theme.brandGold} />
+          <Text style={[styles.filterDropdownChipText, { color: theme.textPrimary }]} numberOfLines={1}>
+            {exportingUsers ? 'Exporting...' : 'Export'}
+          </Text>
         </TouchableOpacity>
 
         {/* Add User Action Button */}

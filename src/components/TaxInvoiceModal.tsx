@@ -63,7 +63,7 @@ export const TaxInvoiceModal: React.FC<TaxInvoiceModalProps> = ({
     'Corporate Campus';
 
   const dropoffFloor = order.deliveryFloor || currentUser?.deliveryFloor || 'Reception';
-  const deliveryTimeStr = `${order.deliveryDateFormatted || order.targetDeliveryDate} • ${order.deliverySlot || '12:00 PM Sharp'}`;
+  const deliveryTimeStr = `${order.deliveryDateFormatted || order.targetDeliveryDate} • Lunchtime delivery`;
 
   const handleDownloadPDF = async () => {
     try {

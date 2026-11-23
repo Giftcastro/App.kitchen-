@@ -1129,7 +1129,7 @@ export const MOCK_ORDER_HISTORY: OrderHistoryItem[] = [
     orderNumber: 'ORD-2026-0826-KCO',
     targetDeliveryDate: '2026-08-26',
     deliveryDateFormatted: 'Wednesday, 26 Aug 2026',
-    deliverySlot: '12:00 PM Sharp',
+    deliverySlot: 'Lunchtime delivery',
     deliveryFloor: 'Floor 3 (Reception Pantry)',
     companyLocation: 'Intellect Design Arena • 11 Alice Lane, Building 1',
     items: [
@@ -1161,7 +1161,7 @@ export const MOCK_ORDER_HISTORY: OrderHistoryItem[] = [
     orderNumber: 'ORD-2026-0902-KCO',
     targetDeliveryDate: '2026-09-02',
     deliveryDateFormatted: 'Wednesday, 02 Sep 2026',
-    deliverySlot: '12:00 PM Sharp',
+    deliverySlot: 'Lunchtime delivery',
     deliveryFloor: 'Floor 3 (Reception Pantry)',
     companyLocation: 'Intellect Design Arena • 11 Alice Lane, Building 1',
     items: [
@@ -1192,7 +1192,7 @@ export const MOCK_ORDER_HISTORY: OrderHistoryItem[] = [
     orderNumber: 'ORD-2026-0819-KCO',
     targetDeliveryDate: '2026-08-19',
     deliveryDateFormatted: 'Wednesday, 19 Aug 2026',
-    deliverySlot: '12:00 PM Sharp',
+    deliverySlot: 'Lunchtime delivery',
     deliveryFloor: 'Floor 3 (Reception Pantry)',
     companyLocation: 'Intellect Design Arena • 11 Alice Lane, Building 1',
     items: [
@@ -1219,7 +1219,7 @@ export const MOCK_ORDER_HISTORY: OrderHistoryItem[] = [
     taxInvoiceNumber: 'INV-KC-2608-0819',
     rating: {
       rating: 5,
-      feedback: 'Excellent BBQ chicken! Delivered warm right on 12:00 PM.',
+      feedback: 'Excellent BBQ chicken! Delivered warm right on time.',
       submittedAt: '2026-08-19T12:45:00Z',
     },
   },

@@ -1,7 +1,8 @@
 // Shortly after the 09:00 cutoff, emails the Production Sheet and Delivery Notes for the
 // delivery date that has just locked to the kitchen address,
-// every active chef and the dispatch address in Settings. Called at 09:15 SAST by
-// pg_cron with a shared key, or by a signed-in admin using the Settings test button.
+// every active chef and the dispatch address in Settings. Called by the automation tick
+// (migration v25) at the time admins choose in Settings (default 09:15 SAST, never before
+// 09:15, v26) with a shared key, or by a signed-in admin using the Settings test button.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { isMailConfigured, sendMail } from '../_shared/mail.ts';
 import { deliveryDateLockedOn } from '../_shared/manifestDate.ts';
@@ -125,7 +126,7 @@ ${table(['Dish', 'Qty'], [...dishes.entries()].sort((a, b) => b[1] - a[1]))}`
   const delivery = page(
     `Delivery Notes: delivery ${deliveryDate}`,
     [...sites.values()]
-      .map((s) => `<h2>${esc(s.company)}: ${esc(s.site)}</h2><p>Drop-off: ${esc(s.floor)}. ${s.meals} meals. Deliver by 12:00.</p>${table(['Name', 'Order', 'Meal', 'Allergy or note'], s.rows)}`)
+      .map((s) => `<h2>${esc(s.company)}: ${esc(s.site)}</h2><p>Drop-off: ${esc(s.floor)}. ${s.meals} meals. Lunchtime delivery.</p>${table(['Name', 'Order', 'Meal', 'Allergy or note'], s.rows)}`)
       .join('\n')
   );
 

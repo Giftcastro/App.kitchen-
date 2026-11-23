@@ -49,7 +49,7 @@ export const DisputeModal: React.FC<DisputeModalProps> = ({
       `Corporate Email: ${userEmail}\n` +
       `Company Location: ${order.companyLocation}\n` +
       `Drop-off Floor: ${order.deliveryFloor}\n` +
-      `Scheduled Delivery Date: ${order.deliveryDateFormatted} • 12:00 PM\n` +
+      `Scheduled Delivery Date: ${order.deliveryDateFormatted} • Lunchtime delivery\n` +
       `PayFast Reference: ${order.paymentReference}\n` +
       `Total Paid: R ${order.totalPaid.toFixed(2)}\n\n` +
       `Issue Description:\n${reason}\n\n` +
@@ -90,10 +90,10 @@ export const DisputeModal: React.FC<DisputeModalProps> = ({
           {/* Prompt Box */}
           <View style={[styles.promptCard, { backgroundColor: theme.errorSurface, borderColor: theme.errorBorder }]}>
             <Text style={[styles.promptTitle, { color: theme.error }]}>
-              Did your meal fail to arrive at {order.deliveryFloor} at 12:00 PM?
+              Did your meal fail to arrive at {order.deliveryFloor}?
             </Text>
             <Text style={[styles.promptBody, { color: theme.textSecondary }]}>
-              Batch drops are placed in the labeled floor coolers by 12:00 PM sharp. If your meal is missing, our culinary dispatch team will immediately trace the driver batch manifest.
+              Lunch is placed in the labelled floor coolers at your drop-off point. If your meal is missing, our culinary dispatch team will immediately trace the driver batch manifest.
             </Text>
           </View>
 

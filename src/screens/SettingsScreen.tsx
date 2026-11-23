@@ -91,7 +91,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack }) => {
             <View style={styles.switchText}>
               <Text style={[styles.switchTitle, { color: theme.textPrimary }]}>Push Notifications</Text>
               <Text style={[styles.switchSubtitle, { color: theme.textSecondary }]}>
-                Alerts for 10:00 AM dispatch reminders and 12:00 PM drop-offs
+                Alerts when your lunch is on its way and when it has been delivered
               </Text>
             </View>
             <Switch

@@ -291,7 +291,7 @@ export const OrderHistoryScreen: React.FC<OrderHistoryScreenProps> = ({
             </Text>
             <Text style={[styles.emptySubtitle, { color: theme.textSecondary }]}>
               {activeTab === 'today'
-                ? 'You do not have any corporate orders scheduled for today’s 12:00 PM batch drop.'
+                ? 'You do not have any corporate orders scheduled for today’s lunchtime delivery.'
                 : activeTab === 'upcoming'
                 ? 'Schedule your lunches up to 2 weeks in advance to secure fresh corporate batch drops.'
                 : 'Completed corporate orders and SARS-compliant tax invoices will appear here.'}
@@ -587,7 +587,7 @@ export const OrderHistoryScreen: React.FC<OrderHistoryScreenProps> = ({
               Today's Lunch Drop is Confirmed!
             </Text>
             <Text style={[styles.noticeSub, { color: theme.textSecondary }]}>
-              Our central kitchen commenced batch cooking at 8:00 AM SAST. Your scheduled lunch order is locked in for 12:00 PM dropoff.
+              Our kitchen is cooking today’s meals. Your order is locked in for lunchtime delivery.
             </Text>
 
             {todayOrders[0] && (
@@ -613,7 +613,7 @@ export const OrderHistoryScreen: React.FC<OrderHistoryScreenProps> = ({
                 <View style={styles.noticeDetailRow}>
                   <Ionicons name="bicycle-outline" size={14} color={theme.primary} />
                   <Text style={[styles.noticeDetailText, { color: theme.textSecondary }]}>
-                    Window: 12:00 PM - 12:30 PM SAST Sharp
+                    Lunchtime delivery
                   </Text>
                 </View>
 

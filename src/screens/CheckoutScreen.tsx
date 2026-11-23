@@ -198,7 +198,7 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
         <View style={{ flex: 1, minWidth: 0, marginRight: 12 }}>
           <Text numberOfLines={1} style={[styles.headerTitle, { color: theme.textPrimary }]}>Review & Checkout</Text>
           <Text numberOfLines={1} style={[styles.headerSubtitle, { color: theme.primary }]}>
-            Scheduled Delivery: {scheduledDeliveryLabel} • 12:00 PM
+            Scheduled Delivery: {scheduledDeliveryLabel} • Lunchtime delivery
           </Text>
         </View>
         <TouchableOpacity

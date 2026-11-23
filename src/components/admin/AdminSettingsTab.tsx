@@ -26,11 +26,12 @@ import {
   ManifestRun,
 } from '../../services/supabaseDataService';
 import { DEFAULT_ROUTING_DIRECTORY, setContactEmails } from '../../services/contactEmails';
+import { AutomationJobsCard } from './AutomationJobsCard';
 
 const DIRECTORY_FIELDS: { key: keyof EmailRoutingDirectory; label: string; use: string }[] = [
   { key: 'helpSupport', label: 'Help & support', use: 'Gets an email for every customer complaint. Shown to customers in the app, on invoices and PDFs; replies to payment receipts' },
   { key: 'billingInvoices', label: 'Billing & invoices', use: 'Gets a copy of every paid invoice; shown on invoices' },
-  { key: 'kitchen', label: 'Kitchen', use: 'Gets the 9:15 kitchen manifest' },
+  { key: 'kitchen', label: 'Kitchen', use: 'Gets the automatic kitchen manifest (production sheets)' },
   { key: 'appSender', label: 'App sender', use: 'Reference only: emails are sent from the SMTP account' },
   { key: 'adminBackup', label: 'Admin backup', use: 'Reference only: recovery contact for the admin account' },
   { key: 'platformMaster', label: 'Platform master', use: 'Reference only: technical owner (Supabase, PayFast, hosting)' },
@@ -82,7 +83,7 @@ export const AdminSettingsTab: React.FC = () => {
     setTimeout(() => setIsSaved(false), 2500);
     Alert.alert(
       'Configuration Saved ✓',
-      `The 9:00 AM kitchen manifest will be emailed to every chef account and ${dispatchEmail.trim()}.`
+      `The automatic kitchen manifest will be emailed to every chef account and ${dispatchEmail.trim()}.`
     );
   };
 
@@ -179,7 +180,7 @@ export const AdminSettingsTab: React.FC = () => {
           </Text>
         </View>
         <Text style={[styles.cardDesc, { color: theme.textSecondary }]}>
-          An extra address for the 9:15 kitchen manifest. It also goes to every chef account and the Kitchen address below.
+          An extra address for the automatic kitchen manifest. It also goes to every chef account and the Kitchen address below.
         </Text>
 
         <View style={styles.inputGroup}>
@@ -332,15 +333,16 @@ export const AdminSettingsTab: React.FC = () => {
 
         <View style={[styles.manifestScheduleBox, { backgroundColor: theme.chipBg }]}>
           <Text style={[styles.manifestBoxTitle, { color: theme.textPrimary }]}>
-            ⏰ 9:15 AM Automated Kitchen Batch Manifests
+            ⏰ Automatic Jobs
           </Text>
           <Text style={[styles.manifestBoxDesc, { color: theme.textSecondary }]}>
-            At 09:15 SAST on weekdays, after ordering closes at 09:00, the server compiles the Production Sheet and Delivery Notes for the delivery date that has just locked (two business days ahead) and emails them to every chef account and the configured address. At 10:00 AM it marks the day&apos;s orders Out for Delivery and notifies those customers in the app.
-            {'\n\n'}
+            Choose when each job runs on weekdays, or switch it off. Manual exports and buttons keep working either way.
+            {'\n'}
             {lastManifestRun
-              ? `Last run: ${new Date(lastManifestRun.at).toLocaleString('en-ZA')} (${lastManifestRun.date}): ${lastManifestRun.status}, ${lastManifestRun.orders} orders, ${lastManifestRun.meals} meals.`
+              ? `Last manifest: ${new Date(lastManifestRun.at).toLocaleString('en-ZA')} (${lastManifestRun.date}): ${lastManifestRun.status}, ${lastManifestRun.orders} orders, ${lastManifestRun.meals} meals.`
               : 'No manifest has run yet.'}
           </Text>
+          <AutomationJobsCard />
         </View>
       </View>
 

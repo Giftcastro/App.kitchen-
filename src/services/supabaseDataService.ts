@@ -1,5 +1,6 @@
 import { supabase, isSupabaseConfigured } from '../config/supabase';
 import { deleteAllAvatarsFor } from './avatars';
+import type { AutomationJob, AutomationJobKey } from '../utils/automationJobs';
 import {
   MenuCategory,
   MenuItem,
@@ -122,7 +123,8 @@ function mapDbOrderToHistoryItem(ord: any, profile?: any): OrderHistoryItem {
     orderNumber: ord.order_number || `ORD-${ord.id.substring(0, 8)}`,
     targetDeliveryDate: ord.target_delivery_date,
     deliveryDateFormatted: ord.delivery_date_formatted || ord.target_delivery_date,
-    deliverySlot: ord.delivery_slot || '12:00 PM Sharp',
+    // Every order is delivered at lunchtime; older rows stored '12:00 PM Sharp', which is no longer promised.
+    deliverySlot: 'Lunchtime delivery',
     deliveryFloor: ord.delivery_floor || profile?.delivery_floor || '',
     companyLocation: location,
     items: (ord.order_items || []).map((item: any) => {
@@ -724,6 +726,7 @@ export interface DbManagedUser {
   id: string;
   fullName: string;
   email: string;
+  phoneNumber?: string;
   role: UserRole;
   companyName: string;
   /** False for a customer who confirmed their email but never chose a company. */
@@ -758,6 +761,7 @@ export async function fetchAdminUsersFromDb(): Promise<DbManagedUser[]> {
     id: p.id,
     fullName: p.full_name || p.email.split('@')[0],
     email: p.email,
+    phoneNumber: p.phone_number || undefined,
     role: (p.role as UserRole) || 'user',
     companyName:
       p.companies?.name ||
@@ -997,7 +1001,40 @@ export interface ManifestRun {
   to?: string;
 }
 
-/** Runs the 09:00 email immediately. Returns a message describing what happened. */
+const toAutomationJob = (row: any): AutomationJob => ({
+  key: row.job_key,
+  enabled: Boolean(row.enabled),
+  runAt: String(row.run_at || '').slice(0, 5),
+  lastRunOn: row.last_run_on || undefined,
+  lastResult: row.last_result || undefined,
+});
+
+/** The automatic jobs (migration v25). Null if they could not be read (v25 not run yet). */
+export async function fetchAutomationJobsFromDb(): Promise<AutomationJob[] | null> {
+  if (!isSupabaseConfigured()) return null;
+  const { data, error } = await supabase
+    .from('automation_jobs')
+    .select('job_key, enabled, run_at, last_run_on, last_result');
+  if (error || !data) return null;
+  return data.map(toAutomationJob);
+}
+
+export async function adminSetAutomationJobInDb(
+  key: AutomationJobKey,
+  enabled: boolean,
+  runAt: string
+): Promise<{ ok: true; job: AutomationJob } | { ok: false; message: string }> {
+  if (!isSupabaseConfigured()) return { ok: false, message: 'Not connected to the database.' };
+  const { data, error } = await supabase.rpc('admin_set_automation_job', {
+    p_job_key: key,
+    p_enabled: enabled,
+    p_run_at: runAt,
+  });
+  if (error || !data) return { ok: false, message: error?.message || 'The change was not saved.' };
+  return { ok: true, job: toAutomationJob(data) };
+}
+
+/** Runs the kitchen manifest email immediately. Returns a message describing what happened. */
 export async function sendManifestNowFromDb(): Promise<string> {
   const { data, error } = await supabase.functions.invoke('daily-kitchen-manifest', { body: {} });
   if (error) {
