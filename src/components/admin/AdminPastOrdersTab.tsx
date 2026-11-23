@@ -1,26 +1,45 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { ScrollView, SectionList, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Modal, Platform, ScrollView, SectionList, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { BlurView } from 'expo-blur';
 import { useTheme } from '../../theme/ThemeContext';
 import { useCart } from '../../context/CartContext';
 import { OrderHistoryItem } from '../../types';
 import {
   ReportTimeframe,
   belongsInPastOrders,
+  customRangeProblem,
   getTodayIsoSAST,
+  isInDateRange,
   isInTimeframe,
   mealsAndOrdersLabel,
   sumRevenue,
 } from '../../utils/adminMetrics';
+import { describeOptions } from '../../utils/menuOptions';
 
-type Period = ReportTimeframe | 'All Time';
-const PERIODS: Period[] = ['Today', 'This Week', 'This Month', 'Last 30 Days', 'All Time'];
+type Period = ReportTimeframe | 'All Time' | 'Custom';
+type PresetPeriod = Exclude<Period, 'Custom'>;
+const PERIODS: { id: PresetPeriod; icon: keyof typeof Ionicons.glyphMap }[] = [
+  { id: 'Today', icon: 'today-outline' },
+  { id: 'This Week', icon: 'calendar-outline' },
+  { id: 'This Month', icon: 'calendar-number-outline' },
+  { id: 'Last 30 Days', icon: 'time-outline' },
+  { id: 'All Time', icon: 'layers-outline' },
+];
+
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** "2 Nov 2026" for a YYYY-MM-DD date. */
+const shortDate = (iso: string) => {
+  const [y, m, d] = iso.split('-').map(Number);
+  return `${d} ${SHORT_MONTHS[m - 1]} ${y}`;
+};
 const ALL_COMPANIES = 'All Companies';
 const PAGE_SIZE = 40;
 
 export interface AdminPastOrdersTabProps {
   /** Opens on today's deliveries, e.g. from the Overview "Delivered" tile. */
-  initialPeriod?: Period;
+  initialPeriod?: PresetPeriod;
 }
 
 const formatDateHeading = (iso: string) => {
@@ -57,28 +76,72 @@ const matchesSearch = (o: OrderHistoryItem, query: string) => {
  * Read-only; delivery status is changed from Orders > Active.
  */
 export const AdminPastOrdersTab: React.FC<AdminPastOrdersTabProps> = ({ initialPeriod = 'This Week' }) => {
-  const { theme } = useTheme();
+  const { theme, isDark } = useTheme();
   const { orderHistory } = useCart();
 
   const [period, setPeriod] = useState<Period>(initialPeriod);
+  // The applied custom range; only set once it has passed validation.
+  const [customRange, setCustomRange] = useState<{ from: string; to: string } | null>(null);
+  const [isDateModalOpen, setIsDateModalOpen] = useState(false);
+  const [isCustomOpen, setIsCustomOpen] = useState(false);
+  const [draftFrom, setDraftFrom] = useState('');
+  const [draftTo, setDraftTo] = useState('');
+  const [rangeError, setRangeError] = useState<string | null>(null);
   const [company, setCompany] = useState<string>(ALL_COMPANIES);
   const [search, setSearch] = useState('');
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
   useEffect(() => setPeriod(initialPeriod), [initialPeriod]);
-  useEffect(() => setVisibleCount(PAGE_SIZE), [period, company, search]);
+  useEffect(() => setVisibleCount(PAGE_SIZE), [period, customRange, company, search]);
 
   const today = getTodayIsoSAST();
   const delivered = useMemo(() => orderHistory.filter(belongsInPastOrders), [orderHistory]);
 
-  const inPeriod = useMemo(
-    () =>
-      period === 'All Time'
-        ? delivered
-        : delivered.filter((o) => isInTimeframe(o.targetDeliveryDate, period, today)),
-    [delivered, period, today]
+  const matchesPeriod = useCallback(
+    (o: OrderHistoryItem, p: Period) => {
+      if (p === 'All Time') return true;
+      if (p === 'Custom') return !!customRange && isInDateRange(o.targetDeliveryDate, customRange.from, customRange.to);
+      return isInTimeframe(o.targetDeliveryDate, p, today);
+    },
+    [customRange, today]
   );
+
+  const inPeriod = useMemo(() => delivered.filter((o) => matchesPeriod(o, period)), [delivered, period, matchesPeriod]);
+
+  const periodLabel =
+    period === 'Custom' && customRange
+      ? customRange.from === customRange.to
+        ? shortDate(customRange.from)
+        : `${shortDate(customRange.from)} – ${shortDate(customRange.to)}`
+      : period;
+
+  const openDateModal = () => {
+    setRangeError(null);
+    setIsCustomOpen(period === 'Custom');
+    // Start a new custom range on the 1st of this month through today.
+    setDraftFrom(customRange?.from || `${today.slice(0, 8)}01`);
+    setDraftTo(customRange?.to || today);
+    setIsDateModalOpen(true);
+  };
+
+  const choosePeriod = (p: PresetPeriod) => {
+    setPeriod(p);
+    setIsDateModalOpen(false);
+  };
+
+  const applyCustomRange = () => {
+    const from = draftFrom.trim();
+    const to = draftTo.trim();
+    const problem = customRangeProblem(from, to, today);
+    if (problem) {
+      setRangeError(problem);
+      return;
+    }
+    setCustomRange({ from, to });
+    setPeriod('Custom');
+    setIsDateModalOpen(false);
+  };
 
   const companies = useMemo(
     () => [ALL_COMPANIES, ...Array.from(new Set(inPeriod.map(companyOf))).sort()],
@@ -177,6 +240,9 @@ export const AdminPastOrdersTab: React.FC<AdminPastOrdersTabProps> = ({ initialP
                   {item.quantity} × {item.menuItem.name}
                   {item.size === 'large' ? ' (Large)' : ''}
                 </Text>
+                {item.selectedOptions && item.selectedOptions.length > 0 ? (
+                  <Text style={[styles.meta, { color: theme.textSecondary }]}>{describeOptions(item.selectedOptions)}</Text>
+                ) : null}
                 {item.selectedAddOns && item.selectedAddOns.length > 0 ? (
                   <Text style={[styles.meta, { color: theme.textSecondary }]}>
                     + {item.selectedAddOns.map((a) => a.name).join(', ')}
@@ -215,9 +281,19 @@ export const AdminPastOrdersTab: React.FC<AdminPastOrdersTabProps> = ({ initialP
           ) : null}
         </View>
 
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
-          {PERIODS.map((p) => chip(p, period === p, () => setPeriod(p)))}
-        </ScrollView>
+        <TouchableOpacity
+          activeOpacity={0.8}
+          onPress={openDateModal}
+          style={[styles.filterBox, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}
+          accessibilityRole="button"
+          accessibilityLabel={`Delivery dates: ${periodLabel}. Tap to change`}
+        >
+          <Ionicons name="calendar" size={13} color={theme.brandGold} />
+          <Text style={[styles.filterBoxText, { color: theme.textPrimary }]} numberOfLines={1}>
+            {periodLabel}
+          </Text>
+          <Ionicons name="chevron-down" size={12} color={theme.textMuted} />
+        </TouchableOpacity>
 
         {companies.length > 2 && (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
@@ -262,6 +338,140 @@ export const AdminPastOrdersTab: React.FC<AdminPastOrdersTabProps> = ({ initialP
           ) : undefined
         }
       />
+
+      {/* Delivery date range picker, same pattern as Orders > Active */}
+      <Modal visible={isDateModalOpen} transparent animationType="fade" onRequestClose={() => setIsDateModalOpen(false)}>
+        <View style={styles.modalBackdrop}>
+          <BlurView intensity={Platform.OS === 'ios' ? 60 : 95} tint={isDark ? 'dark' : 'light'} style={StyleSheet.absoluteFill} />
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: theme.overlay }]} />
+          <View style={[styles.pickerCard, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder }]}>
+            <View style={{ marginBottom: 12, gap: 2 }}>
+              <Text style={[styles.pickerTitle, { color: theme.textPrimary }]}>Filter by Delivery Date</Text>
+              <Text style={{ fontSize: 12, color: theme.textSecondary }}>
+                Choose a period, or set your own start and end dates
+              </Text>
+            </View>
+
+            <ScrollView style={{ maxHeight: 440 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+              {PERIODS.map(({ id, icon }) => {
+                const isSel = period === id;
+                const count = delivered.filter((o) => matchesPeriod(o, id)).length;
+                return (
+                  <TouchableOpacity
+                    key={id}
+                    onPress={() => choosePeriod(id)}
+                    style={[
+                      styles.pickerRow,
+                      {
+                        borderColor: isSel ? theme.primary : theme.surfaceBorder,
+                        backgroundColor: isSel ? theme.primaryMuted : theme.surface,
+                      },
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: isSel }}
+                  >
+                    <View style={[styles.pickerIcon, { backgroundColor: isSel ? theme.primary : theme.chipBg }]}>
+                      <Ionicons name={icon} size={16} color={isSel ? theme.textInverse : theme.brandGold} />
+                    </View>
+                    <View style={styles.flex}>
+                      <Text style={[styles.pickerRowText, { color: isSel ? theme.primary : theme.textPrimary }]}>{id}</Text>
+                      <Text style={{ fontSize: 11, color: theme.textSecondary, marginTop: 1 }}>
+                        {count} delivered {count === 1 ? 'order' : 'orders'}
+                      </Text>
+                    </View>
+                    {isSel && <Ionicons name="checkmark-circle" size={18} color={theme.primary} />}
+                  </TouchableOpacity>
+                );
+              })}
+
+              {/* Custom range: opens two date fields, checked before it is applied */}
+              <TouchableOpacity
+                onPress={() => {
+                  setRangeError(null);
+                  setIsCustomOpen((v) => !v);
+                }}
+                style={[
+                  styles.pickerRow,
+                  {
+                    borderColor: period === 'Custom' || isCustomOpen ? theme.primary : theme.surfaceBorder,
+                    backgroundColor: period === 'Custom' ? theme.primaryMuted : theme.surface,
+                  },
+                ]}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: isCustomOpen, selected: period === 'Custom' }}
+              >
+                <View style={[styles.pickerIcon, { backgroundColor: period === 'Custom' ? theme.primary : theme.chipBg }]}>
+                  <Ionicons name="options-outline" size={16} color={period === 'Custom' ? theme.textInverse : theme.brandGold} />
+                </View>
+                <View style={styles.flex}>
+                  <Text style={[styles.pickerRowText, { color: period === 'Custom' ? theme.primary : theme.textPrimary }]}>
+                    Custom Range
+                  </Text>
+                  <Text style={{ fontSize: 11, color: theme.textSecondary, marginTop: 1 }}>
+                    {period === 'Custom' && customRange ? periodLabel : 'Pick a start and end date'}
+                  </Text>
+                </View>
+                <Ionicons name={isCustomOpen ? 'chevron-up' : 'chevron-down'} size={16} color={theme.textMuted} />
+              </TouchableOpacity>
+
+              {isCustomOpen && (
+                <View style={[styles.customBox, { borderColor: theme.surfaceBorder, backgroundColor: theme.surface }]}>
+                  <View style={styles.customInputs}>
+                    {(
+                      [
+                        { label: 'From', value: draftFrom, set: setDraftFrom },
+                        { label: 'To', value: draftTo, set: setDraftTo },
+                      ] as const
+                    ).map(({ label, value, set }) => (
+                      <View key={label} style={styles.flex}>
+                        <Text style={[styles.customLabel, { color: theme.brandGold }]}>{label}</Text>
+                        <TextInput
+                          value={value}
+                          onChangeText={(t) => {
+                            set(t.replace(/[^0-9-]/g, '').slice(0, 10));
+                            setRangeError(null);
+                          }}
+                          onSubmitEditing={applyCustomRange}
+                          placeholder="YYYY-MM-DD"
+                          placeholderTextColor={theme.textMuted}
+                          keyboardType="numbers-and-punctuation"
+                          maxLength={10}
+                          autoCorrect={false}
+                          style={[
+                            styles.customInput,
+                            {
+                              color: theme.textPrimary,
+                              backgroundColor: theme.inputBackground,
+                              borderColor: rangeError ? theme.error : theme.inputBorder,
+                            },
+                          ]}
+                          accessibilityLabel={`${label} date, written YYYY-MM-DD`}
+                        />
+                      </View>
+                    ))}
+                  </View>
+                  {rangeError ? (
+                    <Text style={[styles.rangeError, { color: theme.error }]} accessibilityLiveRegion="polite">
+                      {rangeError}
+                    </Text>
+                  ) : null}
+                  <TouchableOpacity
+                    onPress={applyCustomRange}
+                    style={[styles.applyBtn, { backgroundColor: theme.primary }]}
+                    accessibilityRole="button"
+                  >
+                    <Text style={{ color: theme.onPrimary, fontWeight: '800', fontSize: 13 }}>Apply Range</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+            </ScrollView>
+
+            <TouchableOpacity onPress={() => setIsDateModalOpen(false)} style={styles.pickerCloseBtn}>
+              <Text style={{ color: theme.textSecondary, fontWeight: '700' }}>Close</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 };
@@ -283,6 +493,38 @@ const styles = StyleSheet.create({
   chipRow: { gap: 8 },
   chip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, borderWidth: 1, maxWidth: 220 },
   chipText: { fontSize: 12, fontWeight: '700' },
+  filterBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 38,
+    borderRadius: 10,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+  },
+  filterBoxText: { flex: 1, fontSize: 12, fontWeight: '600' },
+  modalBackdrop: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20 },
+  pickerCard: { width: '100%', maxWidth: 380, borderRadius: 16, borderWidth: 1, padding: 16 },
+  pickerTitle: { fontSize: 17, fontWeight: '800' },
+  pickerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    borderWidth: 1,
+    marginBottom: 8,
+  },
+  pickerIcon: { width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  pickerRowText: { fontSize: 13, fontWeight: '700' },
+  customBox: { borderWidth: 1, borderRadius: 8, padding: 12, gap: 10, marginBottom: 8 },
+  customInputs: { flexDirection: 'row', gap: 10 },
+  customLabel: { fontSize: 11, fontWeight: '800', marginBottom: 4 },
+  customInput: { height: 40, borderWidth: 1, borderRadius: 8, paddingHorizontal: 10, fontSize: 13 },
+  rangeError: { fontSize: 12, fontWeight: '600' },
+  applyBtn: { alignItems: 'center', paddingVertical: 11, borderRadius: 10 },
+  pickerCloseBtn: { alignItems: 'center', paddingVertical: 12, marginTop: 4 },
   summary: { fontSize: 12, fontWeight: '600' },
   list: { paddingHorizontal: 16, paddingBottom: 40, gap: 8 },
   sectionHeading: { fontSize: 12, fontWeight: '800', marginTop: 12, marginBottom: 2, textTransform: 'uppercase' },

@@ -22,6 +22,7 @@ import { RatingBar } from '../components/RatingBar';
 import { TaxInvoiceModal } from '../components/TaxInvoiceModal';
 import { DisputeModal } from '../components/DisputeModal';
 import { getNowInSAST, formatDateISO } from '../utils/sastTime';
+import { describeOptions } from '../utils/menuOptions';
 
 interface OrderHistoryScreenProps {
   onNavigateToMenu: () => void;
@@ -358,7 +359,7 @@ export const OrderHistoryScreen: React.FC<OrderHistoryScreenProps> = ({
                   {order.items.map((item) => (
                     <View key={item.id} style={styles.itemRow}>
                       <Text style={[styles.itemText, { color: theme.textPrimary }]} numberOfLines={2}>
-                        {item.quantity}x {item.menuItem.name}{item.size === 'large' ? ' (Large)' : ''}{item.selectedAddOns && item.selectedAddOns.length > 0 ? ` (+${item.selectedAddOns.map((a) => a.name).join(', ')})` : ''}
+                        {item.quantity}x {item.menuItem.name}{item.size === 'large' ? ' (Large)' : ''}{item.selectedOptions && item.selectedOptions.length > 0 ? ` — ${describeOptions(item.selectedOptions)}` : ''}{item.selectedAddOns && item.selectedAddOns.length > 0 ? ` (+${item.selectedAddOns.map((a) => a.name).join(', ')})` : ''}
                       </Text>
                       <Text style={[styles.itemPriceText, { color: theme.textSecondary }]}>
                         R {item.totalPrice.toFixed(2)}

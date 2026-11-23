@@ -11,6 +11,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { CartItem, DeliveryDateOption } from '../types';
 import { useTheme } from '../theme/ThemeContext';
+import { describeOptions } from '../utils/menuOptions';
 
 interface CartModalProps {
   visible: boolean;
@@ -149,6 +150,12 @@ export const CartModal: React.FC<CartModalProps> = ({
                           </View>
                         )}
                       </View>
+
+                      {cartItem.selectedOptions && cartItem.selectedOptions.length > 0 && (
+                        <Text style={[styles.itemAddOnsText, { color: theme.textSecondary }]}>
+                          {describeOptions(cartItem.selectedOptions)}
+                        </Text>
+                      )}
 
                       {cartItem.selectedAddOns && cartItem.selectedAddOns.length > 0 && (
                         <Text style={[styles.itemAddOnsText, { color: theme.textSecondary }]}>

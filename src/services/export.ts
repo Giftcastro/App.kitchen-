@@ -8,6 +8,7 @@
  *  - shareFile: handles Web blob downloads and Mobile Share sheets
  */
 import { Platform, Share } from 'react-native';
+import { COMPANY, COMPANY_ADDRESS_ONE_LINE } from '../config/business';
 
 // ── Bytes & ZIP helpers ──────────────────────────────────────────────────
 
@@ -842,8 +843,9 @@ export async function shareText(text: string, title: string): Promise<void> {
 
 // ── Supplier & Contact Metadata (YKC Standard) ─────────────────────────
 
-export const SUPPLIER_NAME = 'Your KitchenCO (Pty) Ltd';
-export const SUPPLIER_VAT = 'VAT Reg No: 4910298412 | Reg No: 2024/104928/07';
-export const SUPPLIER_ADDRESS = 'Corporate Culinary Hub, Sandton, 2196 | +27 11 883 0000';
+// Supplier details live in config/business.ts; these keep older imports pointing at them.
+export const SUPPLIER_NAME = COMPANY.legalName;
+export const SUPPLIER_VAT = `VAT No. ${COMPANY.vatNumber} | Reg. No. ${COMPANY.registrationNumber}`;
+export const SUPPLIER_ADDRESS = COMPANY_ADDRESS_ONE_LINE;
 export const VAT_RATE = 0.15;
 // Support and billing addresses live in the database: see services/contactEmails.ts.

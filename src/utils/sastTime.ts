@@ -249,3 +249,17 @@ export function groupWeekdaysByWeek(
 
   return result;
 }
+
+/** How many open days the customer date picker offers (DeliveryDateModal). */
+export const CUSTOMER_VISIBLE_OPEN_DAYS = 10;
+
+/**
+ * The furthest delivery day a customer can see and order: of the next 14 weekdays, the
+ * 10th still open (cutoff not passed, not a holiday), or the last open one. Mirrors
+ * public.customer_order_horizon (migration v21); checkout refuses anything later.
+ */
+export function customerOrderHorizon(now: Date = getNowInSAST()): string {
+  const open = generateWeekdayOptions(now, 14).filter((d) => d.isAvailable && !d.isLocked);
+  const last = open.slice(0, CUSTOMER_VISIBLE_OPEN_DAYS).pop();
+  return last ? last.dateString : formatDateISO(now);
+}

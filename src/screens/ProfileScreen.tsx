@@ -16,6 +16,8 @@ import { useCart } from '../context/CartContext';
 import { FloorPickerModal } from '../components/FloorPickerModal';
 import { ProfileAvatar } from '../components/ProfileAvatar';
 import { pickAndUploadAvatar, removeAvatar } from '../services/avatars';
+import { customerBenefits, shortDiscount } from '../utils/mealDiscounts';
+import { COMPANY, COMPANY_ADDRESS_ONE_LINE } from '../config/business';
 
 interface ProfileScreenProps {
   onNavigateToOrders?: () => void;
@@ -34,41 +36,36 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 }) => {
   const { theme } = useTheme();
   const { currentUser, updateDropoffFloor, updateUserProfile, signOut } = useAuth();
-  const { corporateAccounts, unreadBroadcastCount, refreshBroadcasts } = useCart();
+  const { corporateAccounts, unreadBroadcastCount, personalDiscount, previewCompanyId, setPreviewCompanyId } = useCart();
 
   const isAdminOrStaff = currentUser?.role === 'admin' || currentUser?.role === 'chef';
 
   // Modals
   const [isAvatarModalOpen, setIsAvatarModalOpen] = useState<boolean>(false);
   const [isFloorPickerOpen, setIsFloorPickerOpen] = useState<boolean>(false);
-  const [isCompanySimulatorOpen, setIsCompanySimulatorOpen] = useState<boolean>(false);
   const [isSignOutModalOpen, setIsSignOutModalOpen] = useState<boolean>(false);
+  const [isCompanySimulatorOpen, setIsCompanySimulatorOpen] = useState<boolean>(false);
 
-  // Dynamic corporate floor configuration
-  const userCompany =
-    corporateAccounts.find(
-      (c) =>
-        c.id === currentUser?.companyId ||
-        (currentUser?.companyName && c.companyName === currentUser.companyName) ||
-        c.domains.includes(currentUser?.email?.split('@')[1] || '')
-    ) || corporateAccounts[0];
-  const availableFloors = userCompany?.locations || [];
-
-  // Admin handler to simulate any enrolled Corporate Partner in Customer View
-  const handleSimulateCompany = async (companyId: string) => {
-    const targetComp = corporateAccounts.find((c) => c.id === companyId);
-    if (!targetComp) return;
-    const defaultLoc = targetComp.locations[0] || 'Head Office Reception';
-    await updateUserProfile({
-      companyId: targetComp.id,
-      companyName: targetComp.companyName,
-      locationName: defaultLoc,
-      buildingName: defaultLoc,
-      deliveryFloor: defaultLoc,
-    });
-    await refreshBroadcasts();
-    setIsCompanySimulatorOpen(false);
-  };
+  // Customers: the company they are registered with (they can only read their own).
+  // Staff: always Your Kitchen Co at its own address; this never changes. "Simulate Company"
+  // only previews a client company in Customer View, on this device, and saves nothing.
+  const customerCompany = isAdminOrStaff
+    ? undefined
+    : corporateAccounts.find(
+        (c) =>
+          c.id === currentUser?.companyId ||
+          (currentUser?.companyName && c.companyName === currentUser.companyName) ||
+          c.domains.includes(currentUser?.email?.split('@')[1] || '')
+      ) || corporateAccounts[0];
+  const previewCompany = isAdminOrStaff ? corporateAccounts.find((c) => c.id === previewCompanyId) : undefined;
+  const companyLabel = isAdminOrStaff ? COMPANY.legalName : customerCompany?.companyName || currentUser?.companyName || 'Corporate Partner';
+  const locationLabel = isAdminOrStaff
+    ? COMPANY_ADDRESS_ONE_LINE
+    : currentUser?.locationName || customerCompany?.locations[0] || currentUser?.buildingName || '';
+  // Only the meal benefits that apply; none at all when there are none. Staff see those of
+  // the company they are previewing, as its customers would.
+  const benefits = isAdminOrStaff ? customerBenefits(previewCompany, null) : customerBenefits(customerCompany, personalDiscount);
+  const availableFloors = customerCompany?.locations || [];
 
   // Profile photo: upload, replace or remove
   const [isSavingPhoto, setIsSavingPhoto] = useState<boolean>(false);
@@ -202,36 +199,47 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         {/* 3. Designated Drop-off Point & Workplace Info */}
         <Text style={[styles.sectionTitle, { color: theme.textSecondary }]}>DESIGNATED DROP-OFF POINT &amp; WORKPLACE</Text>
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
-          {/* Company (Interactive for Admin/Staff to simulate any company in Customer View) */}
-          <TouchableOpacity
-            activeOpacity={isAdminOrStaff ? 0.75 : 1}
-            disabled={!isAdminOrStaff}
-            onPress={() => {
-              if (isAdminOrStaff) setIsCompanySimulatorOpen(true);
-            }}
-            style={styles.fieldRow}
-          >
+          {/* Company: read only. Only an admin can move a customer (Admin > Users > Change Company);
+              staff are always at Your Kitchen Co. */}
+          <View style={styles.fieldRow} testID="profile-company">
             <View style={styles.fieldLeft}>
               <Ionicons name="business-outline" size={18} color={theme.textPrimary} />
               <View style={{ marginLeft: 10, flex: 1, minWidth: 0 }}>
-                <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>
-                  {isAdminOrStaff ? 'Assigned Company (Admin Simulation)' : 'Assigned Company'}
-                </Text>
+                <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Assigned Company</Text>
                 <Text style={[styles.fieldValue, { color: theme.textPrimary }]} numberOfLines={1}>
-                  {userCompany?.companyName || currentUser?.companyName || 'Corporate Partner'}
+                  {companyLabel}
                 </Text>
               </View>
             </View>
-            {isAdminOrStaff && (
-              <View style={[styles.smallActionBtn, { backgroundColor: theme.primaryMuted, borderColor: theme.primary, borderWidth: 1 }]}>
-                <Text style={[styles.smallActionBtnText, { color: theme.primary }]}>
-                  Simulate Company
-                </Text>
-              </View>
-            )}
-          </TouchableOpacity>
+          </View>
 
           <View style={[styles.cardDivider, { backgroundColor: theme.surfaceBorder }]} />
+
+          {/* Staff only: preview a client company in Customer View. Changes nothing saved. */}
+          {isAdminOrStaff && (
+            <>
+              <TouchableOpacity
+                testID="simulate-company"
+                activeOpacity={0.75}
+                onPress={() => setIsCompanySimulatorOpen(true)}
+                style={styles.fieldRow}
+              >
+                <View style={styles.fieldLeft}>
+                  <Ionicons name="eye-outline" size={18} color={theme.textPrimary} />
+                  <View style={{ marginLeft: 10, flex: 1, minWidth: 0 }}>
+                    <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Customer View Preview</Text>
+                    <Text style={[styles.fieldValue, { color: theme.textPrimary }]} numberOfLines={1}>
+                      {previewCompany ? previewCompany.companyName : 'No company chosen'}
+                    </Text>
+                  </View>
+                </View>
+                <View style={[styles.smallActionBtn, { backgroundColor: theme.primaryMuted, borderColor: theme.primary, borderWidth: 1 }]}>
+                  <Text style={[styles.smallActionBtnText, { color: theme.primary }]}>Simulate Company</Text>
+                </View>
+              </TouchableOpacity>
+              <View style={[styles.cardDivider, { backgroundColor: theme.surfaceBorder }]} />
+            </>
+          )}
 
           {/* Delivery Location Address */}
           <View style={styles.fieldRow}>
@@ -239,8 +247,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               <Ionicons name="location-outline" size={18} color={theme.textPrimary} />
               <View style={{ marginLeft: 10, flex: 1, minWidth: 0 }}>
                 <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Drop-off Location</Text>
-                <Text style={[styles.fieldValue, { color: theme.textPrimary }]}>
-                  {currentUser?.locationName || userCompany?.locations[0] || currentUser?.buildingName || 'Corporate Campus'}
+                <Text style={[styles.fieldValue, { color: theme.textPrimary }]} testID="profile-location">
+                  {locationLabel || 'Not set'}
                 </Text>
               </View>
             </View>
@@ -248,33 +256,35 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
           <View style={[styles.cardDivider, { backgroundColor: theme.surfaceBorder }]} />
 
-          {/* Meal Subsidy Benefit */}
-          <View style={styles.fieldRow}>
-            <View style={styles.fieldLeft}>
-              <Ionicons name="pricetag-outline" size={18} color={theme.primary} />
-              <View style={{ marginLeft: 10, flex: 1, minWidth: 0 }}>
-                <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Company Meal Discount</Text>
-                <Text style={[styles.fieldValue, { color: theme.primary, fontWeight: '700' }]}>
-                  {userCompany?.discountValue
-                    ? userCompany.discountType === 'fixed_zar'
-                      ? `R${userCompany.discountValue.toFixed(2)} off the meals in each order`
-                      : `${userCompany.discountValue}% off the meals in each order`
-                    : 'No company discount'}
-                </Text>
+          {/* Meal benefits: only those that apply. Nothing is shown when there are none. */}
+          {benefits.map((benefit) => (
+            <React.Fragment key={benefit.label}>
+              <View style={styles.fieldRow}>
+                <View style={styles.fieldLeft}>
+                  <Ionicons
+                    name={benefit.label === 'Your Personal Discount' ? 'person-circle-outline' : 'pricetag-outline'}
+                    size={18}
+                    color={theme.primary}
+                  />
+                  <View style={{ marginLeft: 10, flex: 1, minWidth: 0 }}>
+                    <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>{benefit.label}</Text>
+                    <Text style={[styles.fieldValue, { color: theme.primary, fontWeight: '700' }]}>{benefit.detail}</Text>
+                  </View>
+                </View>
               </View>
-            </View>
-          </View>
+              <View style={[styles.cardDivider, { backgroundColor: theme.surfaceBorder }]} />
+            </React.Fragment>
+          ))}
 
-          <View style={[styles.cardDivider, { backgroundColor: theme.surfaceBorder }]} />
-
-          {/* Delivery Floor (Editable) */}
+          {/* Delivery Floor (Editable). Customers only: staff are at Your Kitchen Co. */}
+          {!isAdminOrStaff && (
           <View style={styles.fieldRow}>
             <View style={styles.fieldLeft}>
               <Ionicons name="layers-outline" size={18} color={theme.textPrimary} />
               <View style={{ marginLeft: 10, flex: 1, minWidth: 0 }}>
                 <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Pantry / Floor Drop-off Point</Text>
                 <Text style={[styles.fieldValue, { color: theme.textPrimary }]}>
-                  {currentUser?.deliveryFloor || userCompany?.locations[0] || 'Floor 3 (Reception Pantry)'}
+                  {currentUser?.deliveryFloor || customerCompany?.locations[0] || 'Not set'}
                 </Text>
               </View>
             </View>
@@ -285,6 +295,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               <Text style={[styles.smallActionBtnText, { color: theme.textPrimary }]}>Change</Text>
             </TouchableOpacity>
           </View>
+          )}
         </View>
 
         {/* 4. Settings & Help (each opens its own page) */}
@@ -400,7 +411,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       />
 
       {/* ═══════════════════════════════════════════════
-          MODAL 3B: ADMIN COMPANY SIMULATOR MODAL (ADMIN ONLY)
+          MODAL 3B: SIMULATE COMPANY (STAFF ONLY). A preview on this device: it changes what
+          Customer View shows (messages, discounts, delivery fee), never the staff profile.
          ═══════════════════════════════════════════════ */}
       <Modal
         visible={isCompanySimulatorOpen}
@@ -410,21 +422,23 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       >
         <View style={styles.modalOverlay}>
           <View style={[styles.modalCard, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder, maxWidth: 400 }]}>
-            <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>
-              Simulate Corporate Partner
-            </Text>
+            <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>Simulate Corporate Partner</Text>
             <Text style={[styles.modalSubtitle, { color: theme.textSecondary }]}>
-              Admin Preview: Select which company you want to simulate in Customer View (updates broadcasts, drop-off locations, discounts &amp; delivery fees).
+              Preview Customer View as one company: its messages, discounts and delivery fee. Your own account stays at {COMPANY.legalName}.
             </Text>
 
             <ScrollView style={{ width: '100%', maxHeight: 300, marginBottom: 14 }} contentContainerStyle={{ gap: 8 }}>
               {corporateAccounts.map((comp) => {
-                const isSelected = userCompany?.id === comp.id;
+                const isSelected = previewCompanyId === comp.id;
                 return (
                   <TouchableOpacity
                     key={comp.id}
+                    testID={`simulate-company-${comp.id}`}
                     activeOpacity={0.8}
-                    onPress={() => handleSimulateCompany(comp.id)}
+                    onPress={() => {
+                      setPreviewCompanyId(isSelected ? null : comp.id);
+                      setIsCompanySimulatorOpen(false);
+                    }}
                     style={{
                       flexDirection: 'row',
                       alignItems: 'center',
@@ -438,19 +452,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                     }}
                   >
                     <View style={{ flex: 1, minWidth: 0 }}>
-                      <Text
-                        style={{
-                          fontSize: 13,
-                          fontWeight: '700',
-                          color: isSelected ? theme.primary : theme.textPrimary,
-                        }}
-                        numberOfLines={1}
-                      >
+                      <Text style={{ fontSize: 13, fontWeight: '700', color: isSelected ? theme.primary : theme.textPrimary }} numberOfLines={1}>
                         🏢 {comp.companyName}
                       </Text>
                       <Text style={{ fontSize: 11, color: theme.textSecondary }} numberOfLines={1}>
                         📍 {comp.locations.length} {comp.locations.length === 1 ? 'location' : 'locations'} •{' '}
-                        {comp.discountValue ? `${comp.discountValue}% Off` : 'Standard'}
+                        {comp.discountValue ? `${shortDiscount(comp.discountType, comp.discountValue)} Off` : 'No discount'}
                       </Text>
                     </View>
                     {isSelected && <Ionicons name="checkmark-circle" size={18} color={theme.primary} />}
@@ -459,6 +466,17 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               })}
             </ScrollView>
 
+            {previewCompanyId && (
+              <TouchableOpacity
+                onPress={() => {
+                  setPreviewCompanyId(null);
+                  setIsCompanySimulatorOpen(false);
+                }}
+                style={{ marginBottom: 10 }}
+              >
+                <Text style={{ color: theme.primary, fontWeight: '700' }}>Stop previewing</Text>
+              </TouchableOpacity>
+            )}
             <TouchableOpacity
               onPress={() => setIsCompanySimulatorOpen(false)}
               style={[styles.modalCloseBtn, { backgroundColor: theme.chipBg, borderWidth: 1, borderColor: theme.surfaceBorder }]}

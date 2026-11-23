@@ -48,7 +48,7 @@ export const KitchenMessagesScreen: React.FC<KitchenMessagesScreenProps> = ({
   focusMessageId,
 }) => {
   const { theme } = useTheme();
-  const { currentUser, updateUserProfile } = useAuth();
+  const { currentUser } = useAuth();
   const {
     broadcastMessages,
     readBroadcastIds,
@@ -56,6 +56,8 @@ export const KitchenMessagesScreen: React.FC<KitchenMessagesScreenProps> = ({
     refreshBroadcasts,
     orderHistory,
     corporateAccounts,
+    previewCompanyId,
+    setPreviewCompanyId,
   } = useCart();
 
   const isStaff = currentUser?.role === 'admin' || currentUser?.role === 'chef';
@@ -89,11 +91,6 @@ export const KitchenMessagesScreen: React.FC<KitchenMessagesScreenProps> = ({
     }
   };
 
-  const userCompany =
-    corporateAccounts.find(
-      (c) => c.id === currentUser?.companyId || (currentUser?.companyName && c.companyName === currentUser.companyName)
-    ) || corporateAccounts[0];
-
   const messages = useMemo(
     () =>
       [...broadcastMessages]
@@ -116,20 +113,6 @@ export const KitchenMessagesScreen: React.FC<KitchenMessagesScreenProps> = ({
     setIsRefreshing(false);
   };
 
-  const handleSimulateCompany = async (companyId: string) => {
-    const target = corporateAccounts.find((c) => c.id === companyId);
-    if (!target) return;
-    const defaultLoc = target.locations[0] || 'Head Office Reception';
-    await updateUserProfile({
-      companyId: target.id,
-      companyName: target.companyName,
-      locationName: defaultLoc,
-      buildingName: defaultLoc,
-      deliveryFloor: defaultLoc,
-    });
-    await refreshBroadcasts();
-  };
-
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.background }]} edges={['top', 'left', 'right']}>
       <SubPageHeader
@@ -148,16 +131,16 @@ export const KitchenMessagesScreen: React.FC<KitchenMessagesScreenProps> = ({
           <View style={[styles.staffNote, { backgroundColor: theme.chipBg, borderColor: theme.surfaceBorder }]}>
             <Text style={[styles.staffNoteTitle, { color: theme.brandGold }]}>ADMIN PREVIEW: COMPANY INBOX</Text>
             <Text style={[styles.staffNoteText, { color: theme.textMuted }]}>
-              Shows KitchenCo messages and those for the company you pick. Messages to one customer stay private; see
-              them in Admin › Notifications.
+              Shows KitchenCo messages and those for the company you pick. A preview only: your own account stays at
+              Your Kitchen Co. Messages to one customer stay private; see them in Admin › Notifications.
             </Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.companyChips}>
               {corporateAccounts.map((comp) => {
-                const active = userCompany?.id === comp.id;
+                const active = previewCompanyId === comp.id;
                 return (
                   <TouchableOpacity
                     key={comp.id}
-                    onPress={() => handleSimulateCompany(comp.id)}
+                    onPress={() => setPreviewCompanyId(active ? null : comp.id)}
                     style={[
                       styles.companyChip,
                       {
@@ -267,6 +250,9 @@ export const KitchenMessagesScreen: React.FC<KitchenMessagesScreenProps> = ({
 };
 
 const styles = StyleSheet.create({
+  companyChips: { gap: 6, paddingTop: 2 },
+  companyChip: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12, borderWidth: 1 },
+  companyChipText: { fontSize: 11, fontWeight: '700' },
   safeArea: { flex: 1 },
   scrollContent: {
     paddingHorizontal: 16,
@@ -282,9 +268,6 @@ const styles = StyleSheet.create({
   },
   staffNoteTitle: { fontSize: 10, fontWeight: '700', letterSpacing: 0.4 },
   staffNoteText: { fontSize: 11, lineHeight: 15 },
-  companyChips: { gap: 6, paddingTop: 2 },
-  companyChip: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12, borderWidth: 1 },
-  companyChipText: { fontSize: 11, fontWeight: '700' },
   card: {
     borderRadius: 14,
     padding: 14,

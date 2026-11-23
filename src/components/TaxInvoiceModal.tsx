@@ -17,6 +17,9 @@ import { OrderHistoryItem } from '../types';
 import { PdfWriter, sharePdf } from '../services/export';
 import { renderInvoicePageToPdf, AdminActiveOrderRow } from '../services/kitchenExports';
 import { useContactEmails } from '../services/contactEmails';
+import { COMPANY, VAT_RATE, vatIncluded } from '../config/business';
+import { orderDiscountLines } from '../utils/mealDiscounts';
+import { describeOptions } from '../utils/menuOptions';
 
 interface TaxInvoiceModalProps {
   visible: boolean;
@@ -108,12 +111,20 @@ export const TaxInvoiceModal: React.FC<TaxInvoiceModalProps> = ({
             <View style={[styles.invoiceCard, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
               <View style={styles.detailBlock}>
                 <Text style={[styles.sectionHeading, { color: theme.primary }]}>SUPPLIER DETAILS</Text>
-                <Text style={[styles.boldText, { color: theme.textPrimary }]}>Your KitchenCO (Pty) Ltd</Text>
+                <Text style={[styles.boldText, { color: theme.textPrimary }]}>{COMPANY.legalName}</Text>
+                <Text style={[styles.metaText, { color: theme.textSecondary }]}>
+                  Reg. No. {COMPANY.registrationNumber} • VAT No. {COMPANY.vatNumber}
+                </Text>
+                {COMPANY.addressLines.map((line) => (
+                  <Text key={line} style={[styles.metaText, { color: theme.textSecondary }]}>
+                    {line}
+                  </Text>
+                ))}
                 <Text style={[styles.metaText, { color: theme.textSecondary }]}>{contact.billingInvoices === contact.helpSupport
                     ? `Billing & support: ${contact.helpSupport}`
                     : `Billing: ${contact.billingInvoices} · Support: ${contact.helpSupport}`}
                 </Text>
-                <Text style={[styles.metaText, { color: theme.textSecondary }]}>Web: www.yourkitchenco.co.za</Text>
+                <Text style={[styles.metaText, { color: theme.textSecondary }]}>Web: {COMPANY.website}</Text>
               </View>
 
               <View style={[styles.divider, { backgroundColor: theme.surfaceBorder }]} />
@@ -142,7 +153,7 @@ export const TaxInvoiceModal: React.FC<TaxInvoiceModalProps> = ({
                 <View key={item.id} style={styles.tableRow}>
                   <View style={styles.itemCol}>
                     <Text style={[styles.itemTitle, { color: theme.textPrimary }]}>
-                      {item.quantity}x {item.menuItem.name}{item.size === 'large' ? ' (Large)' : ''}{item.selectedAddOns && item.selectedAddOns.length > 0 ? ` (+${item.selectedAddOns.map((a) => a.name).join(', ')})` : ''}
+                      {item.quantity}x {item.menuItem.name}{item.size === 'large' ? ' (Large)' : ''}{item.selectedOptions && item.selectedOptions.length > 0 ? ` — ${describeOptions(item.selectedOptions)}` : ''}{item.selectedAddOns && item.selectedAddOns.length > 0 ? ` (+${item.selectedAddOns.map((a) => a.name).join(', ')})` : ''}
                     </Text>
                     {item.allergyNotes ? (
                       <Text style={[styles.itemNotes, { color: theme.error }]}>
@@ -158,7 +169,7 @@ export const TaxInvoiceModal: React.FC<TaxInvoiceModalProps> = ({
 
               <View style={[styles.divider, { backgroundColor: theme.surfaceBorder }]} />
 
-              {/* Financial Calculation (Strictly Zero VAT) */}
+              {/* Amounts include VAT at 15%; the VAT within the total is shown below it */}
               <View style={styles.calcRow}>
                 <Text style={[styles.calcLabel, { color: theme.textSecondary }]}>Meal Subtotal</Text>
                 <Text style={[styles.calcValue, { color: theme.textPrimary }]}>
@@ -166,16 +177,14 @@ export const TaxInvoiceModal: React.FC<TaxInvoiceModalProps> = ({
                 </Text>
               </View>
 
-              {order.discountZar && order.discountZar > 0 ? (
-                <View style={styles.calcRow}>
-                  <Text style={[styles.calcLabel, { color: theme.textPrimary }]}>
-                    Corporate Discount {order.discountType === 'fixed_zar' ? `(Fixed R${order.discountValue})` : (order.discountPercentage ? `(${order.discountPercentage}%)` : '')}
-                  </Text>
+              {orderDiscountLines(order).map((line) => (
+                <View key={line.label} style={styles.calcRow}>
+                  <Text style={[styles.calcLabel, { color: theme.textPrimary }]}>{line.label}</Text>
                   <Text style={[styles.calcValue, { color: theme.textPrimary, fontWeight: '700' }]}>
-                    -R {order.discountZar.toFixed(2)}
+                    -R {line.amount.toFixed(2)}
                   </Text>
                 </View>
-              ) : null}
+              ))}
 
               <View style={styles.calcRow}>
                 <Text style={[styles.calcLabel, { color: theme.textSecondary }]}>Corporate Delivery Fee</Text>
@@ -187,11 +196,29 @@ export const TaxInvoiceModal: React.FC<TaxInvoiceModalProps> = ({
               <View style={[styles.divider, { backgroundColor: theme.surfaceBorder }]} />
 
               <View style={styles.totalRow}>
-                <Text style={[styles.totalLabel, { color: theme.textPrimary }]}>Total Paid (ZAR)</Text>
+                <Text style={[styles.totalLabel, { color: theme.textPrimary }]}>Total Paid (VAT incl.)</Text>
                 <Text style={[styles.totalAmount, { color: theme.textPrimary }]}>
                   R {order.totalPaid.toFixed(2)}
                 </Text>
               </View>
+
+              {(() => {
+                const { vat, exclVat } = vatIncluded(order.totalPaid);
+                return (
+                  <>
+                    <View style={styles.calcRow}>
+                      <Text style={[styles.calcLabel, { color: theme.textSecondary }]}>Total excluding VAT</Text>
+                      <Text style={[styles.calcValue, { color: theme.textSecondary }]}>R {exclVat.toFixed(2)}</Text>
+                    </View>
+                    <View style={styles.calcRow}>
+                      <Text style={[styles.calcLabel, { color: theme.textSecondary }]}>
+                        VAT @ {Math.round(VAT_RATE * 100)}% (included)
+                      </Text>
+                      <Text style={[styles.calcValue, { color: theme.textSecondary }]}>R {vat.toFixed(2)}</Text>
+                    </View>
+                  </>
+                );
+              })()}
             </View>
 
             {/* Payment Audit Stamp */}
@@ -209,7 +236,7 @@ export const TaxInvoiceModal: React.FC<TaxInvoiceModalProps> = ({
               style={[styles.downloadBtn, { backgroundColor: theme.primary }]}
             >
               <Ionicons name="download-outline" size={18} color={theme.textInverse} />
-              <Text style={[styles.downloadBtnText, { color: theme.textInverse }]}>Download Official YKC Invoice PDF</Text>
+              <Text style={[styles.downloadBtnText, { color: theme.textInverse }]}>Download Tax Invoice PDF</Text>
             </TouchableOpacity>
           </ScrollView>
         </View>

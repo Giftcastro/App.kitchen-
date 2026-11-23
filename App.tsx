@@ -13,6 +13,8 @@ import { installGlobalErrorReporting } from './src/services/errorReporting';
 import { installWebAlert } from './src/utils/webAlert';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { CartProvider, useCart } from './src/context/CartContext';
+import { CycleMenuProvider } from './src/context/CycleMenuContext';
+import { MenuOptionsProvider } from './src/context/MenuOptionsContext';
 import { AuthScreen } from './src/screens/AuthScreen';
 import { MenuBrowserScreen } from './src/screens/MenuBrowserScreen';
 import { CheckoutScreen } from './src/screens/CheckoutScreen';
@@ -307,9 +309,13 @@ export default function App() {
     <SafeAreaProvider>
       <ThemeProvider>
         <AuthProvider>
-          <CartProvider>
-            <MainNavigator />
-          </CartProvider>
+          <CycleMenuProvider>
+            <MenuOptionsProvider>
+            <CartProvider>
+              <MainNavigator />
+            </CartProvider>
+            </MenuOptionsProvider>
+          </CycleMenuProvider>
         </AuthProvider>
       </ThemeProvider>
     </SafeAreaProvider>

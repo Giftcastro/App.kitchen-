@@ -68,8 +68,13 @@ describe('saved cart', () => {
   });
 
   it('keeps Chef\'s Choice meals, which are not rows in the menu', () => {
-    const chefs = line({ menuItem: { ...BOWL, id: 'chef_main_2026-11-18', menuType: 'chefs_choice' } });
+    const chefs = line({ menuItem: { ...BOWL, id: 'cyc_5f0c', menuType: 'chefs_choice' } });
     expect(restore([chefs])).toHaveLength(1);
+  });
+
+  it('drops Chef\'s Choice meals saved from the old menu, which checkout would refuse', () => {
+    const old = line({ menuItem: { ...BOWL, id: 'chef_2_Monday_main', menuType: 'chefs_choice' } });
+    expect(restore([old])).toHaveLength(0);
   });
 
   it('keeps dishes when the menu is not known yet', () => {

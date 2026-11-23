@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { COMPANY } from '../config/business';
 import {
   View,
   Text,
@@ -26,7 +27,6 @@ interface HelpScreenProps {
   onBack: () => void;
 }
 
-const SUPPORT_PHONE = '+27 11 883 0000';
 
 /** Help & Support, opened from Profile › Help: report a problem, the cutoff policy, contact the desk. */
 export const HelpScreen: React.FC<HelpScreenProps> = ({ onBack }) => {
@@ -55,7 +55,7 @@ export const HelpScreen: React.FC<HelpScreenProps> = ({ onBack }) => {
   const handleSupportContact = () => {
     Alert.alert(
       'Kitchen Co. Support Desk',
-      `Sandton Central Culinary Concierge:\n\nEmail: ${contact.helpSupport}\nTel: ${SUPPORT_PHONE}`,
+      `Email: ${contact.helpSupport}\nWeb: ${COMPANY.website}`,
       [
         {
           text: 'Send Email',
@@ -137,7 +137,7 @@ export const HelpScreen: React.FC<HelpScreenProps> = ({ onBack }) => {
           <Row
             icon="help-buoy-outline"
             title="Contact Kitchen Desk"
-            subtitle={`${contact.helpSupport} • ${SUPPORT_PHONE}`}
+            subtitle={contact.helpSupport}
             onPress={handleSupportContact}
           />
         </View>

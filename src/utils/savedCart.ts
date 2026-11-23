@@ -50,6 +50,9 @@ export function restoreSavedCart(raw: string | null | undefined, options: Restor
     const quantity = Math.floor(Number(line.quantity));
     if (!Number.isFinite(quantity) || quantity < 1) continue;
 
+    // Chef's Choice meals saved before the v21 menu (chef_<week>_<day>_<slot>) no longer exist.
+    if (saved.menuType === 'chefs_choice' && !saved.id.startsWith('cyc_')) continue;
+
     let menuItem = saved as MenuItem;
     // Chef's Choice meals are built per day and are not rows in the menu, so only standard
     // dishes are checked against it.
@@ -67,8 +70,19 @@ export function restoreSavedCart(raw: string | null | undefined, options: Restor
       .map((a) => (menu.size > 0 && menuItem === menu.get(saved.id) ? allowedAddOns.get(a.name) : a))
       .filter((a): a is NonNullable<typeof a> => !!a && Number.isFinite(Number(a.price)));
 
+    // Choices such as the bread are kept as saved; checkout shows a line whose choices no
+    // longer match the menu and asks for it to be added again, and the server checks them.
+    const selectedOptions = (Array.isArray(line.selectedOptions) ? line.selectedOptions : []).filter(
+      (o) =>
+        o && typeof o.choiceId === 'string' && typeof o.groupId === 'string' &&
+        typeof o.choice === 'string' && typeof o.group === 'string' && Number.isFinite(Number(o.price))
+    );
+
     const basePrice = size === 'large' ? (menuItem.prices?.large as number) : menuItem.prices?.standard || menuItem.price;
-    const unitPrice = Number(basePrice) + selectedAddOns.reduce((sum, a) => sum + Number(a.price), 0);
+    const unitPrice =
+      Number(basePrice) +
+      selectedAddOns.reduce((sum, a) => sum + Number(a.price), 0) +
+      selectedOptions.reduce((sum, o) => sum + Number(o.price), 0);
     if (!Number.isFinite(unitPrice) || unitPrice < 0) continue;
 
     const qty = Math.min(quantity, MAX_QUANTITY);
@@ -78,6 +92,7 @@ export function restoreSavedCart(raw: string | null | undefined, options: Restor
       quantity: qty,
       size,
       selectedAddOns: selectedAddOns.length > 0 ? selectedAddOns : undefined,
+      selectedOptions: selectedOptions.length > 0 ? selectedOptions : undefined,
       allergyNotes: typeof line.allergyNotes === 'string' ? line.allergyNotes.slice(0, 500) : undefined,
       targetDeliveryDate: line.targetDeliveryDate,
       unitPrice,

@@ -30,7 +30,10 @@ import {
   shareXlsx,
 } from './export';
 import { getContactEmails } from './contactEmails';
+import { COMPANY, COMPANY_ADDRESS_ONE_LINE, VAT_RATE, vatIncluded } from '../config/business';
+import { orderDiscountLines } from '../utils/mealDiscounts';
 import { OrderHistoryItem, CartItem } from '../types';
+import { describeOptions } from '../utils/menuOptions';
 
 export interface AdminActiveOrderRow {
   order: OrderHistoryItem;
@@ -253,17 +256,17 @@ function normalizeOrderInvNumber(order: OrderHistoryItem, seqIdx: number): strin
   return `INV-${dateCompact}-${seq}`;
 }
 
+// The meal as the kitchen must make it: name, size, choices (such as the bread) and add-ons.
+// Meals with different choices are separate rows on the prep summary.
 function formatMealTitle(item: CartItem): string {
-  let name = item.menuItem.name.trim();
+  const parts = [item.menuItem.name.trim()];
+  if (item.size === 'large' && !/large/i.test(parts[0])) parts.push('Large');
+  const options = describeOptions(item.selectedOptions);
+  if (options) parts.push(options);
   if (item.selectedAddOns && item.selectedAddOns.length > 0) {
-    const addOnText = item.selectedAddOns.map((a) => a.name).join(', ');
-    if (!name.includes(addOnText)) {
-      name = `${name} | ${addOnText}`;
-    }
-  } else if (item.size === 'large' && !/large/i.test(name)) {
-    name = `${name} | Large`;
+    parts.push(item.selectedAddOns.map((a) => a.name).join(', '));
   }
-  return name;
+  return parts.join(' | ');
 }
 
 /**
@@ -403,14 +406,15 @@ export function buildPrepSummary(orders: AdminActiveOrderRow[]): PrepSummaryItem
   });
 }
 
-// ── Shared Invoice Page Renderer (Used by Admin & Customer TaxInvoiceModal) ──
+// ── Shared Tax Invoice Page Renderer (Used by Admin & Customer TaxInvoiceModal) ──
+// Supplier details come from src/config/business.ts. Prices include VAT at 15%.
 
 export function renderInvoicePageToPdf(pdf: PdfWriter, row: AdminActiveOrderRow, pageNum = 1) {
   const o = row.order;
   const invNo = normalizeOrderInvNumber(o, pageNum - 1);
   const invDate = formatFullDate(o.createdAt || o.targetDeliveryDate);
   const customerName = cleanPersonName(o.customerName || row.customerName);
-  const customerEmail = extractEmail(row.customerName, o.customerEmail) || 'client@corporate.co.za';
+  const customerEmail = extractEmail(row.customerName, o.customerEmail) || '';
   const companyName = row.companyName || o.companyName || 'Corporate Partner';
   const address = normalizeAddress(companyName, row.locationName || o.companyLocation, o.deliveryFloor);
   const dropoff = o.deliveryFloor || 'Corporate Reception Pantry';
@@ -423,21 +427,25 @@ export function renderInvoicePageToPdf(pdf: PdfWriter, row: AdminActiveOrderRow,
   // 1. Top Brand Wordmark & INVOICE Title
   pdf.textAt(leftX, 56, 'your kitchen co.', 24, 'Normal', PDF_COLORS.darkGrey);
   pdf.drawLine(leftX + 42, 60, leftX + 135, 60, PDF_COLORS.borderLight, 0.8);
-  pdf.rightTextAt(rightX, 58, 'INVOICE', 20, 'Bold', PDF_COLORS.black);
+  pdf.rightTextAt(rightX, 58, 'TAX INVOICE', 20, 'Bold', PDF_COLORS.black);
 
-  pdf.textAt(leftX, 78, 'Your KitchenCO (Pty) Ltd \xB7 Reg. 2024/104928/07', 8.5, 'Normal', PDF_COLORS.midGrey);
-  pdf.rightTextAt(rightX, 78, 'Corporate Culinary Hub, Sandton, Johannesburg', 8.5, 'Normal', PDF_COLORS.midGrey);
+  // Supplier details required on a South African tax invoice.
+  pdf.textAt(leftX, 76, `${COMPANY.legalName} \xB7 Reg. No. ${COMPANY.registrationNumber}`, 8.5, 'Bold', PDF_COLORS.darkGrey);
+  pdf.rightTextAt(rightX, 76, `VAT No. ${COMPANY.vatNumber}`, 8.5, 'Bold', PDF_COLORS.darkGrey);
+  pdf.textAt(leftX, 88, COMPANY_ADDRESS_ONE_LINE, 8.5, 'Normal', PDF_COLORS.midGrey);
+  pdf.rightTextAt(rightX, 88, COMPANY.website, 8.5, 'Normal', PDF_COLORS.midGrey);
 
-  pdf.drawLine(leftX, 88, rightX, 88, PDF_COLORS.black, 1.5);
+  const shift = 10; // room for the supplier address line
+  pdf.drawLine(leftX, 88 + shift, rightX, 88 + shift, PDF_COLORS.black, 1.5);
 
   // 2. Metadata Bar (INVOICE NO. | INVOICE DATE | ORDER REF. | STATUS)
-  const metaTop = 98;
+  const metaTop = 98 + shift;
   const metaH = 44;
   const statusBoxW = 104;
   pdf.fillRect(leftX, metaTop, contentW - statusBoxW, metaH, PDF_COLORS.greyFill);
   pdf.fillRect(rightX - statusBoxW, metaTop, statusBoxW, metaH, PDF_COLORS.greenFill);
 
-  pdf.textAt(leftX + 10, metaTop + 15, 'INVOICE NO.', 7.5, 'Bold', PDF_COLORS.midGrey);
+  pdf.textAt(leftX + 10, metaTop + 15, 'TAX INVOICE NO.', 7.5, 'Bold', PDF_COLORS.midGrey);
   pdf.textAt(leftX + 10, metaTop + 32, invNo, 11, 'Bold', PDF_COLORS.black);
 
   pdf.textAt(leftX + 150, metaTop + 15, 'INVOICE DATE', 7.5, 'Bold', PDF_COLORS.midGrey);
@@ -450,7 +458,7 @@ export function renderInvoicePageToPdf(pdf: PdfWriter, row: AdminActiveOrderRow,
   pdf.textAt(rightX - statusBoxW + 10, metaTop + 33, statusText, 12, 'Bold', PDF_COLORS.greenText);
 
   // 3. BILLED TO & DELIVERED TO Boxes
-  const boxTop = 152;
+  const boxTop = 152 + shift;
   const boxH = 74;
   const halfW = contentW / 2;
   pdf.strokeRect(leftX, boxTop, halfW, boxH, PDF_COLORS.borderLight, 0.75);
@@ -467,7 +475,7 @@ export function renderInvoicePageToPdf(pdf: PdfWriter, row: AdminActiveOrderRow,
   pdf.textAt(delivX, boxTop + 63, dropoff.slice(0, 48), 9.5, 'Normal', PDF_COLORS.darkGrey);
 
   // 4. Line Items Table Header
-  let curY = 242;
+  let curY = 242 + shift;
   pdf.fillRect(leftX, curY, contentW, 22, PDF_COLORS.black);
   pdf.textAt(leftX + 8, curY + 14, 'DELIVERY', 8, 'Bold', PDF_COLORS.white);
   pdf.textAt(leftX + 86, curY + 14, 'DESCRIPTION', 8, 'Bold', PDF_COLORS.white);
@@ -508,9 +516,10 @@ export function renderInvoicePageToPdf(pdf: PdfWriter, row: AdminActiveOrderRow,
   pdf.drawLine(totalsLeftX, curY, rightX, curY, PDF_COLORS.black, 1.4);
   curY += 18;
 
-  if (o.discountZar && o.discountZar > 0) {
-    pdf.rightTextAt(leftX + 415, curY, 'Corporate Subsidy / Discount', 9, 'Normal', PDF_COLORS.midGrey);
-    pdf.rightTextAt(rightX - 8, curY, `- R ${o.discountZar.toFixed(2)}`, 9.5, 'Normal', PDF_COLORS.greenText);
+  // Each discount on its own line (company discount, meal subsidy, personal discount).
+  for (const line of orderDiscountLines(o)) {
+    pdf.rightTextAt(leftX + 415, curY, line.label, 9, 'Normal', PDF_COLORS.midGrey);
+    pdf.rightTextAt(rightX - 8, curY, `- R ${line.amount.toFixed(2)}`, 9.5, 'Normal', PDF_COLORS.greenText);
     curY += 18;
   }
 
@@ -520,7 +529,16 @@ export function renderInvoicePageToPdf(pdf: PdfWriter, row: AdminActiveOrderRow,
     curY += 18;
   }
 
-  pdf.rightTextAt(leftX + 415, curY, 'TOTAL', 10, 'Bold', PDF_COLORS.black);
+  // Selling prices include VAT: show the amount before VAT and the VAT within the total.
+  const { vat, exclVat } = vatIncluded(o.totalPaid);
+  pdf.rightTextAt(leftX + 415, curY, 'Total excluding VAT', 9, 'Normal', PDF_COLORS.midGrey);
+  pdf.rightTextAt(rightX - 8, curY, `R ${exclVat.toFixed(2)}`, 9.5, 'Normal', PDF_COLORS.black);
+  curY += 18;
+  pdf.rightTextAt(leftX + 415, curY, `VAT @ ${Math.round(VAT_RATE * 100)}%`, 9, 'Normal', PDF_COLORS.midGrey);
+  pdf.rightTextAt(rightX - 8, curY, `R ${vat.toFixed(2)}`, 9.5, 'Normal', PDF_COLORS.black);
+  curY += 18;
+
+  pdf.rightTextAt(leftX + 415, curY, 'TOTAL (VAT INCLUSIVE)', 10, 'Bold', PDF_COLORS.black);
   pdf.rightTextAt(rightX - 8, curY, `R ${o.totalPaid.toFixed(2)}`, 12, 'Bold', PDF_COLORS.black);
   curY += 20;
 
@@ -552,14 +570,14 @@ export function renderInvoicePageToPdf(pdf: PdfWriter, row: AdminActiveOrderRow,
   pdf.textAt(
     leftX,
     curY,
-    'This is a computer-generated invoice and is valid without a signature.',
+    'All prices include VAT at 15%. This is a computer-generated tax invoice and is valid without a signature.',
     8,
     'Normal',
     PDF_COLORS.midGrey
   );
 
   // Page bottom footer
-  pdf.textAt(leftX, PAGE_H - 30, `Your KitchenCO (Pty) Ltd \xB7 Invoice ${invNo}`, 8, 'Normal', PDF_COLORS.midGrey);
+  pdf.textAt(leftX, PAGE_H - 30, `${COMPANY.legalName} \xB7 VAT No. ${COMPANY.vatNumber} \xB7 Tax Invoice ${invNo}`, 8, 'Normal', PDF_COLORS.midGrey);
   pdf.rightTextAt(rightX, PAGE_H - 30, `Page ${pageNum}`, 8, 'Normal', PDF_COLORS.midGrey);
 }
 

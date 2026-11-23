@@ -20,6 +20,11 @@ jest.mock('../../theme/ThemeContext', () => {
   };
 });
 
+// Dish options (v24): none in these tests.
+jest.mock('../../context/MenuOptionsContext', () => ({
+  useMenuOptions: () => ({ groupsFor: () => [], catalog: { groups: [], links: [] }, isAvailable: true, isLoaded: true, setDishGroups: jest.fn() }),
+}));
+
 describe('AllergyModal', () => {
   it('renders without error when dish is initially null and then updated', () => {
     let component: renderer.ReactTestRenderer | undefined;

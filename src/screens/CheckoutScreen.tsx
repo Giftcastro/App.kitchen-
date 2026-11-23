@@ -20,6 +20,8 @@ import { OrderConfirmationModal } from '../components/OrderConfirmationModal';
 import { TaxInvoiceModal } from '../components/TaxInvoiceModal';
 import { FloorPickerModal } from '../components/FloorPickerModal';
 import { OrderHistoryItem, CartItem } from '../types';
+import { useMenuOptions } from '../context/MenuOptionsContext';
+import { cartLineOptionProblem, describeOptions } from '../utils/menuOptions';
 
 interface CheckoutScreenProps {
   onNavigateToMenu: () => void;
@@ -125,12 +127,27 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
           size: (item.size || 'standard') as 'standard' | 'large',
           quantity: item.quantity,
           addOns: (item.selectedAddOns || []).map((a) => a.name),
+          // Choice ids only: the server looks up names and prices itself.
+          options: (item.selectedOptions || []).map((o) => o.choiceId),
           allergyNotes: item.allergyNotes,
         })),
       })),
     }),
     [groupedCartByDate, selectedOrderFloor]
   );
+  // Lines whose choices (such as the bread) no longer match the menu. Checkout would refuse them.
+  const { catalog: optionsCatalog, isLoaded: optionsLoaded } = useMenuOptions();
+  const optionProblems = useMemo(() => {
+    const map: Record<string, string> = {};
+    if (!optionsLoaded) return map;
+    for (const item of displayItems as CartItem[]) {
+      const problem = cartLineOptionProblem(item, optionsCatalog);
+      if (problem) map[item.id] = problem;
+    }
+    return map;
+  }, [displayItems, optionsCatalog, optionsLoaded]);
+  const optionProblemCount = Object.keys(optionProblems).length;
+
   const totalItemCount = displayItems.reduce((sum: number, item: CartItem) => sum + item.quantity, 0);
 
   const formattedDateLabel = selectedDateOption
@@ -140,6 +157,13 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
   const handlePayPress = () => {
     if (displayItems.length === 0) {
       Alert.alert('Cart is Empty', 'Please add meals from the menu before checking out.');
+      return;
+    }
+    if (optionProblemCount > 0) {
+      Alert.alert(
+        'Choose Again',
+        'The choices for a meal in your basket have changed on the menu. Remove the marked meal and add it again with your choices.'
+      );
       return;
     }
 
@@ -285,11 +309,23 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
                           )}
                         </View>
 
+                        {cartItem.selectedOptions && cartItem.selectedOptions.length > 0 && (
+                          <Text style={[styles.itemAddOnsText, { color: theme.textSecondary }]}>
+                            {describeOptions(cartItem.selectedOptions)}
+                          </Text>
+                        )}
+
                         {cartItem.selectedAddOns && cartItem.selectedAddOns.length > 0 && (
                           <Text style={[styles.itemAddOnsText, { color: theme.textSecondary }]}>
                             + {cartItem.selectedAddOns.map((a: { name: string; price: number }) => `${a.name} (+R${a.price.toFixed(0)})`).join(', ')}
                           </Text>
                         )}
+
+                        {optionProblems[cartItem.id] ? (
+                          <Text testID={`option-problem-${cartItem.id}`} style={[styles.itemAddOnsText, { color: theme.error, fontWeight: '700' }]}>
+                            {optionProblems[cartItem.id]} Remove this meal and add it again.
+                          </Text>
+                        ) : null}
 
                         <Text style={[styles.itemPrice, { color: theme.textPrimary }]}>
                           R {cartItem.totalPrice.toFixed(2)} ({cartItem.quantity} x R {cartItem.unitPrice.toFixed(2)})
@@ -360,14 +396,21 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
               </Text>
             </View>
 
-            {cartTotals.discountZar > 0 && (
-              <View style={styles.summaryRow}>
-                <Text style={[styles.summaryLabel, { color: theme.textSecondary }]}>Corporate Discount</Text>
-                <Text style={[styles.summaryValue, { color: theme.textPrimary }]}>
-                  -R {cartTotals.discountZar.toFixed(2)}
-                </Text>
-              </View>
-            )}
+            {/* Each reduction on its own line, only when it applies. Worked out per delivery day. */}
+            {(
+              [
+                ['Company Discount', cartTotals.companyDiscountZar],
+                ['Company Meal Subsidy', cartTotals.mealSubsidyZar],
+                ['Your Personal Discount', cartTotals.personalDiscountZar],
+              ] as const
+            )
+              .filter(([, amount]) => amount > 0)
+              .map(([label, amount]) => (
+                <View key={label} style={styles.summaryRow}>
+                  <Text style={[styles.summaryLabel, { color: theme.textSecondary }]}>{label}</Text>
+                  <Text style={[styles.summaryValue, { color: theme.textPrimary }]}>-R {amount.toFixed(2)}</Text>
+                </View>
+              ))}
 
             <View style={[styles.divider, { backgroundColor: theme.surfaceBorder }]} />
 
@@ -404,7 +447,7 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
               Pay {formattedAmountDue} with PayFast →
             </Text>
             <Text style={[styles.payBtnSublabel, { color:theme.onPrimary, opacity: 0.9 }]}>
-              PayFast Sandbox • Instant EFT & Card
+              Secured by PayFast • Instant EFT & Card
             </Text>
           </TouchableOpacity>
         </View>
