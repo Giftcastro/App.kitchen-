@@ -77,10 +77,10 @@ export const CancellationPolicyModal: React.FC<CancellationPolicyModalProps> = (
             <View style={[styles.policySection, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
               <View style={styles.iconHeading}>
                 <Ionicons name="business" size={18} color={theme.success} />
-                <Text style={[styles.heading, { color: theme.textPrimary }]}>Batch Drop-Off at 12:00 PM</Text>
+                <Text style={[styles.heading, { color: theme.textPrimary }]}>Lunchtime Drop-Off</Text>
               </View>
               <Text style={[styles.bodyText, { color: theme.textSecondary }]}>
-                All corporate meals arrive in insulated thermal carriers at 12:00 PM sharp to your company's assigned pantry drop-off floor.
+                All corporate meals arrive at lunchtime in insulated thermal carriers at your company's assigned pantry drop-off floor.
               </Text>
             </View>
 

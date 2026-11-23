@@ -415,7 +415,7 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onNavigateToMenu, fo
                     <View style={[styles.detailsBox, { backgroundColor: theme.chipBg, borderColor: theme.surfaceBorder }]}>
                       <View style={styles.detailRow}>
                         <Text style={[styles.detailLabel, { color: theme.textSecondary }]}>Drop-off Time</Text>
-                        <Text style={[styles.detailValue, { color: theme.textPrimary }]}>Strictly 12:00 PM SAST</Text>
+                        <Text style={[styles.detailValue, { color: theme.textPrimary }]}>Lunchtime delivery</Text>
                       </View>
                       <View style={styles.detailRow}>
                         <Text style={[styles.detailLabel, { color: theme.textSecondary }]}>Drop-off Point</Text>

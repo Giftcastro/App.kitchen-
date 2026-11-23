@@ -160,7 +160,7 @@ export const PayFastModal: React.FC<PayFastModalProps> = ({
                 </Text>
               </View>
               <Text style={[styles.destSubtitle, { color: theme.textSecondary }]}>
-                Scheduled Delivery: {selectedDateOption ? `${selectedDateOption.dayName}, ${selectedDateOption.dayNumber} ${selectedDateOption.monthName}` : '12:00 PM'} • 12:00 PM Drop
+                Scheduled Delivery: {selectedDateOption ? `${selectedDateOption.dayName}, ${selectedDateOption.dayNumber} ${selectedDateOption.monthName}` : 'Next available day'} • Lunchtime delivery
               </Text>
             </View>
 

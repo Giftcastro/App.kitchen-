@@ -698,7 +698,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const reportOrderNonDelivery = async (orderId: string, reason?: string) => {
     const ticketRef = `TCK-${Math.floor(10000 + Math.random() * 90000)}`;
-    const resolvedReason = reason || 'Meal not present in designated floor pantry cooler at 12:00 PM';
+    const resolvedReason = reason || 'Meal not present in designated floor pantry cooler';
 
     if (isSupabaseConfigured()) {
       reportOrderDisputeInDb(orderId, resolvedReason, ticketRef).catch((err) =>

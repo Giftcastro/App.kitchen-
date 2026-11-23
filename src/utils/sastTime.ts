@@ -146,7 +146,7 @@ export function generateWeekdayOptions(referenceDate?: Date, count: number = 10)
     const cutoffMonth = MONTH_NAMES[cutoffDate.getMonth()];
     const cutoffDeadlineFormatted = `${cutoffDayOfWeek}, ${cutoffDayNum} ${cutoffMonth} at 9:00 AM SAST`;
 
-    const noticeBannerText = `Orders for ${fullDayName}, ${dayNumber} ${fullMonthName} 12:00 PM must be placed before ${cutoffDayOfWeek} 9:00 AM SAST.`;
+    const noticeBannerText = `Orders for ${fullDayName}, ${dayNumber} ${fullMonthName} must be placed before ${cutoffDayOfWeek} 9:00 AM SAST.`;
 
     options.push({
       dateString: isoString,

@@ -19,7 +19,7 @@ const createSampleOrder = (overrides: Partial<OrderHistoryItem> = {}): OrderHist
   createdAt: '2026-08-30T10:00:00Z',
   targetDeliveryDate: '2026-08-31',
   deliveryDateFormatted: 'Mon, 31 Aug 2026',
-  deliverySlot: '12:00 PM Sharp',
+  deliverySlot: 'Lunchtime delivery',
   companyName: 'Ecogra',
   companyLocation: '21619922, Block B, Ground Floor, 100 Fairway Green Office Park, 3 Abrey Rd, Kloof, 3610',
   deliveryFloor: 'Ground Floor Reception',
@@ -157,7 +157,8 @@ describe('YKC Kitchen Exports & Document Engine', () => {
     expect(records[2].allergyYesNo).toBe('No');
     expect(records[2].notes).toBe('Extra spicy');
     expect(records[2].deliveryDateSlash).toBe('31/08/2026');
-    expect(records[2].eatByDateSlash).toBe('01/09/2026');
+    // Indian curry is a hot meal: 6 days from production.
+    expect(records[2].eatByDateSlash).toBe('06/09/2026');
   });
 
   it('builds prep summary with allergy counts and special notes', () => {

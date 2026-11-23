@@ -309,7 +309,7 @@ export interface OrderHistoryItem {
   orderNumber: string; // e.g. "ORD-2026-0826-KCO"
   targetDeliveryDate: string; // YYYY-MM-DD
   deliveryDateFormatted: string;
-  deliverySlot: string; // "12:00 PM Sharp"
+  deliverySlot: string; // "Lunchtime delivery"
   deliveryFloor: string;
   companyLocation: string;
   items: CartItem[];

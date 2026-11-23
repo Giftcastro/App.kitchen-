@@ -28,6 +28,9 @@ $$;
 REVOKE ALL ON FUNCTION public.verify_manifest_secret(TEXT) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.verify_manifest_secret(TEXT) TO service_role;
 
+-- Steps 4 and 5 are REPLACED by migration_v25_adjustable_jobs.sql, which removes these two
+-- jobs and runs both (plus Preparing) at the times admins choose in Settings. Once v25 has
+-- been run, do NOT run steps 4 and 5 again: the jobs would run twice.
 -- Step 4: 09:15 SAST, weekdays. Ordering closes at 09:00; the 15 minutes let payments
 -- started before the cutoff be confirmed by PayFast and appear in the email.
 SELECT cron.schedule(

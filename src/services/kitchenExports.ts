@@ -13,7 +13,7 @@
  *      1. `YKC_Production_Sheet.pdf` (1. COOK + 2. PACK)
  *      2. `YKC_Delivery_Notes.pdf` (3. DELIVERY NOTE per company)
  *      3. `YKC_Delivery_Report.pdf` (4. DELIVERY REPORT per company, one line per sticker)
- *      4. `YKC_Meal_Stickers.pdf` (5. MEAL STICKERS — 3x7 A4 label sheets, 21 per page)
+ *      4. `YKC_Meal_Stickers.pdf` (5. MEAL STICKERS — 3x8 A4 label sheets, 24 per page, 64 x 33.9 mm)
  *      5. `YKC_Individual_Delivery_Notes.pdf` (2 individual slips per A4 page with cut line)
  *      6. `YKC_Invoices.pdf` (Tax Invoices matching YKC Invoice template)
  */
@@ -34,6 +34,7 @@ import { COMPANY, COMPANY_ADDRESS_ONE_LINE, VAT_RATE, vatIncluded } from '../con
 import { orderDiscountLines } from '../utils/mealDiscounts';
 import { OrderHistoryItem, CartItem } from '../types';
 import { describeOptions } from '../utils/menuOptions';
+import { shelfLifeDays } from '../utils/shelfLife';
 
 export interface AdminActiveOrderRow {
   order: OrderHistoryItem;
@@ -124,6 +125,33 @@ const CATEGORY_ORDER: string[] = [
   'SIDES & SAUCES',
 ];
 
+const MM = 72 / 25.4;
+
+/**
+ * The A4 label sheet: 3 across, 8 down, 24 labels of 64 x 33.9 mm. Columns have a 2.5 mm
+ * gap and rows touch; the grid is centred on the page. If a test print sits off the
+ * die-cut labels, change the margins and gaps here to match the sheet's packaging.
+ */
+export const STICKER_SHEET = (() => {
+  const COLS = 3;
+  const ROWS = 8;
+  const LABEL_W = 64 * MM;
+  const LABEL_H = 33.9 * MM;
+  const GAP_X = 2.5 * MM;
+  const GAP_Y = 0;
+  return {
+    COLS,
+    ROWS,
+    PER_PAGE: COLS * ROWS,
+    LABEL_W,
+    LABEL_H,
+    GAP_X,
+    GAP_Y,
+    MARGIN_X: (PAGE_W - COLS * LABEL_W - (COLS - 1) * GAP_X) / 2,
+    MARGIN_Y: (PAGE_H - ROWS * LABEL_H - (ROWS - 1) * GAP_Y) / 2,
+  };
+})();
+
 function categoryRank(catUpper: string): number {
   const idx = CATEGORY_ORDER.findIndex((c) => catUpper.includes(c) || c.includes(catUpper));
   return idx === -1 ? 999 : idx;
@@ -177,9 +205,10 @@ export function formatSlashDate(iso?: string): string {
   return `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}`;
 }
 
-export function formatEatBySlashDate(iso?: string): string {
+/** The EAT BY date: production day plus the category's shelf life (see utils/shelfLife). */
+export function formatEatBySlashDate(iso: string | undefined, category?: string, menuType?: string): string {
   const d = parseIsoDate(iso);
-  d.setDate(d.getDate() + 1);
+  d.setDate(d.getDate() + shelfLifeDays(category, menuType));
   return `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}`;
 }
 
@@ -288,7 +317,6 @@ export function buildFlatMealRecords(rows: AdminActiveOrderRow[]): FlatMealRecor
     const deliveryDateSlash = formatSlashDate(deliveryDateIso);
     const deliveryDateShort = formatShortDayDate(deliveryDateIso);
     const invoiceDateShort = formatShortDate(r.order.createdAt || deliveryDateIso);
-    const eatByDateSlash = formatEatBySlashDate(deliveryDateIso);
 
     for (const item of r.order.items) {
       const qty = Math.max(1, item.quantity || 1);
@@ -297,6 +325,8 @@ export function buildFlatMealRecords(rows: AdminActiveOrderRow[]): FlatMealRecor
         item.menuItem.menuType
       );
       const meal = formatMealTitle(item);
+      // Meals are produced for their delivery day, so shelf life counts from that day.
+      const eatByDateSlash = formatEatBySlashDate(deliveryDateIso, item.menuItem.categoryName, item.menuItem.menuType);
       const rawNote = item.allergyNotes?.trim() || null;
       const allergyFlag = isAllergyNote(rawNote);
       const allergyDisplay = rawNote ? formatNoteDisplay(rawNote, allergyFlag) : '';
@@ -1745,24 +1775,15 @@ export class KitchenExports {
   }
 
   // ════════════════════════════════════════════════════════════════════════
-  // 5. MEAL STICKERS PDF (`5. MEAL STICKERS` — 3x7 A4 Grid = 21 labels/page)
+  // 5. MEAL STICKERS PDF — 3x8 A4 label sheet, 24 labels of 64 x 33.9 mm
   // ════════════════════════════════════════════════════════════════════════
 
   async mealStickersPdf(): Promise<void> {
     const pdf = new PdfWriter();
     const records = this.flatRecords;
-
-    const COLS = 3;
-    const ROWS = 7;
-    const PER_PAGE = COLS * ROWS; // 21 labels per A4 sheet
-
-    const marginX = 20;
-    const marginY = 26;
-    const gapX = 8;
-    const gapY = 6;
-    const cardW = (PAGE_W - marginX * 2 - gapX * (COLS - 1)) / COLS; // ~179.6 pt
-    const cardH = (PAGE_H - marginY * 2 - gapY * (ROWS - 1)) / ROWS; // ~107.7 pt
-    const footerStripH = 24;
+    const { COLS, PER_PAGE, LABEL_W: cardW, LABEL_H: cardH, MARGIN_X, MARGIN_Y, GAP_X, GAP_Y } = STICKER_SHEET;
+    const footerStripH = 20;
+    const pad = 6;
 
     const totalPages = Math.max(1, Math.ceil(records.length / PER_PAGE));
 
@@ -1773,78 +1794,48 @@ export class KitchenExports {
       pageItems.forEach((rec, idx) => {
         const col = idx % COLS;
         const row = Math.floor(idx / COLS);
-        const x = marginX + col * (cardW + gapX);
-        const y = marginY + row * (cardH + gapY);
+        const x = MARGIN_X + col * (cardW + GAP_X);
+        const y = MARGIN_Y + row * (cardH + GAP_Y);
 
-        // Bottom metadata grey strip
-        pdf.fillRect(x + 1, y + cardH - footerStripH, cardW - 2, footerStripH - 1, PDF_COLORS.stickerBar);
+        // Bottom grey strip. Normal labels get no printed border: the sheet is die-cut and
+        // a border shows any small printer misalignment. Allergy labels get a thick inset frame.
+        pdf.fillRect(x + 2, y + cardH - footerStripH - 2, cardW - 4, footerStripH, PDF_COLORS.stickerBar);
+        if (rec.isAllergy) pdf.strokeRect(x + 2, y + 2, cardW - 4, cardH - 4, PDF_COLORS.black, 2.0);
 
-        // Card border (thick black 2pt if allergy, thin light grey if normal)
+        // Brand left, company right
+        pdf.textAt(x + pad, y + 12, 'your kitchen co.', 8.5, 'Normal', PDF_COLORS.darkGrey);
+        pdf.rightTextAt(x + cardW - pad, y + 11.5, rec.companyUpper.slice(0, 16), 6.5, 'Normal', PDF_COLORS.midGrey);
+        pdf.drawLine(x + pad, y + 15, x + cardW - pad, y + 15, PDF_COLORS.black, 0.7);
+
+        // Recipient, category, meal
+        pdf.textAt(x + pad, y + 25, rec.recipientName.slice(0, 26), 9, 'Bold', PDF_COLORS.black);
+        pdf.textAt(x + pad, y + 34, rec.categoryUpper.slice(0, 32), 6.5, 'Normal', PDF_COLORS.darkGrey);
+        const mealLines = wrapPdfText(rec.meal, cardW - pad * 2, 7.5, 'Normal');
+        pdf.textAt(x + pad, y + 43, mealLines[0] || '', 7.5, 'Normal', PDF_COLORS.black);
+        const twoLines = Boolean(mealLines[1]) && !rec.isAllergy;
+        if (twoLines) pdf.textAt(x + pad, y + 51, mealLines[1], 7, 'Normal', PDF_COLORS.black);
+
+        // Allergy bar or note
         if (rec.isAllergy) {
-          pdf.strokeRect(x, y, cardW, cardH, PDF_COLORS.black, 2.0);
-        } else {
-          pdf.strokeRect(x, y, cardW, cardH, PDF_COLORS.borderLight, 0.75);
-        }
-
-        // Top row: brand logo left + COMPANY right
-        pdf.textAt(x + 7, y + 15, 'your kitchen co.', 10.5, 'Normal', PDF_COLORS.darkGrey);
-        pdf.rightTextAt(x + cardW - 7, y + 14.5, rec.companyUpper.slice(0, 14), 7.5, 'Normal', PDF_COLORS.midGrey);
-        pdf.drawLine(x + 7, y + 20, x + cardW - 7, y + 20, PDF_COLORS.black, 0.85);
-
-        // Recipient Name
-        pdf.textAt(x + 7, y + 33, rec.recipientName.slice(0, 24), 9.5, 'Bold', PDF_COLORS.black);
-
-        // Category & Dish
-        pdf.textAt(x + 7, y + 44, rec.categoryUpper.slice(0, 28), 7.5, 'Normal', PDF_COLORS.darkGrey);
-        const mealLines = wrapPdfText(rec.meal, cardW - 14, 8, 'Normal');
-        pdf.textAt(x + 7, y + 54, mealLines[0] || '', 8, 'Normal', PDF_COLORS.black);
-        if (mealLines[1] && !rec.isAllergy) {
-          pdf.textAt(x + 7, y + 63, mealLines[1], 7.5, 'Normal', PDF_COLORS.black);
-        }
-
-        // Callout line: Allergy black bar OR Special Note OR "Reserved for..."
-        if (rec.isAllergy) {
-          const barY = y + 60;
-          pdf.fillRect(x + 7, barY, cardW - 14, 13, PDF_COLORS.black);
-          pdf.centerTextAt(
-            x + cardW / 2,
-            barY + 9.5,
-            `!! ${rec.allergyDisplay} !!`.slice(0, 28),
-            7.5,
-            'Bold',
-            PDF_COLORS.white
-          );
+          const barY = y + 47;
+          pdf.fillRect(x + pad, barY, cardW - pad * 2, 11, PDF_COLORS.black);
+          pdf.centerTextAt(x + cardW / 2, barY + 8, `!! ${rec.allergyDisplay} !!`.slice(0, 32), 7, 'Bold', PDF_COLORS.white);
         } else if (rec.notes) {
-          const noteY = mealLines[1] ? y + 72 : y + 66;
-          pdf.textAt(x + 7, noteY, `Note: ${rec.notes}`.slice(0, 34), 7, 'Bold', PDF_COLORS.black);
-        } else {
-          const resY = mealLines[1] ? y + 72 : y + 66;
-          pdf.textAt(
-            x + 7,
-            resY,
-            `Reserved for ${rec.recipientName} \xB7 not for sharing`.slice(0, 38),
-            6.3,
-            'Normal',
-            PDF_COLORS.lightGreyText
-          );
+          pdf.textAt(x + pad, twoLines ? y + 60 : y + 53, `Note: ${rec.notes}`.slice(0, 38), 6.5, 'Bold', PDF_COLORS.black);
         }
 
-        // Footer Strip: Made date, Order #, EAT BY boxed pill, and Sticker X of N
-        const stripTop = y + cardH - footerStripH;
-        pdf.textAt(x + 7, stripTop + 10, `Made ${rec.deliveryDateSlash}`, 6.5, 'Normal', PDF_COLORS.darkGrey);
-        pdf.textAt(x + 7, stripTop + 19, `Order ${rec.orderNo}`, 6, 'Normal', PDF_COLORS.midGrey);
+        // Footer: order number and sticker number left, EAT BY right. No "Made" date.
+        const stripTop = y + cardH - footerStripH - 2;
+        pdf.textAt(x + pad, stripTop + 8.5, `Order ${rec.orderNo}`, 6, 'Normal', PDF_COLORS.midGrey);
+        pdf.textAt(x + pad, stripTop + 16.5, rec.sticker, 6, 'Normal', PDF_COLORS.midGrey);
 
-        // EAT BY pill box on top-right of strip
         const eatByText = `EAT BY ${rec.eatByDateSlash}`;
-        const pillW = 66;
-        const pillH = 10;
-        const pillX = x + cardW - 7 - pillW;
-        const pillY = stripTop + 3;
+        const pillW = 76;
+        const pillH = 12;
+        const pillX = x + cardW - pad - pillW;
+        const pillY = stripTop + (footerStripH - pillH) / 2;
         pdf.fillAndStrokeRect(pillX, pillY, pillW, pillH, PDF_COLORS.white, PDF_COLORS.black, 0.7);
-        pdf.centerTextAt(pillX + pillW / 2, pillY + 7.5, eatByText, 6.2, 'Bold', PDF_COLORS.black);
-
-        // Sticker number on bottom-right of strip
-        pdf.rightTextAt(x + cardW - 7, stripTop + 19.5, rec.sticker, 6.5, 'Normal', PDF_COLORS.midGrey);
+        pdf.centerTextAt(pillX + pillW / 2, pillY + 8.6, eatByText, 7, 'Bold', PDF_COLORS.black);
       });
     }
 

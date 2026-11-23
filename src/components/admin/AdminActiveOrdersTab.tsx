@@ -759,7 +759,7 @@ export const AdminActiveOrdersTab: React.FC<AdminActiveOrdersTabProps> = ({
 
                 <View style={styles.dateSlotRow}>
                   <Text style={[styles.dateSlotText, { color: theme.brandGold }]}>
-                    📅 {row.deliveryDateLabel} • 12:00 PM Sharp
+                    📅 {row.deliveryDateLabel} • Lunchtime delivery
                   </Text>
                   <Text style={[styles.priceText, { color: theme.primary }]}>
                     R {row.order.totalPaid.toFixed(2)}
