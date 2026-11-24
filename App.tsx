@@ -38,7 +38,30 @@ import {
 type ActiveView = AppProtectedView;
 
 /** Pages opened from Profile; the bottom bar keeps Profile selected on them. */
-const PROFILE_PAGES: ActiveView[] = ['profile', 'messages', 'settings', 'help'];
+// array uses o(n) linear search
+// const PROFILE_PAGES: ActiveView[] = ['profile', 'messages', 'settings', 'help'];
+
+    // set uses o(1) search
+const PROFILE_PAGES: ReadonlySet<ActiveView> = new Set([
+  'profile',
+  'messages',
+  'settings',
+  'help',
+]);
+// using modular set for profile pages
+// const PROFILE_PAGES = new Set<ActiveView>([
+//   'profile',
+//   'messages',
+//   'settings',
+//   'help',
+// ]);
+//
+// const currentBottomTab: TabScreen =
+//     activeView === 'orders'
+//         ? 'orders'
+//         : PROFILE_PAGES.has(activeView)
+//             ? 'profile'
+//             : 'home';
 
 /**
  * @author jotshava@icloud.com
@@ -149,13 +172,23 @@ const MainNavigator: React.FC = () => {
   }
 
   // Active tab mapping for customer 3-tab liquid glass bottom bar
-  const currentBottomTab: TabScreen =
-    activeView === 'orders'
-      ? 'orders'
-      : PROFILE_PAGES.includes(activeView)
-      ? 'profile'
-      : 'home';
+  // const currentBottom Tab: TabScreen =
+  //   activeView === 'orders'
+  //     ? 'orders'
+  //     : PROFILE_PAGES.includes(activeView)
+  //     ? 'profile'
+  //     : 'home';
+  let currentBottomTab: TabScreen;
 
+  // condition ? ifTrue : ifFalse
+  // nested ternaries, issue reading thus using if statement
+  if (activeView === 'orders'){
+    currentBottomTab = 'orders';
+  } else if (PROFILE_PAGES.has(activeView)){
+    currentBottomTab = 'profile';
+  } else {
+    currentBottomTab = 'home';
+  }
   const simulatedCompanyName =
     currentUser.companyName ||
     corporateAccounts.find((c) => c.id === currentUser.companyId)?.companyName ||
