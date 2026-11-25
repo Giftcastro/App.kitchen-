@@ -22,11 +22,14 @@ import {
   PaymentIntentStatus,
 } from '../services/supabaseDataService';
 import { reportError } from '../services/errorReporting';
+import { checkoutNextStep, isFullyCovered } from '../utils/checkoutOutcome';
 
 interface PayFastModalProps {
   visible: boolean;
   onClose: () => void;
   totalZarFormatted: string;
+  /** The amount the screen expects. R 0 means discounts cover everything (v28): no PayFast. */
+  amountDue: number;
   itemCount: number;
   selectedDateOption?: DeliveryDateOption;
   userLocation?: string;
@@ -63,6 +66,7 @@ export const PayFastModal: React.FC<PayFastModalProps> = ({
   visible,
   onClose,
   totalZarFormatted,
+  amountDue,
   itemCount,
   selectedDateOption,
   userLocation: customUserLocation,
@@ -80,19 +84,32 @@ export const PayFastModal: React.FC<PayFastModalProps> = ({
     ? `${currentUser.companyName} • ${currentUser.deliveryFloor}`
     : 'Corporate Partner • Main Drop-off Floor');
 
+  const covered = isFullyCovered(amountDue, itemCount);
+
   const handlePayFastLaunch = async () => {
     setIsProcessing(true);
 
     try {
       const checkout = await createPayFastCheckout(checkoutPayload);
+      const next = checkoutNextStep(checkout);
+      if (next === 'confirmed') {
+        // The server confirmed the orders itself. Read it back before telling the customer.
+        const status = await fetchPaymentIntentStatus(checkout.intentId);
+        if (status !== 'covered') {
+          throw new Error('Your order could not be confirmed. Please check Orders before trying again.');
+        }
+        await onPaymentConfirmed();
+        return;
+      }
       // Refuse to open anything except PayFast, whatever the response says.
-      if (!/^https:\/\/(www|sandbox)\.payfast\.co\.za\/eng\/process\?/.test(checkout.redirectUrl)) {
+      if (next !== 'payfast' || !checkout.redirectUrl) {
         throw new Error('Secure checkout could not be verified. Please try again.');
       }
+      const redirectUrl = checkout.redirectUrl;
       const returnUrl = 'kitchenco://payment-success';
 
       let closedAt: number | null = null;
-      WebBrowser.openAuthSessionAsync(checkout.redirectUrl, returnUrl)
+      WebBrowser.openAuthSessionAsync(redirectUrl, returnUrl)
         .catch((err) => reportError('payfast_browser', err))
         .finally(() => {
           closedAt = Date.now();
@@ -134,8 +151,10 @@ export const PayFastModal: React.FC<PayFastModalProps> = ({
           <View style={styles.headerRow}>
             <View style={styles.headerTitleContainer}>
               <View style={styles.payfastBadge}>
-                <Ionicons name="card" size={16} color={theme.textPrimary} />
-                <Text style={[styles.payfastBadgeText, { color: theme.textPrimary }]}>PayFast Secure Checkout</Text>
+                <Ionicons name={covered ? 'gift' : 'card'} size={16} color={theme.textPrimary} />
+                <Text style={[styles.payfastBadgeText, { color: theme.textPrimary }]}>
+                  {covered ? 'Covered by your company' : 'PayFast Secure Checkout'}
+                </Text>
               </View>
               <Text style={[styles.amountDueText, { color: theme.textPrimary }]}>
                 {totalZarFormatted}
@@ -164,6 +183,25 @@ export const PayFastModal: React.FC<PayFastModalProps> = ({
               </Text>
             </View>
 
+            {covered ? (
+              <View
+                testID="covered-notice"
+                style={[styles.methodCard, { backgroundColor: theme.primaryMuted, borderColor: theme.primary }]}
+              >
+                <View style={styles.methodLeft}>
+                  <View style={[styles.iconCircle, { backgroundColor: theme.surfaceHighlight }]}>
+                    <Ionicons name="checkmark-done" size={18} color={theme.textPrimary} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.methodTitle, { color: theme.textPrimary }]}>Nothing to pay</Text>
+                    <Text style={[styles.methodDesc, { color: theme.textSecondary }]}>
+                      Your company's discounts cover these meals in full. Confirm and your order is placed; no payment page opens.
+                    </Text>
+                  </View>
+                </View>
+              </View>
+            ) : (
+            <>
             {/* Payment Methods */}
             <Text style={[styles.sectionHeading, { color: theme.textSecondary }]}>
               SELECT PAYMENT METHOD
@@ -214,9 +252,12 @@ export const PayFastModal: React.FC<PayFastModalProps> = ({
             {/*    256-Bit SSL Encrypted • PCI DSS Level 1 Certified*/}
             {/*  </Text>*/}
             {/*</View>*/}
+            </>
+            )}
 
             {/* Pay Button CTA */}
             <TouchableOpacity
+              testID="checkout-submit"
               activeOpacity={0.85}
               disabled={isProcessing}
               onPress={handlePayFastLaunch}
@@ -225,11 +266,13 @@ export const PayFastModal: React.FC<PayFastModalProps> = ({
               {isProcessing ? (
                 <View style={styles.loadingRow}>
                   <ActivityIndicator size="small" color={theme.onPrimary} />
-                  <Text style={[styles.payBtnText, { color:theme.onPrimary}]}>Redirecting to PayFast...</Text>
+                  <Text style={[styles.payBtnText, { color:theme.onPrimary}]}>
+                    {covered ? 'Confirming your order...' : 'Redirecting to PayFast...'}
+                  </Text>
                 </View>
               ) : (
                 <Text style={[styles.payBtnText, { color:theme.onPrimary}]}>
-                  Pay {totalZarFormatted} with PayFast →
+                  {covered ? 'Confirm Order →' : `Pay ${totalZarFormatted} with PayFast →`}
                 </Text>
               )}
             </TouchableOpacity>

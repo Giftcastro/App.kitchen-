@@ -593,16 +593,9 @@ export const AuthScreen: React.FC = () => {
                 <View style={[styles.dividerLine, { backgroundColor: theme.surfaceBorder }]} />
               </View>
 
+              {/* Apple sign-in is off in Supabase, so its button was removed (25 Nov 2026). The context
+                  still supports signInWithSocial('apple'); add the button back for the iOS store build. */}
               <View style={styles.socialRow}>
-                <TouchableOpacity
-                  onPress={() => signInWithSocial('apple')}
-                  activeOpacity={0.8}
-                  style={[styles.socialBtn, { borderColor: theme.surfaceBorder, backgroundColor: theme.surfaceElevated }]}
-                >
-                  <Ionicons name="logo-apple" size={18} color={theme.textPrimary} />
-                  <Text style={[styles.socialBtnText, { color: theme.textPrimary }]}>Apple</Text>
-                </TouchableOpacity>
-
                 <TouchableOpacity
                   onPress={() => signInWithSocial('google')}
                   activeOpacity={0.8}

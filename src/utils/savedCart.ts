@@ -9,6 +9,9 @@ import { CartItem, MenuItem } from '../types';
 
 const CART_KEY_PREFIX = '@kitchen_co_cart_v1:';
 export const cartStorageKey = (userId: string): string => `${CART_KEY_PREFIX}${userId}`;
+// Set when the last copy could not be sent to the server, so this device's copy is the newest.
+const CART_UNSYNCED_PREFIX = '@kitchen_co_cart_unsynced_v1:';
+export const cartUnsyncedKey = (userId: string): string => `${CART_UNSYNCED_PREFIX}${userId}`;
 
 const MAX_SAVED_LINES = 100;
 const MAX_QUANTITY = 20;
@@ -100,4 +103,42 @@ export function restoreSavedCart(raw: string | null | undefined, options: Restor
     });
   }
   return restored;
+}
+
+/** The server's copy of the cart (v28 `saved_carts`), as the app received it. */
+export type ServerCart =
+  | { status: 'found'; items: unknown }
+  | { status: 'none' }
+  /** Not signed in to Supabase, offline, or the request failed. */
+  | { status: 'unavailable' };
+
+export interface CartSourceChoice {
+  /** The saved cart to restore, in the device's string form (or null for none). */
+  raw: string | null;
+  /** True when the server should be sent this device's copy once it is restored. */
+  pushToServer: boolean;
+}
+
+/**
+ * Which copy of the cart follows the person: the device's or the server's.
+ *
+ * Every change is sent to the server as it happens, so the server's copy is normally the
+ * newest and wins, including when it is empty because an order was placed on another device.
+ * The device's copy wins only when the server cannot be reached, when the device's last
+ * change never reached the server, or when the server has no copy yet (the first time
+ * after this feature, which moves the cart a device already kept to the server).
+ * What is chosen is still checked by restoreSavedCart.
+ */
+export function chooseCartSource(
+  device: string | null,
+  deviceUnsynced: boolean,
+  server: ServerCart | null | undefined
+): CartSourceChoice {
+  // Anything not understood from the network is treated as no answer.
+  if (!server || (server.status !== 'found' && server.status !== 'none')) return { raw: device, pushToServer: false };
+  if (deviceUnsynced) return { raw: device, pushToServer: true };
+  if (server.status === 'found') {
+    return { raw: Array.isArray(server.items) ? JSON.stringify(server.items) : null, pushToServer: false };
+  }
+  return { raw: device, pushToServer: !!device };
 }

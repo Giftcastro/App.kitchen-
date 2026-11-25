@@ -79,6 +79,7 @@ SELECT pg_temp.check('saved time already passed starts tomorrow',
 RESET ROLE;
 
 -- Preparing: moves only today's paid orders and messages each customer once.
+DELETE FROM order_items;  -- earlier test files leave order lines behind
 DELETE FROM orders;
 DELETE FROM broadcast_messages;
 INSERT INTO orders (order_number, user_id, target_delivery_date, status, stage) VALUES
