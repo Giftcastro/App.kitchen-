@@ -59,3 +59,43 @@ supabase/.temp/
 
 # PDFs (walkthroughs, UI/UX exports) stay local. Already-tracked sample PDFs are unaffected.
 *.pdf
+
+# ---------------------------------------------------------------------------
+# Kept on disk, not tracked (cleanup 25 Nov 2026). Nothing in the app imports
+# these; see PROJECT_DOCUMENTATION.md section 4 "Kept locally, not in git".
+# ---------------------------------------------------------------------------
+# Screens and admin tabs replaced by OrdersScreen, HelpScreen and the current tabs
+src/screens/OrderHistoryScreen.tsx
+src/screens/DeliveryTrackerScreen.tsx
+src/components/admin/RevenueAnalyticsTab.tsx
+src/components/admin/DailyDispatchTab.tsx
+src/components/admin/CorporateWhitelistTab.tsx
+src/components/admin/CycleControlTab.tsx
+src/components/admin/BroadcastNotificationsTab.tsx
+src/components/admin/MenuManagementTab.tsx
+# Components only those screens used, or nothing uses
+src/components/DisputeModal.tsx
+src/components/DeliveryProgressTracker.tsx
+src/components/RatingBar.tsx
+src/components/BrandHeader.tsx
+src/components/SegmentedSwitcher.tsx
+src/components/DateSelector.tsx
+src/components/__tests__/OrderHistoryScreen.test.tsx
+src/components/__tests__/RatingBar.test.tsx
+# Design references, screenshots and client samples (not used by the build)
+/feat/
+/assets/edits/
+/assets/docs/
+/YKC Export Docs SAMPLE/
+/img*.png
+# Duplicates of the files in assets/ that app.json actually uses
+/icon.png
+/adaptive-icon.png
+/splash-icon.png
+/assets/logo.png
+# Font styles the app never loads
+/assets/fonts/Gotcha Gothic 3D.ttf
+/assets/fonts/Gotcha Gothic Italic.ttf
+
+# The example env file is the one .env file that IS tracked
+!.env.example

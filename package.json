@@ -3,14 +3,15 @@
   "version": "1.0.0",
   "main": "index.js",
   "scripts": {
-    "start": "EXPO_PORT=8085 npx expo start",
-    "android": "EXPO_PORT=8085 expo start --android",
-    "ios": "EXPO_PORT=8085 expo start --ios",
-    "web": "EXPO_PORT=8085 expo start --web",
+    "start": "expo start --port 8085",
+    "android": "expo start --android --port 8085",
+    "ios": "expo start --ios --port 8085",
+    "web": "expo start --web --port 8085",
     "test": "jest",
     "test:watch": "jest --watch",
     "typecheck": "tsc --noEmit",
-    "check-all": "npm run typecheck && npm test"
+    "check-all": "npm run typecheck && npm test",
+    "build:web": "expo export --platform web --output-dir dist"
   },
   "dependencies": {
     "@expo-google-fonts/roboto-condensed": "^0.4.2",
