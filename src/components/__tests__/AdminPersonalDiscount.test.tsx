@@ -58,6 +58,13 @@ async function renderTab() {
 const textOf = (node: renderer.ReactTestInstance): string =>
   node.children.map((c) => (typeof c === 'string' ? c : textOf(c))).join('');
 
+// On a cold Jest cache (every CI run) the first render compiles most of React Native: 13s alone,
+// up to ~50s with 8 workers compiling at once. Do it once here, outside any single test's timeout.
+beforeAll(async () => {
+  const warm = await renderTab();
+  expect(warm).toBeTruthy();
+}, 180000);
+
 describe('Personal discounts in Admin > Users', () => {
   beforeEach(() => {
     mockSet.mockReset();
