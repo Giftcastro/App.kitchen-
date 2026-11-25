@@ -1,9 +1,25 @@
 services:
-  kitchenco-web:
+  # Production web site: the static export served by nginx on port 8082 (this project's web port).
+  #   docker compose up --build web      then open http://localhost:8082
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+      args:
+        EXPO_PUBLIC_SUPABASE_URL: ${EXPO_PUBLIC_SUPABASE_URL}
+        EXPO_PUBLIC_SUPABASE_ANON_KEY: ${EXPO_PUBLIC_SUPABASE_ANON_KEY}
+        EXPO_PUBLIC_WEB_PUSH_PUBLIC_KEY: ${EXPO_PUBLIC_WEB_PUSH_PUBLIC_KEY:-}
+    container_name: kitchenco-web
+    ports:
+      - "8082:8082"
+    restart: unless-stopped
+
+  # Development server (Expo, live reload) on 8085, so it never clashes with nginx on 8082.
+  dev:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: kitchenco-app
+    container_name: kitchenco-dev
     ports:
       - "8085:8085"
     env_file:
