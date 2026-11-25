@@ -1,5 +1,5 @@
 import { CartItem, MenuItem } from '../../types';
-import { cartStorageKey, restoreSavedCart, serializeCart } from '../savedCart';
+import { cartStorageKey, cartUnsyncedKey, chooseCartSource, restoreSavedCart, serializeCart } from '../savedCart';
 
 const OPEN = ['2026-11-18', '2026-11-19'];
 
@@ -90,5 +90,48 @@ describe('saved cart', () => {
 
   it('caps a quantity at the most a customer can order', () => {
     expect(restore([line({ quantity: 5000 })])[0].quantity).toBe(20);
+  });
+});
+
+describe('chooseCartSource: the cart follows the person between devices', () => {
+  const device = '[{"id":"device-line"}]';
+
+  it('uses the server copy when there is one: it holds every change made on any device', () => {
+    expect(chooseCartSource(device, false, { status: 'found', items: [{ id: 'server-line' }] })).toEqual({
+      raw: '[{"id":"server-line"}]',
+      pushToServer: false,
+    });
+  });
+
+  it('an empty server copy wins: the order was placed on another device', () => {
+    expect(chooseCartSource(device, false, { status: 'found', items: [] })).toEqual({ raw: '[]', pushToServer: false });
+  });
+
+  it('uses this device when its last change never reached the server, and sends it', () => {
+    expect(chooseCartSource(device, true, { status: 'found', items: [{ id: 'older' }] })).toEqual({
+      raw: device,
+      pushToServer: true,
+    });
+  });
+
+  it('first time: no server copy yet, so the cart this device kept is moved to the server', () => {
+    expect(chooseCartSource(device, false, { status: 'none' })).toEqual({ raw: device, pushToServer: true });
+    expect(chooseCartSource(null, false, { status: 'none' })).toEqual({ raw: null, pushToServer: false });
+  });
+
+  it('offline or signed out of the server: this device only, nothing sent', () => {
+    expect(chooseCartSource(device, true, { status: 'unavailable' })).toEqual({ raw: device, pushToServer: false });
+  });
+
+  it('a damaged server copy restores nothing rather than throwing', () => {
+    expect(chooseCartSource(device, false, { status: 'found', items: { not: 'a list' } })).toEqual({
+      raw: null,
+      pushToServer: false,
+    });
+  });
+
+  it('keeps one unsynced marker per person', () => {
+    expect(cartUnsyncedKey('a')).not.toBe(cartUnsyncedKey('b'));
+    expect(cartUnsyncedKey('a')).not.toBe(cartStorageKey('a'));
   });
 });

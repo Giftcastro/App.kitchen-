@@ -2,6 +2,7 @@
 // The caller's JWT is forwarded, so the database sees the real customer.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { buildQuery, isSandbox, payfastHost, Pair, signPairs } from '../_shared/payfast.ts';
+import { sendOrderConfirmations } from '../_shared/orderConfirmation.ts';
 
 // Set ALLOWED_ORIGIN when the web app has a real domain.
 const cors = {
@@ -45,6 +46,22 @@ Deno.serve(async (req) => {
     const safe = error.code === '22023' || error.code === '42501' || error.code === 'P0001';
     console.error('create_checkout failed', error.code);
     return json({ error: safe ? error.message : 'Unable to start checkout' }, 400);
+  }
+
+  // v28: discounts covered the whole checkout. create_checkout has already confirmed the
+  // orders, so there is nothing to sign and PayFast is never involved.
+  if (data.covered === true && Number(data.amount) === 0) {
+    const admin = createClient(supabaseUrl, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
+      auth: { persistSession: false },
+    });
+    const { data: order } = await admin
+      .from('orders')
+      .select('payment_reference')
+      .eq('payment_intent_id', data.intentId)
+      .limit(1)
+      .maybeSingle();
+    await sendOrderConfirmations(admin, data.intentId, { reference: order?.payment_reference ?? data.intentId, covered: true });
+    return json({ intentId: data.intentId, amount: 0, orderNumbers: data.orderNumbers, covered: true });
   }
 
   // Where PayFast's "back" buttons send the browser. Phones use the kitchenco:// link via

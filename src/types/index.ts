@@ -327,7 +327,7 @@ export interface OrderHistoryItem {
   deliveryFee: number;
   vatAmount: number; // VAT included in totalPaid (v23 onwards); 0 on older orders
   totalPaid: number;
-  paymentMethod: 'Instant EFT' | 'Credit/Debit Card' | 'Masterpass' | 'PayFast Sandbox';
+  paymentMethod: 'Instant EFT' | 'Credit/Debit Card' | 'Masterpass' | 'PayFast Sandbox' | 'PayFast' | 'Company benefits';
   paymentReference: string;
   status: OrderStatus;
   stage: 1 | 2 | 3 | 4;
@@ -352,7 +352,8 @@ export type AdminRoute =
 /** Filter pills on Orders > Active. Delivered orders live under Orders > Past. */
 export type ActiveOrderStatusFilter = 'all' | 'preparing' | 'out_for_delivery' | 'unfulfilled';
 
-export type OrdersView = 'active' | 'past';
+/** Orders: Active, Past (delivered) and Log (every status change, v28). */
+export type OrdersView = 'active' | 'past' | 'log';
 
 /** Where a link into the Orders tab should land. */
 export type OrdersNavTarget =

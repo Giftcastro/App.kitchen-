@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the v21, v23, v24 and v25 rules tests on a throwaway LOCAL Postgres (never production).
+# Runs the v21, v23, v24, v25 and v28 rules tests on a throwaway LOCAL Postgres (never production).
 # Builds a minimal schema (00_stubs.sql), applies the real create_checkout, cycle and dispatch
 # code from v7, v11, v17 and v18, then v21, v23, v24 and v25 (each twice), then the tests. Every line should say PASS.
 # Usage: PGPORT=55432 bash supabase/audit/v21_local/run_local_tests.sh
@@ -34,4 +34,13 @@ $P -d ykc_v21_test -f supabase/migration_v26_job_window_and_dispatch_message.sql
   psql -h localhost -p "$PORT" -U postgres -q -d ykc_v21_test -f "$DIR/30_v24_tests.sql" 2>&1
   psql -h localhost -p "$PORT" -U postgres -q -d ykc_v21_test -f "$DIR/40_v25_tests.sql" 2>&1; } \
   | grep -E "PASS|FAIL|ERROR" | sed 's/^psql:[^:]*:[0-9]*: //; s/NOTICE:  //'
-rm -f "$DIR/.prior.sql"
+# v28 patches the customer order guard, so the real v10 guard is loaded first. It runs last
+# because the guard changes how the earlier files' direct order edits behave.
+sed -n 64,136p supabase/migration_v10_privacy_and_order_rules.sql > "$DIR/.guard.sql"
+$P -d ykc_v21_test -f "$DIR/.guard.sql" >/dev/null
+$P -d ykc_v21_test -f "$DIR/50_v28_stubs.sql" >/dev/null
+$P -d ykc_v21_test -f supabase/migration_v28_covered_orders_cart_sync_status_log.sql >/dev/null
+$P -d ykc_v21_test -f supabase/migration_v28_covered_orders_cart_sync_status_log.sql >/dev/null  # safe to re-run
+psql -h localhost -p "$PORT" -U postgres -q -d ykc_v21_test -f "$DIR/50_v28_tests.sql" 2>&1 \
+  | grep -E "PASS|FAIL|ERROR" | sed 's/^psql:[^:]*:[0-9]*: //; s/NOTICE:  //'
+rm -f "$DIR/.prior.sql" "$DIR/.guard.sql"

@@ -7,6 +7,7 @@ import { ActiveOrderStatusFilter, OrdersView } from '../../types';
 import { belongsInActiveOrders, belongsInPastOrders } from '../../utils/adminMetrics';
 import { AdminActiveOrdersTab } from './AdminActiveOrdersTab';
 import { AdminPastOrdersTab } from './AdminPastOrdersTab';
+import { AdminStatusLogTab } from './AdminStatusLogTab';
 
 export interface AdminOrdersTabProps {
   view: OrdersView;
@@ -18,8 +19,9 @@ export interface AdminOrdersTabProps {
 }
 
 /**
- * Orders: Active (paid, not yet delivered, any date) or Past (delivered).
- * An order moves to Past only when it is marked delivered, as on the customer side.
+ * Orders: Active (paid, not yet delivered, any date), Past (delivered), or Log (every status
+ * change, who made it and when; v28). An order moves to Past only when it is marked delivered,
+ * as on the customer side.
  */
 export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
   view,
@@ -33,7 +35,7 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
   const activeCount = orderHistory.filter(belongsInActiveOrders).length;
   const pastCount = orderHistory.filter(belongsInPastOrders).length;
 
-  const segment = (id: OrdersView, label: string, icon: keyof typeof Ionicons.glyphMap, count: number) => {
+  const segment = (id: OrdersView, label: string, icon: keyof typeof Ionicons.glyphMap, count?: number) => {
     const isActive = view === id;
     return (
       <TouchableOpacity
@@ -49,7 +51,7 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
       >
         <Ionicons name={icon} size={14} color={isActive ? theme.onPrimary : theme.textSecondary} />
         <Text style={[styles.segmentText, { color: isActive ? theme.onPrimary : theme.textSecondary }]}>
-          {label} ({count})
+          {count === undefined ? label : `${label} (${count})`}
         </Text>
       </TouchableOpacity>
     );
@@ -60,6 +62,7 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
       <View style={[styles.switcher, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
         {segment('active', 'Active', 'time-outline', activeCount)}
         {segment('past', 'Past', 'archive-outline', pastCount)}
+        {segment('log', 'Log', 'list-outline')}
       </View>
 
       {view === 'active' ? (
@@ -67,8 +70,10 @@ export const AdminOrdersTab: React.FC<AdminOrdersTabProps> = ({
           initialStatusFilter={activeStatusFilter}
           onStatusFilterChange={onActiveStatusFilterChange}
         />
-      ) : (
+      ) : view === 'past' ? (
         <AdminPastOrdersTab initialPeriod={pastDeliveredToday ? 'Today' : 'This Week'} />
+      ) : (
+        <AdminStatusLogTab />
       )}
     </View>
   );

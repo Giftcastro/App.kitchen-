@@ -39,12 +39,14 @@ import {
   adminAddDomainToCompanyInDb,
   fetchContactEmailsFromDb,
   fetchMyPersonalDiscountFromDb,
+  fetchSavedCartFromDb,
+  saveCartToDb,
 } from '../services/supabaseDataService';
 import { computeMealDiscounts, shortDiscount } from '../utils/mealDiscounts';
 import { optionsKey, optionsPrice } from '../utils/menuOptions';
 import { setContactEmails } from '../services/contactEmails';
 import { generateWeekdayOptions } from '../utils/sastTime';
-import { cartStorageKey, restoreSavedCart, serializeCart } from '../utils/savedCart';
+import { cartStorageKey, cartUnsyncedKey, chooseCartSource, restoreSavedCart, serializeCart } from '../utils/savedCart';
 import { prefetchRemoteImages } from '../components/RemoteImage';
 
 const ORDER_HISTORY_STORAGE_KEY = '@kitchen_co_order_history_v3';
@@ -205,12 +207,17 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // The cart and the chosen delivery day belong to the signed-in person. On sign-out the
   // screen empties, and another person on the same device never sees it. Each person's unpaid
   // cart is saved on the device under their own id, so it is there again when they return,
-  // whether they closed the app or signed out and back in.
+  // whether they closed the app or signed out and back in. Since v28 it is also saved on the
+  // server (saved_carts), so it follows them to another phone or browser; chooseCartSource
+  // decides which copy is the newest.
   const cartOwnerId = currentUser?.id ?? null;
   const previousCartOwnerId = useRef<string | null | undefined>(undefined);
   // Whose saved cart has finished loading. Nothing is written back until then, so an empty
   // cart on start-up can never overwrite the saved one.
   const cartLoadedFor = useRef<string | null>(null);
+  // True when the copy just restored should be sent to the server (see chooseCartSource).
+  const pushCartOnLoad = useRef<boolean>(false);
+  const isFirstCartWrite = useRef<boolean>(true);
   useEffect(() => {
     const isFirstRun = previousCartOwnerId.current === undefined;
     if (previousCartOwnerId.current === cartOwnerId) return;
@@ -227,10 +234,15 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     (async () => {
       let restored: CartItem[] = [];
       try {
-        const [savedCart, savedMenu] = await Promise.all([
+        const [deviceCart, unsynced, serverCart, savedMenu] = await Promise.all([
           AsyncStorage.getItem(cartStorageKey(cartOwnerId)),
+          AsyncStorage.getItem(cartUnsyncedKey(cartOwnerId)),
+          fetchSavedCartFromDb(cartOwnerId),
           AsyncStorage.getItem(MENU_ITEMS_STORAGE_KEY),
         ]);
+        const source = chooseCartSource(deviceCart, unsynced === '1', serverCart);
+        const savedCart = source.raw;
+        pushCartOnLoad.current = source.pushToServer;
         let knownMenu: MenuItem[] = [];
         try {
           const parsedMenu = savedMenu ? JSON.parse(savedMenu) : [];
@@ -251,6 +263,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // Anything added while the saved cart was loading is kept alongside it.
       setCartItems((current) => [...restored.filter((r) => !current.some((c) => c.id === r.id)), ...current]);
       cartLoadedFor.current = cartOwnerId;
+      isFirstCartWrite.current = true;
     })();
     return () => {
       alive = false;
@@ -269,8 +282,29 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     if (!cartOwnerId || cartLoadedFor.current !== cartOwnerId) return;
     const key = cartStorageKey(cartOwnerId);
-    const write = cartItems.length > 0 ? AsyncStorage.setItem(key, serializeCart(cartItems)) : AsyncStorage.removeItem(key);
+    const serialized = serializeCart(cartItems);
+    const write = cartItems.length > 0 ? AsyncStorage.setItem(key, serialized) : AsyncStorage.removeItem(key);
     write.catch(() => {});
+
+    // The first write after loading only repeats what was just restored; it is sent to the
+    // server only when the device's copy won (chooseCartSource). After that, every change is.
+    const firstWrite = isFirstCartWrite.current;
+    isFirstCartWrite.current = false;
+    if (firstWrite && !pushCartOnLoad.current) return;
+    pushCartOnLoad.current = false;
+
+    // Rapid changes (tapping + several times) are sent once, shortly after the last one.
+    // Marked unsynced first and cleared only once the server has it, so a change made just
+    // before signing out or closing the app (timer cancelled) still wins next time.
+    const owner = cartOwnerId;
+    const marker = cartUnsyncedKey(owner);
+    AsyncStorage.setItem(marker, '1').catch(() => {});
+    const timer = setTimeout(async () => {
+      if (await saveCartToDb(owner, JSON.parse(serialized))) {
+        AsyncStorage.removeItem(marker).catch(() => {});
+      }
+    }, 800);
+    return () => clearTimeout(timer);
   }, [cartItems, cartOwnerId]);
 
   const ensureCorporateAccountsLoaded = async (force = false) => {

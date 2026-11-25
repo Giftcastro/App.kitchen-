@@ -1,4 +1,6 @@
 import { supabase, isSupabaseConfigured } from '../config/supabase';
+import type { ServerCart } from '../utils/savedCart';
+import type { StatusLogActor, StatusLogEntry } from '../utils/statusLog';
 import { deleteAllAvatarsFor } from './avatars';
 import type { AutomationJob, AutomationJobKey } from '../utils/automationJobs';
 import {
@@ -321,7 +323,10 @@ export interface PayFastCheckout {
   intentId: string;
   amount: number;
   orderNumbers: string[];
-  redirectUrl: string;
+  /** Absent when discounts covered the whole checkout (v28): nothing to pay. */
+  redirectUrl?: string;
+  /** True when the server confirmed the orders itself because the total was R 0 (v28). */
+  covered?: boolean;
 }
 
 /** The server prices the cart, creates pending orders and signs the PayFast request. */
@@ -335,7 +340,70 @@ export async function createPayFastCheckout(cart: CheckoutCartPayload): Promise<
   return data as PayFastCheckout;
 }
 
-export type PaymentIntentStatus = 'pending' | 'paid' | 'failed' | 'cancelled' | 'amount_mismatch';
+/**
+ * Order status changes since a moment, newest first (v28 `order_status_log`). Staff only: the
+ * database returns nothing to anyone else. Null when it could not be loaded.
+ */
+export async function fetchOrderStatusLogFromDb(sinceIso: string, limit = 500): Promise<StatusLogEntry[] | null> {
+  if (!isSupabaseConfigured()) return null;
+  const { data, error } = await supabase
+    .from('order_status_log')
+    .select('id, order_id, from_status, to_status, changed_by, actor, changed_at, orders(order_number, target_delivery_date, company_name_snapshot)')
+    .gte('changed_at', sinceIso)
+    .order('changed_at', { ascending: false })
+    .order('id', { ascending: false })
+    .limit(limit);
+  if (error || !data) return null;
+
+  const ids = [...new Set(data.map((r: any) => r.changed_by).filter(Boolean))] as string[];
+  const names = new Map<string, string>();
+  if (ids.length > 0) {
+    const { data: people } = await supabase.from('profiles').select('id, full_name').in('id', ids);
+    (people || []).forEach((p: any) => names.set(p.id, p.full_name || ''));
+  }
+
+  return data.map((r: any) => {
+    const order = Array.isArray(r.orders) ? r.orders[0] : r.orders;
+    return {
+      id: Number(r.id),
+      orderId: r.order_id,
+      orderNumber: order?.order_number || '',
+      deliveryDate: order?.target_delivery_date || null,
+      companyName: order?.company_name_snapshot || '',
+      fromStatus: r.from_status ?? null,
+      toStatus: r.to_status,
+      actor: r.actor as StatusLogActor,
+      changedBy: r.changed_by ?? null,
+      changedByName: (r.changed_by && names.get(r.changed_by)) || '',
+      changedAt: r.changed_at,
+    };
+  });
+}
+
+/** The person's cart as saved on the server (v28 `saved_carts`). Only they can read it. */
+export async function fetchSavedCartFromDb(userId: string): Promise<ServerCart> {
+  if (!isSupabaseConfigured()) return { status: 'unavailable' };
+  try {
+    const { data, error } = await supabase.from('saved_carts').select('items').eq('user_id', userId).maybeSingle();
+    if (error) return { status: 'unavailable' };
+    return data ? { status: 'found', items: data.items } : { status: 'none' };
+  } catch {
+    return { status: 'unavailable' };
+  }
+}
+
+/** Replaces the person's server copy. An empty list is kept too, so other devices see it was emptied. */
+export async function saveCartToDb(userId: string, items: unknown[]): Promise<boolean> {
+  if (!isSupabaseConfigured()) return false;
+  try {
+    const { error } = await supabase.from('saved_carts').upsert({ user_id: userId, items }, { onConflict: 'user_id' });
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+export type PaymentIntentStatus = 'pending' | 'paid' | 'failed' | 'cancelled' | 'amount_mismatch' | 'covered';
 
 export async function fetchPaymentIntentStatus(intentId: string): Promise<PaymentIntentStatus | null> {
   const { data, error } = await supabase

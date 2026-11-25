@@ -22,6 +22,7 @@ import { FloorPickerModal } from '../components/FloorPickerModal';
 import { OrderHistoryItem, CartItem } from '../types';
 import { useMenuOptions } from '../context/MenuOptionsContext';
 import { cartLineOptionProblem, describeOptions } from '../utils/menuOptions';
+import { isFullyCovered } from '../utils/checkoutOutcome';
 
 interface CheckoutScreenProps {
   onNavigateToMenu: () => void;
@@ -149,6 +150,8 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
   const optionProblemCount = Object.keys(optionProblems).length;
 
   const totalItemCount = displayItems.reduce((sum: number, item: CartItem) => sum + item.quantity, 0);
+  // Discounts cover everything: no PayFast, the server confirms the orders itself (v28).
+  const fullyCovered = isFullyCovered(cartTotals.totalZar, totalItemCount);
 
   const formattedDateLabel = selectedDateOption
     ? `${selectedDateOption.fullFormattedDate}`
@@ -444,10 +447,10 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
             style={[styles.payBtn, { backgroundColor: theme.primary }]}
           >
             <Text style={[styles.payBtnText, { color:theme.onPrimary}]}>
-              Pay {formattedAmountDue} with PayFast →
+              {fullyCovered ? 'Confirm Order (R 0.00) →' : `Pay ${formattedAmountDue} with PayFast →`}
             </Text>
             <Text style={[styles.payBtnSublabel, { color:theme.onPrimary, opacity: 0.9 }]}>
-              Secured by PayFast • Instant EFT & Card
+              {fullyCovered ? 'Covered in full by your company' : 'Secured by PayFast • Instant EFT & Card'}
             </Text>
           </TouchableOpacity>
         </View>
@@ -457,6 +460,7 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
       <PayFastModal
         visible={isPayFastOpen}
         totalZarFormatted={formattedAmountDue}
+        amountDue={cartTotals.totalZar}
         checkoutPayload={checkoutPayload}
         itemCount={totalItemCount}
         selectedDateOption={selectedDateOption}
