@@ -67,7 +67,7 @@ Deno.serve(async (req) => {
 
   const { data: orders, error } = await db
     .from('orders')
-    .select('id, order_number, user_id, company_name_snapshot, company_location, delivery_floor, order_items(dish_name, size, quantity, allergy_notes)')
+    .select('id, order_number, user_id, company_name_snapshot, company_location, delivery_floor, delivery_address, order_items(dish_name, size, quantity, allergy_notes)')
     .eq('target_delivery_date', deliveryDate)
     .in('status', ['paid_scheduled', 'kitchen_prepping', 'out_for_delivery']);
 
@@ -89,16 +89,18 @@ Deno.serve(async (req) => {
 
   const dishes = new Map<string, number>();
   const allergies: unknown[][] = [];
-  const sites = new Map<string, { company: string; site: string; floor: string; rows: unknown[][]; meals: number }>();
+  const sites = new Map<string, { company: string; site: string; address: string; floor: string; rows: unknown[][]; meals: number }>();
   let totalMeals = 0;
 
   for (const order of list) {
     const person = nameOf.get(order.user_id) ?? 'Customer';
-    const key = `${order.company_name_snapshot}|${order.company_location}|${order.delivery_floor}`;
+    // delivery_address is recorded by the database for each order's site (migration v29).
+    const key = `${order.company_name_snapshot}|${order.company_location}|${order.delivery_address}|${order.delivery_floor}`;
     if (!sites.has(key)) {
       sites.set(key, {
         company: order.company_name_snapshot ?? 'Unassigned',
         site: order.company_location ?? '',
+        address: order.delivery_address ?? '',
         floor: order.delivery_floor ?? '',
         rows: [],
         meals: 0,
@@ -126,7 +128,7 @@ ${table(['Dish', 'Qty'], [...dishes.entries()].sort((a, b) => b[1] - a[1]))}`
   const delivery = page(
     `Delivery Notes: delivery ${deliveryDate}`,
     [...sites.values()]
-      .map((s) => `<h2>${esc(s.company)}: ${esc(s.site)}</h2><p>Drop-off: ${esc(s.floor)}. ${s.meals} meals. Lunchtime delivery.</p>${table(['Name', 'Order', 'Meal', 'Allergy or note'], s.rows)}`)
+      .map((s) => `<h2>${esc(s.company)}: ${esc(s.site)}</h2><p>${s.address ? `${esc(s.address)}<br>` : ''}Drop-off: ${esc(s.floor)}. ${s.meals} meals. Lunchtime delivery.</p>${table(['Name', 'Order', 'Meal', 'Allergy or note'], s.rows)}`)
       .join('\n')
   );
 

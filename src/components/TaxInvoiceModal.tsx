@@ -55,7 +55,9 @@ export const TaxInvoiceModal: React.FC<TaxInvoiceModalProps> = ({
     currentUser?.companyName ||
     'Corporate Partner';
 
+  // The address the database recorded on the order (v29); older orders show their site name.
   const locationAddress =
+    order.deliveryAddress ||
     order.companyLocation ||
     matchedCompany?.locations?.[0] ||
     currentUser?.buildingName ||

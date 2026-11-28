@@ -18,7 +18,8 @@ import { useDeliveryCalendar } from '../hooks/useDeliveryCalendar';
 import { PayFastModal } from '../components/PayFastModal';
 import { OrderConfirmationModal } from '../components/OrderConfirmationModal';
 import { TaxInvoiceModal } from '../components/TaxInvoiceModal';
-import { FloorPickerModal } from '../components/FloorPickerModal';
+import { DeliveryPointPickerModal } from '../components/DeliveryPointPickerModal';
+import { customerSite, hasDeliveryChoice, siteDefaultDropoff, siteLabel } from '../utils/deliverySites';
 import { OrderHistoryItem, CartItem } from '../types';
 import { useMenuOptions } from '../context/MenuOptionsContext';
 import { cartLineOptionProblem, describeOptions } from '../utils/menuOptions';
@@ -36,7 +37,7 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
   onNavigateToTracker,
 }) => {
   const { theme, isDark } = useTheme();
-  const { currentUser, updateDropoffFloor } = useAuth();
+  const { currentUser, updateDeliveryPoint } = useAuth();
   const {
     cartItems,
     corporateAccounts,
@@ -75,11 +76,11 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
     (c) => c.id === currentUser?.companyId || c.domains.includes(currentUser?.email?.split('@')[1] || '')
   ) || corporateAccounts[0];
 
-  const availableFloors = userCompany?.locations || [];
-  const canChangeFloor = availableFloors.length > 1;
-  const [selectedOrderFloor, setSelectedOrderFloor] = useState<string>(
-    currentUser?.deliveryFloor || 'Floor 3 (Reception Pantry)'
-  );
+  // The order goes to the customer's saved site and floor; the database checks both again
+  // when the order is created and records the site's street address on it.
+  const mySite = customerSite(userCompany, currentUser?.locationName);
+  const canChangeFloor = hasDeliveryChoice(userCompany);
+  const selectedOrderFloor = currentUser?.deliveryFloor || (mySite ? siteDefaultDropoff(mySite) : '');
   const [isFloorPickerOpen, setIsFloorPickerOpen] = useState<boolean>(false);
 
   // Support multi-date cart items grouping
@@ -230,7 +231,7 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
                 style={[styles.changeFloorPill, { backgroundColor: theme.surfaceHighlight, borderColor: theme.surfaceBorder }]}
               >
                 <Ionicons name="swap-vertical" size={13} color={theme.textPrimary} />
-                <Text style={[styles.changeFloorPillText, { color: theme.textPrimary }]}>Change Floor</Text>
+                <Text style={[styles.changeFloorPillText, { color: theme.textPrimary }]}>Change</Text>
               </TouchableOpacity>
             )}
           </View>
@@ -242,7 +243,7 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
                 {userCompany?.companyName || currentUser?.companyName || 'Corporate Partner'}
               </Text>
               <Text style={[styles.siteAddress, { color: theme.textSecondary }]}>
-                {currentUser?.locationName || userCompany?.locations[0] || currentUser?.buildingName || 'Corporate Campus'} (Designated Drop-off)
+                {mySite ? `${siteLabel(mySite)}\n${mySite.streetAddress}` : currentUser?.locationName || currentUser?.buildingName || 'Your company site'}
               </Text>
               <View style={styles.floorRow}>
                 <Text style={[styles.siteFloor, { color: theme.textPrimary, fontWeight: '700' }]}>
@@ -250,7 +251,7 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
                 </Text>
                 {canChangeFloor && (
                   <TouchableOpacity onPress={() => setIsFloorPickerOpen(true)}>
-                    <Text style={[styles.editFloorLink, { color: theme.textSecondary }]}>• Edit Floor</Text>
+                    <Text style={[styles.editFloorLink, { color: theme.textSecondary }]}>• Change</Text>
                   </TouchableOpacity>
                 )}
               </View>
@@ -489,16 +490,13 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
         onClose={() => setIsInvoiceOpen(false)}
       />
 
-      {/* Dynamic Floor Picker Modal */}
-      <FloorPickerModal
+      {/* Site and floor picker: choices come from the company's record only */}
+      <DeliveryPointPickerModal
         visible={isFloorPickerOpen}
-        selectedFloor={selectedOrderFloor}
-        availableFloors={availableFloors}
-        companyName={userCompany?.companyName}
-        onSelectFloor={(floor) => {
-          setSelectedOrderFloor(floor);
-          updateDropoffFloor(floor);
-        }}
+        company={userCompany}
+        currentLocationName={currentUser?.locationName}
+        currentFloor={currentUser?.deliveryFloor}
+        onSave={updateDeliveryPoint}
         onClose={() => setIsFloorPickerOpen(false)}
       />
     </SafeAreaView>

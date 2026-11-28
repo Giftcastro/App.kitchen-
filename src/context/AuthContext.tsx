@@ -84,6 +84,8 @@ interface AuthContextType {
   signInWithPassword: (email: string, password: string) => Promise<boolean>;
   signInWithSocial: (provider: 'google' | 'apple') => Promise<boolean>;
   updateDropoffFloor: (newFloor: string) => Promise<void>;
+  /** Picks the customer's site and drop-off floor. The database checks both and may adjust the floor. */
+  updateDeliveryPoint: (locationName: string, floor: string) => Promise<{ ok: boolean; error?: string }>;
   updateUserProfile: (updates: Partial<UserProfile>) => Promise<void>;
   forgotPassword: (email: string) => Promise<boolean>;
   verifyRecoveryOtp: (email: string, token: string) => Promise<boolean>;
@@ -846,21 +848,38 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const updateDropoffFloor = async (newFloor: string) => {
-    if (!currentUser) return;
+  const updateDeliveryPoint = async (locationName: string, floor: string): Promise<{ ok: boolean; error?: string }> => {
+    if (!currentUser) return { ok: false, error: 'Please sign in again.' };
+    if (!isSupabaseConfigured()) {
+      const local: UserProfile = { ...currentUser, locationName, deliveryFloor: floor };
+      setCurrentUser(local);
+      await AsyncStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(local));
+      return { ok: true };
+    }
+    // The database decides: the site must be the company's, the floor must be at that site.
+    const { data, error } = await supabase
+      .from('profiles')
+      .update({ location_name: locationName, delivery_floor: floor })
+      .eq('id', currentUser.id)
+      .select('location_name, building_name, delivery_floor')
+      .single();
+    if (error || !data) {
+      return { ok: false, error: error?.message || 'Your delivery point could not be saved. Please try again.' };
+    }
     const updated: UserProfile = {
       ...currentUser,
-      deliveryFloor: newFloor,
+      locationName: data.location_name || '',
+      buildingName: data.building_name || data.location_name || '',
+      deliveryFloor: data.delivery_floor || '',
     };
     setCurrentUser(updated);
     await AsyncStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(updated));
+    return { ok: true };
+  };
 
-    if (isSupabaseConfigured()) {
-      await supabase
-        .from('profiles')
-        .update({ delivery_floor: newFloor })
-        .eq('id', currentUser.id);
-    }
+  const updateDropoffFloor = async (newFloor: string) => {
+    if (!currentUser) return;
+    await updateDeliveryPoint(currentUser.locationName, newFloor);
   };
 
   const updateUserProfile = async (updates: Partial<UserProfile>) => {
@@ -876,9 +895,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const dbUpdates: Record<string, any> = {};
       if (updates.fullName !== undefined) dbUpdates.full_name = updates.fullName;
       if (updates.phoneNumber !== undefined) dbUpdates.phone_number = updates.phoneNumber;
-      if (updates.deliveryFloor !== undefined) dbUpdates.delivery_floor = updates.deliveryFloor;
-      if (updates.locationName !== undefined) dbUpdates.location_name = updates.locationName;
-      if (updates.buildingName !== undefined) dbUpdates.building_name = updates.buildingName;
+      // Site and floor go through updateDeliveryPoint, which reports what the database accepted.
 
       if (Object.keys(dbUpdates).length > 0) {
         await supabase.from('profiles').update(dbUpdates).eq('id', currentUser.id);
@@ -1084,6 +1101,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         signInWithPassword,
         signInWithSocial,
         updateDropoffFloor,
+        updateDeliveryPoint,
         updateUserProfile,
         forgotPassword,
         verifyRecoveryOtp,

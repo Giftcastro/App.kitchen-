@@ -34,7 +34,7 @@ import { COMPANY, COMPANY_ADDRESS_ONE_LINE, VAT_RATE, vatIncluded } from '../con
 import { orderDiscountLines } from '../utils/mealDiscounts';
 import { OrderHistoryItem, CartItem } from '../types';
 import { describeOptions } from '../utils/menuOptions';
-import { shelfLifeDays } from '../utils/shelfLife';
+import { eatByIso, isMadeAhead, productionIso } from '../utils/shelfLife';
 
 export interface AdminActiveOrderRow {
   order: OrderHistoryItem;
@@ -57,6 +57,8 @@ export interface PrepSummaryItem {
   totalQuantity: number;
   allergyCount: number;
   specialNotes: PrepSummarySpecialNote[];
+  /** When to make it and its EAT BY, e.g. "MAKE DAY BEFORE Mon 30 Nov  ·  EAT BY 06/12/2026". */
+  productionNote: string;
 }
 
 export interface FlatMealRecord {
@@ -205,11 +207,24 @@ export function formatSlashDate(iso?: string): string {
   return `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}`;
 }
 
-/** The EAT BY date: production day plus the category's shelf life (see utils/shelfLife). */
+function localIso(d: Date): string {
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+/** The EAT BY date: the delivery day plus the category's shelf life (see utils/shelfLife). */
 export function formatEatBySlashDate(iso: string | undefined, category?: string, menuType?: string): string {
-  const d = parseIsoDate(iso);
-  d.setDate(d.getDate() + shelfLifeDays(category, menuType));
-  return `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}`;
+  return formatSlashDate(eatByIso(localIso(parseIsoDate(iso)), category, menuType));
+}
+
+/**
+ * When to make a category for a delivery day, and its EAT BY, for the cook sheet. Made-ahead
+ * categories (hot meals, vegan) are produced the working day before delivery.
+ */
+export function categoryProductionNote(deliveryIso: string | undefined, category?: string, menuType?: string): string {
+  const delivery = localIso(parseIsoDate(deliveryIso));
+  const made = productionIso(delivery, category, menuType);
+  const when = isMadeAhead(category, menuType) ? `MAKE DAY BEFORE ${formatShortDayDate(made).slice(0, 10)}` : 'MAKE ON DELIVERY DAY';
+  return `${when}  ·  EAT BY ${formatEatBySlashDate(delivery, category, menuType)}`;
 }
 
 export function formatShortDayDate(iso?: string): string {
@@ -255,21 +270,31 @@ function normalizeCategoryDisplay(rawCat?: string, menuType?: string): { title: 
   return { title, upper };
 }
 
-function normalizeAddress(companyName: string, locationName?: string, deliveryFloor?: string): string {
+/**
+ * The street address a meal goes to. Orders placed from v29 carry the address the database
+ * recorded for their site. Older orders fall back to the client's known addresses
+ * (client list, 28 Nov 2026), matched by company and site name.
+ */
+export function deliveryAddressFor(
+  companyName: string,
+  locationName?: string,
+  deliveryFloor?: string,
+  recordedAddress?: string
+): string {
+  if (recordedAddress && recordedAddress.trim()) return recordedAddress.trim();
   const loc = (locationName || '').trim();
-  if (loc && !loc.toLowerCase().startsWith(companyName.toLowerCase())) {
-    return loc;
+  const lower = `${companyName} ${loc}`.toLowerCase();
+  if (lower.includes('betway')) {
+    return /\b(pta|pretoria)\b|garsfontein|raging river/.test(lower)
+      ? 'Raging River Office Park, Block 3 Summit Place, 221 Garsfontein Road, Pretoria'
+      : '34 Melrose Boulevard, Melrose Arch';
   }
-  if (loc.includes('•')) {
-    return loc.split('•').slice(1).join('•').trim();
-  }
-  const lower = companyName.toLowerCase();
-  if (lower.includes('ecogra')) return '160 Jan Smuts Ave, Rosebank, Johannesburg';
-  if (lower.includes('rcl')) return '15 Railey Road, Bedfordview, Johannesburg';
-  if (lower.includes('tata')) return '39 Ferguson Road, Illovo, Johannesburg';
-  if (lower.includes('betway')) return '34 Melrose Blvd, Melrose Arch, Johannesburg';
-  if (lower.includes('intellect')) return '11 Alice Lane, Sandhurst, Building 1';
-  return loc || deliveryFloor || 'Corporate Office Park, Johannesburg';
+  if (lower.includes('ecogra')) return 'North Tower, 160 Jan Smuts Avenue, Rosebank';
+  if (lower.includes('tata')) return 'TATA House, 39 Ferguson Road, Illovo';
+  if (lower.includes('rcl')) return '15E Riley Road, Riley Road Office Park, Bedfordview';
+  if (loc && !loc.toLowerCase().startsWith(companyName.toLowerCase())) return loc;
+  if (loc.includes('•')) return loc.split('•').slice(1).join('•').trim();
+  return loc || deliveryFloor || 'Address on file';
 }
 
 function normalizeOrderInvNumber(order: OrderHistoryItem, seqIdx: number): string {
@@ -308,7 +333,7 @@ export function buildFlatMealRecords(rows: AdminActiveOrderRow[]): FlatMealRecor
   rows.forEach((r, orderIdx) => {
     const company = (r.companyName || r.order.companyName || 'Corporate Partner').trim();
     const companyUpper = company.toUpperCase();
-    const companyAddress = normalizeAddress(company, r.locationName || r.order.companyLocation, r.order.deliveryFloor);
+    const companyAddress = deliveryAddressFor(company, r.locationName || r.order.companyLocation, r.order.deliveryFloor, r.order.deliveryAddress);
     const dropoffPoint = r.order.deliveryFloor || 'Reception desk';
     const recipientName = cleanPersonName(r.order.customerName || r.customerName);
     const customerEmail = extractEmail(r.customerName, r.order.customerEmail);
@@ -325,7 +350,7 @@ export function buildFlatMealRecords(rows: AdminActiveOrderRow[]): FlatMealRecor
         item.menuItem.menuType
       );
       const meal = formatMealTitle(item);
-      // Meals are produced for their delivery day, so shelf life counts from that day.
+      // EAT BY counts from the delivery day, whichever day the meal is produced (utils/shelfLife).
       const eatByDateSlash = formatEatBySlashDate(deliveryDateIso, item.menuItem.categoryName, item.menuItem.menuType);
       const rawNote = item.allergyNotes?.trim() || null;
       const allergyFlag = isAllergyNote(rawNote);
@@ -359,10 +384,11 @@ export function buildFlatMealRecords(rows: AdminActiveOrderRow[]): FlatMealRecor
     }
   });
 
-  // Group by company (preserving first-seen company order)
+  // Group by company and site address (first-seen order): each site is its own drop, so a
+  // company with two sites (Betway JHB and PTA) gets separate notes and sticker counts.
   const companyMap = new Map<string, typeof rawList>();
   for (const item of rawList) {
-    const key = item.companyUpper;
+    const key = `${item.companyUpper}|${item.companyAddress}`;
     const list = companyMap.get(key) || [];
     list.push(item);
     companyMap.set(key, list);
@@ -411,6 +437,11 @@ export function buildPrepSummary(orders: AdminActiveOrderRow[]): PrepSummaryItem
         totalQuantity: 0,
         allergyCount: 0,
         specialNotes: [],
+        productionNote: categoryProductionNote(
+          rec.deliveryDateIso,
+          rec.cartItem.menuItem.categoryName,
+          rec.cartItem.menuItem.menuType
+        ),
       };
       map.set(key, entry);
     }
@@ -446,7 +477,7 @@ export function renderInvoicePageToPdf(pdf: PdfWriter, row: AdminActiveOrderRow,
   const customerName = cleanPersonName(o.customerName || row.customerName);
   const customerEmail = extractEmail(row.customerName, o.customerEmail) || '';
   const companyName = row.companyName || o.companyName || 'Corporate Partner';
-  const address = normalizeAddress(companyName, row.locationName || o.companyLocation, o.deliveryFloor);
+  const address = deliveryAddressFor(companyName, row.locationName || o.companyLocation, o.deliveryFloor, o.deliveryAddress);
   const dropoff = o.deliveryFloor || 'Corporate Reception Pantry';
   const statusText = o.status === 'cancelled' ? 'CANCELLED' : 'PAID';
 
@@ -642,10 +673,12 @@ export class KitchenExports {
     return `${date}_${company}`;
   }
 
+  /** One group per company site. A company with several sites in the batch is named with its site. */
   private groupByCompany(): { company: string; companyUpper: string; address: string; records: FlatMealRecord[] }[] {
     const map = new Map<string, { company: string; companyUpper: string; address: string; records: FlatMealRecord[] }>();
     for (const r of this.flatRecords) {
-      let group = map.get(r.companyUpper);
+      const key = `${r.companyUpper}|${r.companyAddress}`;
+      let group = map.get(key);
       if (!group) {
         group = {
           company: r.company,
@@ -653,11 +686,19 @@ export class KitchenExports {
           address: r.companyAddress,
           records: [],
         };
-        map.set(r.companyUpper, group);
+        map.set(key, group);
       }
       group.records.push(r);
     }
-    return [...map.values()];
+    const groups = [...map.values()];
+    for (const g of groups) {
+      if (groups.filter((x) => x.companyUpper === g.companyUpper).length > 1) {
+        const site = (g.records[0]?.order.companyLocation || '').split('•')[0].trim();
+        const label = site && site.toUpperCase() !== g.companyUpper ? site : g.address;
+        g.companyUpper = `${g.companyUpper} - ${label.toUpperCase()}`;
+      }
+    }
+    return groups;
   }
 
   // ════════════════════════════════════════════════════════════════════════
@@ -814,7 +855,7 @@ export class KitchenExports {
             style: XLSX_STYLE.GREY_BAR,
           },
           { value: catUpper, style: XLSX_STYLE.GREY_BAR },
-          { value: null, style: XLSX_STYLE.GREY_BAR },
+          { value: items[0]?.productionNote || null, style: XLSX_STYLE.GREY_BAR },
         ],
         XLSX_STYLE.GREY_BAR,
         22
@@ -1336,6 +1377,9 @@ export class KitchenExports {
       pdf.fillRect(leftX, curY, contentW, 20, PDF_COLORS.greyFill);
       pdf.rightTextAt(leftX + 50, curY + 14, String(catTotal), 10.5, 'Bold', PDF_COLORS.black);
       pdf.textAt(leftX + 60, curY + 14, catUpper, 10.5, 'Bold', PDF_COLORS.black);
+      if (items[0]?.productionNote) {
+        pdf.textAt(leftX + 280, curY + 14, items[0].productionNote, 8.5, 'Bold', PDF_COLORS.darkGrey);
+      }
       curY += 20;
 
       for (const dish of items) {

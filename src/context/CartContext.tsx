@@ -474,6 +474,15 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
           if (freshCorps.length > 0) setCorporateAccounts(freshCorps);
         }
       )
+      // Sites and floors an admin changes reach customers' pickers straight away (v29).
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'delivery_locations' }, async () => {
+        const freshCorps = await fetchCorporateAccountsFromDb();
+        if (freshCorps.length > 0) setCorporateAccounts(freshCorps);
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'dropoff_floors' }, async () => {
+        const freshCorps = await fetchCorporateAccountsFromDb();
+        if (freshCorps.length > 0) setCorporateAccounts(freshCorps);
+      })
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'broadcast_messages' },
@@ -1066,7 +1075,6 @@ const mustSave = async (saving: Promise<boolean>, what: string) => {
         mealSubsidyAmount: updates.mealSubsidyAmount,
         deliveryFeeMode: updates.deliveryFeeMode,
         flatFeeAmount: updates.flatFeeAmount,
-        locations: updates.locations,
       }),
       'The company'
     );

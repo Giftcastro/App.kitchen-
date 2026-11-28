@@ -16,6 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import { useTheme } from '../theme/ThemeContext';
+import { customerSite, siteDefaultDropoff, siteLabel } from '../utils/deliverySites';
 import { typography } from '../theme';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
@@ -111,7 +112,8 @@ export const AuthScreen: React.FC = () => {
   const [showRegPassword, setShowRegPassword] = useState<boolean>(false);
   const [selectedCompany, setSelectedCompany] = useState<CorporateAccount | undefined>(availableCompanies[0]);
   const [selectedLocation, setSelectedLocation] = useState<string>(availableCompanies[0]?.locations[0] || '');
-  const [deliveryFloor] = useState<string>('');
+  // Chosen from the company's own sites and floors only; the database checks both (v29).
+  const [deliveryFloor, setDeliveryFloor] = useState<string>('');
   const [phoneNumber, setPhoneNumber] = useState<string>('');
 
   // Staff invitation from the link that opened the app, or pasted at the details step.
@@ -198,7 +200,9 @@ export const AuthScreen: React.FC = () => {
       const match = corporateAccounts.find((c) => c.id === selectedCompany?.id);
       if (!match) {
         setSelectedCompany(corporateAccounts[0]);
-        setSelectedLocation(corporateAccounts[0].locations[0] || '');
+        const first = corporateAccounts[0].sites?.[0];
+        setSelectedLocation(first ? first.locationName : corporateAccounts[0].locations[0] || '');
+        setDeliveryFloor(first ? siteDefaultDropoff(first) : '');
       }
     }
   }, [corporateAccounts]);
@@ -1236,7 +1240,9 @@ export const AuthScreen: React.FC = () => {
                           key={company.id}
                           onPress={() => {
                             setSelectedCompany(company);
-                            setSelectedLocation(company.locations[0]);
+                            const first = company.sites?.[0];
+                            setSelectedLocation(first ? first.locationName : company.locations[0]);
+                            setDeliveryFloor(first ? siteDefaultDropoff(first) : '');
                           }}
                           activeOpacity={0.8}
                           style={[
@@ -1255,13 +1261,87 @@ export const AuthScreen: React.FC = () => {
                           <View style={{ marginLeft: 10, flex: 1 }}>
                             <Text style={[styles.companyOptionTitle, { color: theme.textPrimary }]}>{company.companyName}</Text>
                             <Text style={[styles.companyOptionSubtitle, { color: theme.textSecondary }]} numberOfLines={1}>
-                              {company.locations[0]}
+                              {company.sites && company.sites.length > 1
+                                ? `${company.sites.length} sites`
+                                : company.sites?.[0]?.streetAddress || company.locations[0]}
                             </Text>
                           </View>
                         </TouchableOpacity>
                       );
                     })}
                   </View>
+
+                  {/* Site and floor, when the company has a choice */}
+                  {selectedCompany && (selectedCompany.sites || []).length > 1 && (
+                    <View style={styles.inputGroup}>
+                      <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Your site *</Text>
+                      {(selectedCompany.sites || []).map((site) => {
+                        const isSelected = selectedLocation === site.locationName;
+                        return (
+                          <TouchableOpacity
+                            key={site.id}
+                            testID={`signup-site-${site.locationName}`}
+                            onPress={() => {
+                              setSelectedLocation(site.locationName);
+                              setDeliveryFloor(siteDefaultDropoff(site));
+                            }}
+                            activeOpacity={0.8}
+                            style={[
+                              styles.companyOptionCard,
+                              {
+                                backgroundColor: isSelected ? theme.primaryMuted : theme.surfaceElevated,
+                                borderColor: isSelected ? theme.primary : theme.surfaceBorder,
+                              },
+                            ]}
+                          >
+                            <Ionicons
+                              name={isSelected ? 'radio-button-on' : 'radio-button-off'}
+                              size={18}
+                              color={isSelected ? theme.primary : theme.textMuted}
+                            />
+                            <View style={{ marginLeft: 10, flex: 1 }}>
+                              <Text style={[styles.companyOptionTitle, { color: theme.textPrimary }]}>{siteLabel(site)}</Text>
+                              <Text style={[styles.companyOptionSubtitle, { color: theme.textSecondary }]}>{site.streetAddress}</Text>
+                            </View>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  )}
+                  {(() => {
+                    const site = customerSite(selectedCompany || undefined, selectedLocation);
+                    if (!site || site.floors.length < 2) return null;
+                    return (
+                      <View style={styles.inputGroup}>
+                        <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>Your floor *</Text>
+                        {site.floors.map((floor) => {
+                          const isSelected = deliveryFloor === floor;
+                          return (
+                            <TouchableOpacity
+                              key={floor}
+                              testID={`signup-floor-${floor}`}
+                              onPress={() => setDeliveryFloor(floor)}
+                              activeOpacity={0.8}
+                              style={[
+                                styles.companyOptionCard,
+                                {
+                                  backgroundColor: isSelected ? theme.primaryMuted : theme.surfaceElevated,
+                                  borderColor: isSelected ? theme.primary : theme.surfaceBorder,
+                                },
+                              ]}
+                            >
+                              <Ionicons
+                                name={isSelected ? 'radio-button-on' : 'radio-button-off'}
+                                size={18}
+                                color={isSelected ? theme.primary : theme.textMuted}
+                              />
+                              <Text style={[styles.companyOptionTitle, { color: theme.textPrimary, marginLeft: 10 }]}>{floor}</Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                    );
+                  })()}
 
                   {/* Prominent Warning Callout */}
                   <View style={[styles.dropoffNoticeCard, { backgroundColor: theme.goldWarningSurface, borderColor: theme.goldWarningBorder }]}>
@@ -1271,7 +1351,7 @@ export const AuthScreen: React.FC = () => {
                         Binding Delivery Location
                       </Text>
                       <Text style={[styles.dropoffNoticeBody, { color: theme.textSecondary }]}>
-                        Orders are delivered exclusively to your company's designated drop-off station. This cannot be modified after registration.
+                        Orders are delivered only to your company's sites. Your company cannot be changed after registration; you can switch to another of its sites or floors later in Profile.
                       </Text>
                     </View>
                   </View>

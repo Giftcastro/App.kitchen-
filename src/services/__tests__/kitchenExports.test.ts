@@ -1,6 +1,8 @@
 import {
   buildFlatMealRecords,
   buildPrepSummary,
+  categoryProductionNote,
+  deliveryAddressFor,
   renderInvoicePageToPdf,
   AdminActiveOrderRow,
 } from '../kitchenExports';
@@ -157,8 +159,8 @@ describe('YKC Kitchen Exports & Document Engine', () => {
     expect(records[2].allergyYesNo).toBe('No');
     expect(records[2].notes).toBe('Extra spicy');
     expect(records[2].deliveryDateSlash).toBe('31/08/2026');
-    // Indian curry is a hot meal: 6 days from production.
-    expect(records[2].eatByDateSlash).toBe('06/09/2026');
+    // Indian curry is a made-ahead hot meal: EAT BY is 5 days after delivery.
+    expect(records[2].eatByDateSlash).toBe('05/09/2026');
   });
 
   it('builds prep summary with allergy counts and special notes', () => {
@@ -222,5 +224,40 @@ describe('YKC Kitchen Exports & Document Engine', () => {
     expect(content).toContain('DELIVERED TO');
     expect(content).toContain('Gerhard Visser');
     expect(content).toContain('iwantykc@csggroup.co.za');
+  });
+
+  it('prints the address the database recorded on the order', () => {
+    expect(deliveryAddressFor('Betway', 'Betway JHB', '1st Floor Delivery', 'Recorded address')).toBe('Recorded address');
+  });
+
+  it('falls back to the real client addresses for older orders, by site', () => {
+    expect(deliveryAddressFor('Betway', 'Betway PTA')).toBe(
+      'Raging River Office Park, Block 3 Summit Place, 221 Garsfontein Road, Pretoria'
+    );
+    expect(deliveryAddressFor('Betway', 'Betway JHB')).toBe('34 Melrose Boulevard, Melrose Arch');
+    expect(deliveryAddressFor('eCOGRA', 'eCOGRA Rosebank')).toBe('North Tower, 160 Jan Smuts Avenue, Rosebank');
+    expect(deliveryAddressFor('TATA', 'TATA Illovo')).toBe('TATA House, 39 Ferguson Road, Illovo');
+    expect(deliveryAddressFor('RCL Foods', 'RCL Bedfordview')).toBe('15E Riley Road, Riley Road Office Park, Bedfordview');
+  });
+
+  it('keeps each Betway site on its own delivery group and sticker count', () => {
+    const order = (id: string, site: string, address: string): AdminActiveOrderRow => ({
+      order: createSampleOrder({ id, orderNumber: id, companyName: 'Betway', companyLocation: site, deliveryAddress: address }),
+      companyName: 'Betway',
+      locationName: site,
+      customerName: 'Sam',
+      deliveryDateLabel: '31/08/2026',
+    });
+    const records = buildFlatMealRecords([order('A', 'Betway JHB', 'JHB street'), order('B', 'Betway PTA', 'PTA street')]);
+    expect(records.map((r) => [r.companyAddress, r.sticker])).toEqual([
+      ['JHB street', '1 of 1'],
+      ['PTA street', '1 of 1'],
+    ]);
+  });
+
+  it('tells the cook sheet when to make each category', () => {
+    // Tuesday 1 Dec 2026 delivery
+    expect(categoryProductionNote('2026-12-01', 'STIR FRY')).toBe('MAKE DAY BEFORE Mon 30 Nov  ·  EAT BY 06/12/2026');
+    expect(categoryProductionNote('2026-12-01', 'SANDWICHES')).toBe('MAKE ON DELIVERY DAY  ·  EAT BY 03/12/2026');
   });
 });

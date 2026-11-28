@@ -15,7 +15,9 @@ import {
   BroadcastNotification,
   EmailRoutingDirectory,
   PersonalDiscount,
+  DeliverySite,
 } from '../types';
+import { mapDbSites, siteLabel } from '../utils/deliverySites';
 
 /**
  * Service to interface directly with live Supabase PostgreSQL tables
@@ -129,6 +131,7 @@ function mapDbOrderToHistoryItem(ord: any, profile?: any): OrderHistoryItem {
     deliverySlot: 'Lunchtime delivery',
     deliveryFloor: ord.delivery_floor || profile?.delivery_floor || '',
     companyLocation: location,
+    deliveryAddress: ord.delivery_address || undefined,
     items: (ord.order_items || []).map((item: any) => {
       const dishName = item.dish_name || 'Standard Dish';
       const lowerDish = dishName.toLowerCase();
@@ -640,13 +643,7 @@ export async function fetchCorporateAccountsFromDb(): Promise<CorporateAccount[]
     .select(`
       *,
       company_domains (domain),
-      delivery_locations (
-        id,
-        location_name,
-        building_name,
-        street_address,
-        dropoff_floors (floor_label)
-      ),
+      delivery_locations (*, dropoff_floors (*)),
       profiles (id, role)
     `)
     .order('created_at', { ascending: true });
@@ -666,16 +663,11 @@ export async function fetchCorporateAccountsFromDb(): Promise<CorporateAccount[]
 
   return rows.map((comp: any) => {
     const domains = (comp.company_domains || []).map((d: any) => d.domain).filter(Boolean);
+    const sites = mapDbSites(comp.delivery_locations);
     const locations: string[] = [];
-    (comp.delivery_locations || []).forEach((loc: any) => {
-      const hasDistinctBuilding =
-        loc.building_name &&
-        loc.building_name !== 'Main Campus' &&
-        !loc.location_name?.includes(loc.building_name);
-      const locLabel = loc.location_name + (hasDistinctBuilding ? ` • ${loc.building_name}` : '');
-      if (locLabel && !locations.includes(locLabel)) {
-        locations.push(locLabel);
-      }
+    sites.forEach((site) => {
+      const label = siteLabel(site);
+      if (label && !locations.includes(label)) locations.push(label);
     });
 
     const discountVal = parseFloat(comp.discount_value || '0');
@@ -690,6 +682,7 @@ export async function fetchCorporateAccountsFromDb(): Promise<CorporateAccount[]
       domains,
       activeUsersCount: realUserCount,
       locations: locations.length > 0 ? locations : comp.street_address ? [comp.street_address] : [],
+      sites,
       distanceKm: parseFloat(comp.distance_km || '8.0'),
       discountType: comp.discount_type || 'percentage',
       discountValue: discountVal,
@@ -844,11 +837,7 @@ export async function fetchAdminUsersFromDb(): Promise<DbManagedUser[]> {
   }));
 }
 
-export interface CompanySite {
-  id: string;
-  locationName: string;
-  buildingName: string;
-}
+export type CompanySite = Pick<DeliverySite, 'id' | 'locationName' | 'buildingName'>;
 
 /** A company's delivery sites, with their ids. For moving a customer. */
 export async function adminFetchCompanySitesFromDb(companyId: string): Promise<CompanySite[]> {
@@ -1191,67 +1180,55 @@ export async function adminAddCompanyToDb(
   return companyId;
 }
 
-export async function adminSyncCompanyLocationsInDb(
-  companyId: string,
-  locations: string[]
-): Promise<boolean> {
-  if (!isSupabaseConfigured() || !companyId) return false;
+/** One site as admin_save_company_sites takes it. No id: a new site. */
+export interface SiteInput {
+  id?: string;
+  locationName: string;
+  buildingName: string;
+  streetAddress: string;
+  city?: string;
+  floors: string[];
+}
 
-  const cleanLocations = locations.map((l) => l.trim()).filter(Boolean);
-  if (cleanLocations.length === 0) return false;
+export interface SaveSitesResult {
+  ok: boolean;
+  /** The database's reason when the save was refused. */
+  error?: string;
+  /** Customers moved because their site was removed. */
+  customersMoved?: number;
+}
 
-  // Sites are matched by the label admins see, so unchanged sites keep their building and floors.
-  const { data: existing, error: readErr } = await supabase
-    .from('delivery_locations')
-    .select('id, location_name, building_name')
-    .eq('company_id', companyId);
-  if (readErr) return false;
+/**
+ * Saves a company's whole set of sites and floors in one step (migration v29). Sites left out
+ * are removed and their customers move to the first site; customers on a removed floor move
+ * to the site's first floor. The database checks the caller is an admin.
+ */
+export async function adminSaveCompanySitesInDb(companyId: string, sites: SiteInput[]): Promise<SaveSitesResult> {
+  if (!isSupabaseConfigured() || !companyId) return { ok: false, error: 'The database is not connected.' };
+  const { data, error } = await supabase.rpc('admin_save_company_sites', {
+    p_company: companyId,
+    p_sites: sites.map((s) => ({
+      id: s.id || null,
+      locationName: s.locationName,
+      buildingName: s.buildingName,
+      streetAddress: s.streetAddress,
+      city: s.city || null,
+      floors: s.floors,
+    })),
+  });
+  if (error) return { ok: false, error: error.message || 'The sites could not be saved.' };
+  return { ok: true, customersMoved: Number((data as any)?.customersMoved ?? 0) };
+}
 
-  const labelsOf = (l: any) => [l.location_name, `${l.location_name} • ${l.building_name}`];
-  const kept = (existing || []).filter((l: any) => labelsOf(l).some((x) => cleanLocations.includes(x)));
-  const removed = (existing || []).filter((l: any) => !kept.includes(l));
-  const added = cleanLocations.filter((name) => !kept.some((l: any) => labelsOf(l).includes(name)));
-
-  if (added.length > 0) {
-    const { data: inserted, error } = await supabase
-      .from('delivery_locations')
-      .insert(
-        added.map((name) => ({
-          company_id: companyId,
-          location_name: name,
-          building_name: name,
-          street_address: name,
-          city: 'Johannesburg',
-          postal_code: '2196',
-        }))
-      )
-      .select('id, location_name');
-
-    if (error || !inserted) {
-      console.warn('Error adding company delivery locations in Supabase:', error);
-      return false;
-    }
-
-    const { error: floorErr } = await supabase.from('dropoff_floors').insert(
-      inserted.map((l: any) => ({
-        location_id: l.id,
-        floor_label: l.location_name,
-        description: 'Designated corporate delivery point',
-        is_default: true,
-      }))
-    );
-    if (floorErr) return false;
-  }
-
-  if (removed.length > 0) {
-    const { error } = await supabase
-      .from('delivery_locations')
-      .delete()
-      .in('id', removed.map((l: any) => l.id));
-    if (error) return false;
-  }
-
-  return true;
+/** First sites of a new company, from the addresses typed when adding it. */
+export async function adminSyncCompanyLocationsInDb(companyId: string, locations: string[]): Promise<boolean> {
+  const clean = locations.map((l) => l.trim()).filter(Boolean);
+  if (clean.length === 0) return false;
+  const result = await adminSaveCompanySitesInDb(
+    companyId,
+    clean.map((address) => ({ locationName: address, buildingName: address, streetAddress: address, floors: [] }))
+  );
+  return result.ok;
 }
 
 export async function adminUpdateCompanyInDb(
@@ -1265,21 +1242,15 @@ export async function adminUpdateCompanyInDb(
     mealSubsidyAmount?: number;
     deliveryFeeMode?: 'free' | 'flat' | 'distance';
     flatFeeAmount?: number;
-    locations?: string[];
   }
 ): Promise<boolean> {
   if (!isSupabaseConfigured() || !companyId) return false;
-
-  if (updates.locations && updates.locations.length > 0) {
-    if (!(await adminSyncCompanyLocationsInDb(companyId, updates.locations))) return false;
-  }
 
   const baseUpdates: Record<string, any> = { updated_at: new Date().toISOString() };
   if (updates.distanceKm !== undefined) baseUpdates.distance_km = updates.distanceKm;
   if (updates.discountType !== undefined) baseUpdates.discount_type = updates.discountType;
   if (updates.discountValue !== undefined) baseUpdates.discount_value = updates.discountValue;
   if (updates.isActive !== undefined) baseUpdates.is_active = updates.isActive;
-  if (updates.locations && updates.locations[0]) baseUpdates.street_address = updates.locations[0];
 
   const extendedUpdates: Record<string, any> = { ...baseUpdates };
   if (updates.billingEmail !== undefined) extendedUpdates.billing_email = updates.billingEmail;

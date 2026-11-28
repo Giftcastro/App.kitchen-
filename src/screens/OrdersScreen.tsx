@@ -425,6 +425,12 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onNavigateToMenu, fo
                         <Text style={[styles.detailLabel, { color: theme.textSecondary }]}>Location</Text>
                         <Text style={[styles.detailValue, { color: theme.textPrimary }]}>{order.companyLocation}</Text>
                       </View>
+                      {!!order.deliveryAddress && (
+                        <View style={styles.detailRow}>
+                          <Text style={[styles.detailLabel, { color: theme.textSecondary }]}>Address</Text>
+                          <Text style={[styles.detailValue, { color: theme.textPrimary }]}>{order.deliveryAddress}</Text>
+                        </View>
+                      )}
                     </View>
 
                     {/* Line Items List */}

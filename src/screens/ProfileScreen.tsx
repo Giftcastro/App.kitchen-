@@ -13,7 +13,8 @@ import { useTheme } from '../theme/ThemeContext';
 import { typography } from '../theme';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
-import { FloorPickerModal } from '../components/FloorPickerModal';
+import { DeliveryPointPickerModal } from '../components/DeliveryPointPickerModal';
+import { customerSite, hasDeliveryChoice, siteDefaultDropoff, siteLabel } from '../utils/deliverySites';
 import { ProfileAvatar } from '../components/ProfileAvatar';
 import { pickAndUploadAvatar, removeAvatar } from '../services/avatars';
 import { customerBenefits, shortDiscount } from '../utils/mealDiscounts';
@@ -35,7 +36,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onOpenHelp,
 }) => {
   const { theme } = useTheme();
-  const { currentUser, updateDropoffFloor, updateUserProfile, signOut } = useAuth();
+  const { currentUser, updateDeliveryPoint, updateUserProfile, signOut } = useAuth();
   const { corporateAccounts, unreadBroadcastCount, personalDiscount, previewCompanyId, setPreviewCompanyId } = useCart();
 
   const isAdminOrStaff = currentUser?.role === 'admin' || currentUser?.role === 'chef';
@@ -59,13 +60,17 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       ) || corporateAccounts[0];
   const previewCompany = isAdminOrStaff ? corporateAccounts.find((c) => c.id === previewCompanyId) : undefined;
   const companyLabel = isAdminOrStaff ? COMPANY.legalName : customerCompany?.companyName || currentUser?.companyName || 'Corporate Partner';
+  // The customer's site with its full street address, exactly as admins set it.
+  const mySite = isAdminOrStaff ? undefined : customerSite(customerCompany, currentUser?.locationName);
   const locationLabel = isAdminOrStaff
     ? COMPANY_ADDRESS_ONE_LINE
+    : mySite
+    ? `${siteLabel(mySite)}\n${mySite.streetAddress}`
     : currentUser?.locationName || customerCompany?.locations[0] || currentUser?.buildingName || '';
+  const canChangeDeliveryPoint = hasDeliveryChoice(customerCompany);
   // Only the meal benefits that apply; none at all when there are none. Staff see those of
   // the company they are previewing, as its customers would.
   const benefits = isAdminOrStaff ? customerBenefits(previewCompany, null) : customerBenefits(customerCompany, personalDiscount);
-  const availableFloors = customerCompany?.locations || [];
 
   // Profile photo: upload, replace or remove
   const [isSavingPhoto, setIsSavingPhoto] = useState<boolean>(false);
@@ -284,16 +289,19 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               <View style={{ marginLeft: 10, flex: 1, minWidth: 0 }}>
                 <Text style={[styles.fieldLabel, { color: theme.textSecondary }]}>Pantry / Floor Drop-off Point</Text>
                 <Text style={[styles.fieldValue, { color: theme.textPrimary }]}>
-                  {currentUser?.deliveryFloor || customerCompany?.locations[0] || 'Not set'}
+                  {currentUser?.deliveryFloor || (mySite ? siteDefaultDropoff(mySite) : '') || 'Not set'}
                 </Text>
               </View>
             </View>
-            <TouchableOpacity
-              onPress={() => setIsFloorPickerOpen(true)}
-              style={[styles.smallActionBtn, { backgroundColor: theme.chipBg }]}
-            >
-              <Text style={[styles.smallActionBtnText, { color: theme.textPrimary }]}>Change</Text>
-            </TouchableOpacity>
+            {canChangeDeliveryPoint && (
+              <TouchableOpacity
+                onPress={() => setIsFloorPickerOpen(true)}
+                style={[styles.smallActionBtn, { backgroundColor: theme.chipBg }]}
+                testID="profile-change-delivery-point"
+              >
+                <Text style={[styles.smallActionBtnText, { color: theme.textPrimary }]}>Change</Text>
+              </TouchableOpacity>
+            )}
           </View>
           )}
         </View>
@@ -398,15 +406,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         </View>
       </Modal>
 
-      {/* Floor Picker Modal */}
-      <FloorPickerModal
+      {/* Site and floor picker: choices come from the company's record only */}
+      <DeliveryPointPickerModal
         visible={isFloorPickerOpen}
-        selectedFloor={currentUser?.deliveryFloor || 'Floor 3 (Reception Pantry)'}
-        availableFloors={availableFloors}
-        onSelectFloor={async (floor) => {
-          await updateDropoffFloor(floor);
-          setIsFloorPickerOpen(false);
-        }}
+        company={customerCompany}
+        currentLocationName={currentUser?.locationName}
+        currentFloor={currentUser?.deliveryFloor}
+        onSave={updateDeliveryPoint}
         onClose={() => setIsFloorPickerOpen(false)}
       />
 

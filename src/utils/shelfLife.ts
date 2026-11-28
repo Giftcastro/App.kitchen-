@@ -1,52 +1,105 @@
+import { getSouthAfricanHoliday } from '../data/holidays';
+
 /**
- * How long each kind of meal keeps, counted from its production day (agreed with the
- * kitchen, November 2026):
- *   - hot meals: 6 days
- *   - burgers and hot dogs: 2 days
- *   - sandwiches, wraps, salads and poke bowls: 3 days
- * A category that matches none of the lists gets the shortest life (2 days), so a new
- * cold category can never be labelled with a hot meal's 6 days by mistake. Add it to
- * the right list instead.
+ * Production and expiry ("EAT BY") dates per category, as set by the kitchen (client table,
+ * 28 November 2026). Both are counted from the DELIVERY date:
+ *
+ *   Category                                   Produced             Expires (EAT BY)
+ *   Salad Bar, Poke Bowl, Wraps, Sandwiches    delivery day         delivery + 2 days
+ *   Ramen Bowls                                delivery day         delivery + 2 days
+ *   Burgers, Hot Dogs, Sides & Sauces          delivery day         delivery + 1 day
+ *   Stir-Fry, Ciao Italy, Fitness Meals,       day before delivery  delivery + 5 days
+ *   Chef's Choice, Vegan Meals (hot and cold)
+ *
+ * Not on the client's table, treated as made-ahead hot meals until the kitchen says
+ * otherwise: From the Ocean, Pork Specialities, Soups, Chef's Specialities, curries.
+ *
+ * A category that matches nothing gets the safest rule: made on the delivery day and eaten
+ * by the next day. Add a new category to the right list instead of relying on that.
+ *
+ * "Day before delivery" is the previous working day (weekends and SA public holidays are
+ * skipped), so a Monday delivery is produced on the Friday.
  */
-export const SHELF_LIFE_DAYS = { hot: 6, burgerHotDog: 2, cold: 3, unknown: 2 } as const;
+export interface ShelfLifeRule {
+  /** Working days before delivery that the meal is produced (0 = on the delivery day). */
+  producedWorkingDaysBefore: 0 | 1;
+  /** Calendar days after delivery that the meal must be eaten by. */
+  eatWithinDaysOfDelivery: number;
+}
 
-export type ShelfLifeGroup = keyof typeof SHELF_LIFE_DAYS;
+export const SHELF_LIFE_RULES = {
+  madeAhead: { producedWorkingDaysBefore: 1, eatWithinDaysOfDelivery: 5 },
+  fresh: { producedWorkingDaysBefore: 0, eatWithinDaysOfDelivery: 2 },
+  grill: { producedWorkingDaysBefore: 0, eatWithinDaysOfDelivery: 1 },
+  unknown: { producedWorkingDaysBefore: 0, eatWithinDaysOfDelivery: 1 },
+} as const satisfies Record<string, ShelfLifeRule>;
 
-const BURGER_HOT_DOG = ['BURGER', 'HOT DOG'];
-const COLD = ['SANDWICH', 'WRAP', 'SALAD', 'POKE'];
-const HOT = [
-  'CYCLE',
-  'CHEF',
-  'CIAO ITALY',
-  'FITNESS',
-  'OCEAN',
-  'PORK',
-  'RAMEN',
-  'SOUP',
-  'STIR FRY',
-  'VEGAN',
-  'INDIA',
-  'CURRY',
+export type ShelfLifeGroup = keyof typeof SHELF_LIFE_RULES;
+
+// Checked in this order. Vegan comes first because a vegan salad, poke bowl or sandwich
+// follows the vegan rule (made the day before, 5 days), not the fresh one.
+const KEYWORDS: [ShelfLifeGroup, string[]][] = [
+  ['madeAhead', ['VEGAN']],
+  ['grill', ['BURGER', 'HOT DOG', 'SIDE', 'SAUCE']],
+  ['fresh', ['SANDWICH', 'WRAP', 'SALAD', 'POKE', 'RAMEN']],
+  [
+    'madeAhead',
+    ['STIR FRY', 'STIR-FRY', 'STIRFRY', 'CIAO ITALY', 'FITNESS', 'CHEF', 'CYCLE', 'OCEAN', 'PORK', 'SOUP', 'INDIA', 'CURRY'],
+  ],
 ];
 
 export function shelfLifeGroup(category?: string, menuType?: string): ShelfLifeGroup {
-  const upper = (category || '').toUpperCase();
-  if (BURGER_HOT_DOG.some((k) => upper.includes(k))) return 'burgerHotDog';
-  if (COLD.some((k) => upper.includes(k))) return 'cold';
-  if (HOT.some((k) => upper.includes(k))) return 'hot';
-  // Chef's Choice dishes are the daily hot meal.
-  if (!upper.trim() && menuType === 'chefs_choice') return 'hot';
+  const upper = (category || '').toUpperCase().replace(/[’']/g, "'");
+  for (const [group, words] of KEYWORDS) {
+    if (words.some((w) => upper.includes(w))) return group;
+  }
+  // Chef's Choice (cycle menu) dishes have no category of their own.
+  if (menuType === 'chefs_choice') return 'madeAhead';
   return 'unknown';
 }
 
-export function shelfLifeDays(category?: string, menuType?: string): number {
-  return SHELF_LIFE_DAYS[shelfLifeGroup(category, menuType)];
+export function shelfLifeRule(category?: string, menuType?: string): ShelfLifeRule {
+  return SHELF_LIFE_RULES[shelfLifeGroup(category, menuType)];
 }
 
-/** The EAT BY day (YYYY-MM-DD) for a meal produced on `productionIso`. */
-export function eatByIso(productionIso: string, category?: string, menuType?: string): string {
-  const [y, m, d] = productionIso.split('-').map(Number);
-  const date = new Date(Date.UTC(y, m - 1, d));
-  date.setUTCDate(date.getUTCDate() + shelfLifeDays(category, menuType));
+/** Days from delivery to EAT BY. */
+export function shelfLifeDays(category?: string, menuType?: string): number {
+  return shelfLifeRule(category, menuType).eatWithinDaysOfDelivery;
+}
+
+function parseIso(iso: string): Date {
+  const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d));
+}
+
+function toIso(date: Date): string {
   return date.toISOString().slice(0, 10);
+}
+
+function isWorkingDay(date: Date): boolean {
+  const day = date.getUTCDay();
+  return day !== 0 && day !== 6 && !getSouthAfricanHoliday(toIso(date));
+}
+
+/** The EAT BY day (YYYY-MM-DD) for a meal delivered on `deliveryIso`. */
+export function eatByIso(deliveryIso: string, category?: string, menuType?: string): string {
+  const date = parseIso(deliveryIso);
+  date.setUTCDate(date.getUTCDate() + shelfLifeDays(category, menuType));
+  return toIso(date);
+}
+
+/** The day (YYYY-MM-DD) the kitchen produces a meal delivered on `deliveryIso`. */
+export function productionIso(deliveryIso: string, category?: string, menuType?: string): string {
+  const date = parseIso(deliveryIso);
+  let back = shelfLifeRule(category, menuType).producedWorkingDaysBefore;
+  while (back > 0) {
+    date.setUTCDate(date.getUTCDate() - 1);
+    if (isWorkingDay(date)) back -= 1;
+  }
+  return toIso(date);
+}
+
+/** True when the meal is produced before its delivery day. */
+export function isMadeAhead(category?: string, menuType?: string): boolean {
+  return shelfLifeRule(category, menuType).producedWorkingDaysBefore > 0;
 }
