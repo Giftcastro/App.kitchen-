@@ -312,6 +312,8 @@ export interface OrderHistoryItem {
   deliverySlot: string; // "Lunchtime delivery"
   deliveryFloor: string;
   companyLocation: string;
+  /** The site's full street address, recorded by the database when the order was placed (v29). */
+  deliveryAddress?: string;
   items: CartItem[];
   itemSubtotal: number;
   discountType?: 'percentage' | 'fixed_zar';
@@ -411,12 +413,31 @@ export interface CycleWeekConfig {
   status: 'active_now' | 'scheduled_next' | 'inactive';
 }
 
+/**
+ * One delivery site of a client company (delivery_locations), with its drop-off floors in
+ * order. Only admins can change these; customers choose among them.
+ */
+export interface DeliverySite {
+  id: string;
+  /** Short name customers pick, e.g. "Betway JHB". */
+  locationName: string;
+  buildingName: string;
+  /** The full street address, as printed on delivery notes and invoices. */
+  streetAddress: string;
+  city: string;
+  /** Floors customers can choose, first is the default. Empty: the site itself is the drop-off. */
+  floors: string[];
+}
+
 export interface CorporateAccount {
   id: string;
   companyName: string;
   domains: string[];
   activeUsersCount: number;
+  /** Site labels ("Name" or "Name • Building"), as the database accepts them. */
   locations: string[];
+  /** The sites with their addresses and floors (empty when not loaded from the database). */
+  sites?: DeliverySite[];
   distanceKm: number;
   discountType?: 'percentage' | 'fixed_zar';
   discountValue?: number; // e.g. 10 for 10% or 25 for R25.00

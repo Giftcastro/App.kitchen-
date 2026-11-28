@@ -16,6 +16,8 @@ import { BlurView } from 'expo-blur';
 import { useTheme } from '../../theme/ThemeContext';
 import { useCart } from '../../context/CartContext';
 import { CorporateAccount } from '../../types';
+import { adminSaveCompanySitesInDb, SiteInput } from '../../services/supabaseDataService';
+import { siteLabel, validateSitesForSave } from '../../utils/deliverySites';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -139,9 +141,13 @@ export const AdminCompaniesTab: React.FC<AdminCompaniesTabProps> = ({ focusCompa
   const [newLocations, setNewLocations] = useState<string[]>(['']);
   const [newDistanceKm, setNewDistanceKm] = useState('10.0');
 
-  // Manage Locations Modal for existing company
+  // Sites and floors editor for an existing company (migration v29)
   const [isLocationsModalOpen, setIsLocationsModalOpen] = useState(false);
-  const [editingLocationsList, setEditingLocationsList] = useState<string[]>(['']);
+  const [editingSites, setEditingSites] = useState<SiteInput[]>([]);
+  const [isSavingSites, setIsSavingSites] = useState(false);
+  const blankSite = (): SiteInput => ({ locationName: '', buildingName: '', streetAddress: '', floors: [] });
+  const updateSite = (idx: number, patch: Partial<SiteInput>) =>
+    setEditingSites((prev) => prev.map((site, i) => (i === idx ? { ...site, ...patch } : site)));
 
   // Open Financials Modal
   const handleOpenFinancials = (company: ExtendedCompany) => {
@@ -270,39 +276,50 @@ export const AdminCompaniesTab: React.FC<AdminCompaniesTabProps> = ({ focusCompa
     Alert.alert('Delivery Fee Updated', `${editingCompany.companyName} delivery setting updated to: ${summary}.`);
   };
 
-  // Open Manage Locations Modal for an existing company
+  // Open the sites and floors editor for an existing company
   const handleOpenManageLocations = (company: ExtendedCompany) => {
     setEditingCompany(company);
-    setEditingLocationsList(
-      company.locations && company.locations.length > 0 ? [...company.locations] : ['']
+    const sites = company.sites || [];
+    setEditingSites(
+      sites.length > 0
+        ? sites.map((site) => ({
+            id: site.id,
+            locationName: site.locationName,
+            buildingName: site.buildingName,
+            streetAddress: site.streetAddress,
+            city: site.city,
+            floors: [...site.floors],
+          }))
+        : [blankSite()]
     );
     setIsLocationsModalOpen(true);
   };
 
+  // Saves the whole set in one step. The database checks the admin, moves customers off a
+  // removed site or floor, and updates the address on open orders at each site.
   const handleSaveLocations = async () => {
-    if (!editingCompany) return;
-    const cleaned = editingLocationsList.map((l) => l.trim()).filter(Boolean);
-    if (cleaned.length === 0) {
-      Alert.alert('Location Required', 'Please specify at least one delivery office location.');
+    if (!editingCompany || isSavingSites) return;
+    const checked = validateSitesForSave(editingSites);
+    if ('error' in checked) {
+      Alert.alert('Check the Sites', checked.error);
       return;
     }
-
-    setCompanies((prev) =>
-      prev.map((c) => (c.id === editingCompany.id ? { ...c, locations: cleaned } : c))
-    );
+    setIsSavingSites(true);
+    const result = await adminSaveCompanySitesInDb(editingCompany.id, checked.sites);
+    setIsSavingSites(false);
+    if (!result.ok) {
+      Alert.alert('Not Saved', result.error || 'The sites could not be saved. Please try again.');
+      return;
+    }
     setIsLocationsModalOpen(false);
-
-    const locationsSaved = await saveOrRestore(() =>
-      updateCorporateAccountDetails(editingCompany.id, {
-        locations: cleaned,
-      })
-    );
-    if (!locationsSaved) return;
     await ensureCorporateAccountsLoaded(true);
-
+    const floors = checked.sites.reduce((n, site) => n + site.floors.length, 0);
     Alert.alert(
-      'Office Locations Updated 📍',
-      `${editingCompany.companyName} now has ${cleaned.length} registered delivery location(s).`
+      'Sites Saved',
+      `${editingCompany.companyName}: ${checked.sites.length} site(s), ${floors} floor(s).` +
+        (result.customersMoved
+          ? `\n\n${result.customersMoved} customer(s) on a removed site were moved to ${checked.sites[0].locationName}.`
+          : '')
     );
   };
 
@@ -543,32 +560,41 @@ export const AdminCompaniesTab: React.FC<AdminCompaniesTabProps> = ({ focusCompa
                     </View>
                   </View>
 
-                  {/* Multiple Office Locations List */}
+                  {/* Delivery sites with their addresses and floors */}
                   <View style={styles.locationsSection}>
                     <View style={styles.locationsSectionHeader}>
                       <Text style={[styles.locationsHeading, { color: theme.textPrimary }]}>
-                        Delivery Office Locations ({company.locations.length})
+                        Delivery Sites ({(company.sites || []).length || company.locations.length})
                       </Text>
                       <TouchableOpacity
                         activeOpacity={0.8}
                         onPress={() => handleOpenManageLocations(company)}
                         style={[styles.manageLocInlineBtn, { backgroundColor: theme.chipBg, borderColor: theme.surfaceBorder }]}
                       >
-                        <Ionicons name="add-circle-outline" size={13} color={theme.brandGold} />
+                        <Ionicons name="create-outline" size={13} color={theme.brandGold} />
                         <Text style={[styles.manageLocInlineText, { color: theme.brandGold }]}>
-                          Add / Edit Locations
+                          Edit Sites & Floors
                         </Text>
                       </TouchableOpacity>
                     </View>
 
-                    {company.locations.map((loc, idx) => (
-                      <View key={`${company.id}-loc-${idx}`} style={styles.locationBulletRow}>
-                        <Ionicons name="location-outline" size={13} color={theme.brandGold} />
-                        <Text style={[styles.detailText, { color: theme.textSecondary }]}>
-                          {loc} ({company.distanceKm.toFixed(1)} km)
-                        </Text>
-                      </View>
-                    ))}
+                    {(company.sites || []).length > 0
+                      ? (company.sites || []).map((site) => (
+                          <View key={`${company.id}-site-${site.id}`} style={styles.locationBulletRow}>
+                            <Ionicons name="location-outline" size={13} color={theme.brandGold} />
+                            <Text style={[styles.detailText, { color: theme.textSecondary, flex: 1 }]}>
+                              <Text style={{ fontWeight: '700', color: theme.textPrimary }}>{siteLabel(site)}</Text>
+                              {`\n${site.streetAddress}\n`}
+                              {site.floors.length > 0 ? `Floors: ${site.floors.join(', ')}` : 'No floor choice'}
+                            </Text>
+                          </View>
+                        ))
+                      : company.locations.map((loc, idx) => (
+                          <View key={`${company.id}-loc-${idx}`} style={styles.locationBulletRow}>
+                            <Ionicons name="location-outline" size={13} color={theme.brandGold} />
+                            <Text style={[styles.detailText, { color: theme.textSecondary }]}>{loc}</Text>
+                          </View>
+                        ))}
                   </View>
 
                   {/* Action Buttons Row */}
@@ -892,7 +918,7 @@ export const AdminCompaniesTab: React.FC<AdminCompaniesTabProps> = ({ focusCompa
         </View>
       </Modal>
 
-      {/* --- Manage Office Locations Modal (Existing Company) --- */}
+      {/* --- Sites and Floors Modal (Existing Company) --- */}
       <Modal visible={isLocationsModalOpen} transparent animationType="fade">
         <View style={styles.modalBackdrop}>
           <BlurView
@@ -900,65 +926,94 @@ export const AdminCompaniesTab: React.FC<AdminCompaniesTabProps> = ({ focusCompa
             tint={isDark ? 'dark' : 'light'}
             style={StyleSheet.absoluteFill}
           />
-          <View
-            style={[
-              StyleSheet.absoluteFill,
-              { backgroundColor:theme.overlay},
-            ]}
-          />
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: theme.overlay }]} />
           <View style={[styles.modalCard, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder }]}>
-            <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>
-              Delivery Office Locations
-            </Text>
+            <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>Delivery Sites & Floors</Text>
             <Text style={[styles.modalSub, { color: theme.textSecondary }]}>
-              {editingCompany?.companyName}
+              {editingCompany?.companyName}. Customers choose from these; only admins can change them. Leave a site
+              without floors when there is no floor to choose. The first floor is the default.
             </Text>
 
-            <ScrollView style={{ maxHeight: 260 }} contentContainerStyle={{ gap: 8 }}>
-              {editingLocationsList.map((loc, idx) => (
-                <View key={`edit-loc-${idx}`} style={styles.multiLocationInputRow}>
+            <ScrollView style={{ maxHeight: 420 }} contentContainerStyle={{ gap: 14 }}>
+              {editingSites.map((site, idx) => (
+                <View key={site.id || `new-site-${idx}`} style={[styles.siteEditorCard, { borderColor: theme.surfaceBorder }]}>
+                  <View style={styles.siteEditorHeader}>
+                    <Text style={[styles.locationsHeading, { color: theme.textPrimary }]}>
+                      Site {idx + 1}{idx === 0 ? ' (default for new customers)' : ''}
+                    </Text>
+                    {editingSites.length > 1 && (
+                      <TouchableOpacity
+                        accessibilityLabel={`Remove site ${idx + 1}`}
+                        onPress={() => setEditingSites((prev) => prev.filter((_, i) => i !== idx))}
+                        style={[styles.removeLocBtn, { borderColor: theme.surfaceBorder }]}
+                      >
+                        <Ionicons name="trash-outline" size={16} color={theme.error} />
+                      </TouchableOpacity>
+                    )}
+                  </View>
                   <TextInput
-                    value={loc}
-                    onChangeText={(txt) => {
-                      const updated = [...editingLocationsList];
-                      updated[idx] = txt;
-                      setEditingLocationsList(updated);
-                    }}
-                    placeholder={`Office Location #${idx + 1} (e.g. Building B, Floor 3)`}
+                    value={site.locationName}
+                    onChangeText={(txt) => updateSite(idx, { locationName: txt })}
+                    placeholder="Site name customers see (e.g. Betway JHB)"
                     placeholderTextColor={theme.textMuted}
-                    style={[
-                      styles.inputField,
-                      {
-                        flex: 1,
-                        backgroundColor: theme.surface,
-                        color: theme.textPrimary,
-                        borderColor: theme.surfaceBorder,
-                      },
-                    ]}
+                    maxLength={80}
+                    style={[styles.inputField, { backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.surfaceBorder }]}
                   />
-                  {editingLocationsList.length > 1 && (
-                    <TouchableOpacity
-                      onPress={() =>
-                        setEditingLocationsList((prev) => prev.filter((_, i) => i !== idx))
-                      }
-                      style={[styles.removeLocBtn, { borderColor: theme.surfaceBorder }]}
-                    >
-                      <Ionicons name="trash-outline" size={16} color={theme.error} />
-                    </TouchableOpacity>
-                  )}
+                  <TextInput
+                    value={site.buildingName}
+                    onChangeText={(txt) => updateSite(idx, { buildingName: txt })}
+                    placeholder="Building (e.g. Melrose Arch)"
+                    placeholderTextColor={theme.textMuted}
+                    maxLength={120}
+                    style={[styles.inputField, { backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.surfaceBorder }]}
+                  />
+                  <TextInput
+                    value={site.streetAddress}
+                    onChangeText={(txt) => updateSite(idx, { streetAddress: txt })}
+                    placeholder="Full street address, as printed on delivery notes"
+                    placeholderTextColor={theme.textMuted}
+                    maxLength={240}
+                    multiline
+                    style={[styles.inputField, { backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.surfaceBorder }]}
+                  />
+                  {site.floors.map((floor, fIdx) => (
+                    <View key={`floor-${idx}-${fIdx}`} style={styles.multiLocationInputRow}>
+                      <TextInput
+                        value={floor}
+                        onChangeText={(txt) => updateSite(idx, { floors: site.floors.map((f, i) => (i === fIdx ? txt : f)) })}
+                        placeholder={`Floor ${fIdx + 1} (e.g. 1st Floor Delivery)`}
+                        placeholderTextColor={theme.textMuted}
+                        maxLength={80}
+                        style={[styles.inputField, { backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.surfaceBorder }, { flex: 1 }]}
+                      />
+                      <TouchableOpacity
+                        accessibilityLabel={`Remove floor ${fIdx + 1}`}
+                        onPress={() => updateSite(idx, { floors: site.floors.filter((_, i) => i !== fIdx) })}
+                        style={[styles.removeLocBtn, { borderColor: theme.surfaceBorder }]}
+                      >
+                        <Ionicons name="close" size={16} color={theme.error} />
+                      </TouchableOpacity>
+                    </View>
+                  ))}
+                  <TouchableOpacity
+                    activeOpacity={0.8}
+                    onPress={() => updateSite(idx, { floors: [...site.floors, ''] })}
+                    style={styles.addFloorBtn}
+                  >
+                    <Ionicons name="add" size={14} color={theme.brandGold} />
+                    <Text style={[styles.addAnotherLocText, { color: theme.brandGold }]}>Add floor</Text>
+                  </TouchableOpacity>
                 </View>
               ))}
             </ScrollView>
 
             <TouchableOpacity
               activeOpacity={0.8}
-              onPress={() => setEditingLocationsList((prev) => [...prev, ''])}
+              onPress={() => setEditingSites((prev) => [...prev, blankSite()])}
               style={[styles.addAnotherLocBtn, { borderColor: theme.brandGold }]}
             >
               <Ionicons name="add-circle-outline" size={16} color={theme.brandGold} />
-              <Text style={[styles.addAnotherLocText, { color: theme.brandGold }]}>
-                + Add Another Office Location
-              </Text>
+              <Text style={[styles.addAnotherLocText, { color: theme.brandGold }]}>Add Another Site</Text>
             </TouchableOpacity>
 
             <View style={styles.modalBtnRow}>
@@ -970,10 +1025,11 @@ export const AdminCompaniesTab: React.FC<AdminCompaniesTabProps> = ({ focusCompa
               </TouchableOpacity>
               <TouchableOpacity
                 onPress={handleSaveLocations}
-                style={[styles.modalSaveBtn, { backgroundColor: theme.primary }]}
+                disabled={isSavingSites}
+                style={[styles.modalSaveBtn, { backgroundColor: theme.primary, opacity: isSavingSites ? 0.6 : 1 }]}
               >
                 <Text style={{ color: theme.textInverse, fontWeight: '800', fontSize: 12 }}>
-                  Save Locations
+                  {isSavingSites ? 'Saving…' : 'Save Sites'}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -1263,6 +1319,24 @@ const styles = StyleSheet.create({
   manageLocInlineText: {
     fontSize: 11,
     fontWeight: '700',
+  },
+  siteEditorCard: {
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 10,
+    gap: 8,
+  },
+  siteEditorHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  addFloorBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    alignSelf: 'flex-start',
+    paddingVertical: 4,
   },
   locationBulletRow: {
     flexDirection: 'row',
