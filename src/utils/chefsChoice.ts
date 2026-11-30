@@ -115,3 +115,30 @@ export function buildChefsChoiceDishes(
       return [cycleDishToMenuItem(p, dish, shown.find((c) => c.id === p.categoryId), parent)];
     });
 }
+
+/**
+ * The slot category (Main Meal, Curry ...) of a Chef's Choice order line. Order lines keep
+ * only the dish (order_items.cycle_dish_id), and the category lives on its placement, so this
+ * looks for the dish's placement on the delivery date's week and weekday, then any placement
+ * of the dish. Lines from before v21 have no dish id and are matched by dish name.
+ * Undefined when the dish is no longer placed anywhere.
+ */
+export function chefsChoiceCategoryIdForOrderLine(
+  line: { cycleDishId?: string; name: string; deliveryDate?: string },
+  weekId: number | null,
+  placements: CycleDayDish[],
+  dishes: CycleDish[]
+): string | undefined {
+  const lowerName = line.name.trim().toLowerCase();
+  const dishIds = line.cycleDishId
+    ? [line.cycleDishId]
+    : dishes.filter((d) => d.name.trim().toLowerCase() === lowerName).map((d) => d.id);
+  if (dishIds.length === 0) return undefined;
+
+  const candidates = placements.filter((p) => dishIds.includes(p.dishId));
+  if (candidates.length === 0) return undefined;
+
+  const weekday = line.deliveryDate ? weekdayOf(line.deliveryDate) : null;
+  const onTheDay = candidates.find((p) => p.weekId === weekId && p.dayName === weekday);
+  return (onTheDay || candidates[0]).categoryId;
+}

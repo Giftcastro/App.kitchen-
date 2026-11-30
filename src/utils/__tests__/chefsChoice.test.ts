@@ -3,6 +3,7 @@ import {
   CHEFS_CHOICE_SLOT_CATEGORIES,
   buildChefsChoiceDishes,
   chefsChoiceCategories,
+  chefsChoiceCategoryIdForOrderLine,
   weekdayOf,
 } from '../chefsChoice';
 
@@ -106,5 +107,32 @@ describe('chefsChoice', () => {
 
   it('falls back to the original five sections until categories load', () => {
     expect(chefsChoiceCategories([])).toEqual(CHEFS_CHOICE_SLOT_CATEGORIES);
+  });
+});
+
+describe("Chef's Choice order line category", () => {
+  const placements = [
+    place('q1', 3, 'Monday', 'cat_curry', 'a'),
+    place('q2', 4, 'Tuesday', 'cat_main', 'a'),
+    place('q3', 3, 'Monday', 'cat_main', 'b'),
+  ];
+
+  it("uses the dish's placement on the delivery day's week and weekday", () => {
+    const line = { cycleDishId: 'a', name: 'Dish a', deliveryDate: '2026-11-24' }; // Tuesday
+    expect(chefsChoiceCategoryIdForOrderLine(line, 4, placements, DISHES)).toBe('cat_main');
+    expect(chefsChoiceCategoryIdForOrderLine({ ...line, deliveryDate: '2026-11-23' }, 3, placements, DISHES)).toBe('cat_curry');
+  });
+
+  it('falls back to any placement of the dish when the day no longer has it', () => {
+    expect(chefsChoiceCategoryIdForOrderLine({ cycleDishId: 'b', name: 'Dish b', deliveryDate: '2026-11-27' }, 1, placements, DISHES)).toBe('cat_main');
+  });
+
+  it('matches older lines without a dish id by name', () => {
+    expect(chefsChoiceCategoryIdForOrderLine({ name: ' dish B ', deliveryDate: '2026-11-23' }, 3, placements, DISHES)).toBe('cat_main');
+  });
+
+  it('gives undefined for dishes that are not placed or not known', () => {
+    expect(chefsChoiceCategoryIdForOrderLine({ cycleDishId: 'e', name: 'Dish e' }, null, placements, DISHES)).toBeUndefined();
+    expect(chefsChoiceCategoryIdForOrderLine({ name: 'Curry of the Day' }, null, placements, DISHES)).toBeUndefined();
   });
 });
