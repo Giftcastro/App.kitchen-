@@ -29,6 +29,8 @@ import {
 } from '../utils/customerOrders';
 import { describeOptions } from '../utils/menuOptions';
 import { useMenuOptions } from '../context/MenuOptionsContext';
+import { useCycleMenu } from '../context/CycleMenuContext';
+import { chefsChoiceCategories, chefsChoiceCategoryIdForOrderLine } from '../utils/chefsChoice';
 
 interface OrdersScreenProps {
   onNavigateToMenu?: () => void;
@@ -50,6 +52,7 @@ const STAGES: [string, string][] = [
 export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onNavigateToMenu, focus }) => {
   const { theme } = useTheme();
   const { orderHistory, submitOrderRating, addItem, categories, menuItems } = useCart();
+  const { placements, dishes: cycleDishes, getWeekIdForDate } = useCycleMenu();
 
   const [activeTab, setActiveTab] = useState<'active' | 'history'>('active');
   const [expandedOrders, setExpandedOrders] = useState<Set<string>>(new Set());
@@ -62,6 +65,19 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onNavigateToMenu, fo
       return getCategoryHeroImage();
     }
     const { categoryId, categoryName, name } = item.menuItem;
+    // Chef's Choice lines come back from the database under the shared parent category, whose
+    // picture is the old generic one; show the dish's own slot picture instead.
+    if (item.menuItem.menuType === 'chefs_choice') {
+      const deliveryDate = item.targetDeliveryDate;
+      const slotId = chefsChoiceCategoryIdForOrderLine(
+        { cycleDishId: item.menuItem.cycleDishId, name, deliveryDate },
+        deliveryDate ? getWeekIdForDate(deliveryDate) : null,
+        placements,
+        cycleDishes
+      );
+      const slot = slotId ? chefsChoiceCategories(categories, true).find((c) => c.id === slotId) : undefined;
+      if (slot?.heroImage) return slot.heroImage;
+    }
     const matchedCat = categories.find(
       (c) =>
         c.id === categoryId ||
