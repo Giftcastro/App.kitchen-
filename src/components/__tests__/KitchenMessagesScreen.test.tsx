@@ -56,7 +56,7 @@ jest.mock('../../context/CartContext', () => ({
       {
         id: 'note',
         title: 'Your account',
-        body: 'Your company discount has been updated.',
+        body: 'Your company discount has been updated.\nNew orders get it at checkout.\nPaid orders keep their price.\nAsk the kitchen if unsure.',
         targetAudience: 'User: Tamryn Louw (tamryn@example.com)',
         sentAt: '2026-11-11T08:00:00Z',
         channel: 'me',
@@ -91,9 +91,15 @@ describe('KitchenMessagesScreen', () => {
     expect(json).toContain('One-way operational updates from head kitchen');
     // No channel switcher any more.
     expect(json).not.toContain('Me (Personal)');
-    expect(json).toContain('"KitchenCo"');
-    expect(json).toContain('"Acme"');
-    expect(json).toContain('Tamryn Louw (tamryn@example.com)');
+    const tag = (id: string) =>
+      tree.root
+        .findByProps({ testID: `message-tag-${id}` })
+        .findByType(Text).props.children;
+    expect(tag('all')).toBe('Everyone');
+    expect(tag('acme')).toBe('Your company');
+    expect(tag('note')).toBe('Just you');
+    expect(json).not.toContain('To:');
+    expect(json).not.toContain('tamryn@example.com');
 
     const order = ['Your lunch is on its way', 'New drop-off point', 'Your account', 'Holiday hours'].map((t) =>
       json.indexOf(t)
@@ -121,9 +127,14 @@ describe('KitchenMessagesScreen', () => {
     act(() => {
       tree = renderer.create(<KitchenMessagesScreen onBack={jest.fn()} onOpenLink={onOpenLink} />);
     });
+    // Short, but four lines: cut at three, so it must offer the rest.
+    const note = () => tree.root.findByProps({ testID: 'kitchen-message-note' });
+    const noteText = () => note().findAllByType(Text).map((t) => t.props.children).join(' ');
+    expect(noteText()).toContain('Show more');
     act(() => {
-      tree.root.findByProps({ testID: 'kitchen-message-note' }).props.onPress();
+      note().props.onPress();
     });
     expect(onOpenLink).not.toHaveBeenCalled();
+    expect(noteText()).toContain('Show less');
   });
 });

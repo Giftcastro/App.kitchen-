@@ -1,4 +1,5 @@
 import {
+  bodyIsClipped,
   findOrderForDate,
   formatDeliveryDay,
   formatMessageTime,
@@ -24,24 +25,33 @@ const order = (over: Partial<OrderHistoryItem>): OrderHistoryItem =>
   } as OrderHistoryItem);
 
 describe('messageRecipient', () => {
-  it('labels the three audiences the inbox shows after "To:"', () => {
-    expect(messageRecipient({ targetAudience: 'All Companies' })).toEqual({ scope: 'kitchenco', label: 'KitchenCo' });
+  it('tags each audience from the reader\'s side, never showing their own name or email', () => {
+    expect(messageRecipient({ targetAudience: 'All Companies' })).toEqual({ scope: 'kitchenco', label: 'Everyone' });
     expect(messageRecipient({ targetAudience: 'all' }).scope).toBe('kitchenco');
     expect(messageRecipient({ targetAudience: 'Intellect Design Arena' })).toEqual({
       scope: 'company',
-      label: 'Intellect Design Arena',
+      label: 'Your company',
     });
     expect(messageRecipient({ targetAudience: 'User: Tamryn Louw (tamryn@example.com)' })).toEqual({
       scope: 'personal',
-      label: 'Tamryn Louw (tamryn@example.com)',
+      label: 'Just you',
     });
+    expect(messageRecipient({ targetAudience: 'tamryn@example.com' }).label).toBe('Just you');
   });
 
-  it('labels a message to customers ordering for a date', () => {
+  it('tags a message to customers ordering for a date', () => {
     expect(messageRecipient({ targetAudience: 'Active Clients (2026-11-16)' })).toEqual({
       scope: 'order_date',
-      label: 'Customers ordering for Monday, 16 Nov',
+      label: 'Your order for Monday, 16 Nov',
     });
+  });
+});
+
+describe('bodyIsClipped', () => {
+  it('offers "Show more" for long text and for short text over more than three lines', () => {
+    expect(bodyIsClipped('Short note.')).toBe(false);
+    expect(bodyIsClipped('x'.repeat(141))).toBe(true);
+    expect(bodyIsClipped('Line one\nLine two\nLine three\nLine four')).toBe(true);
   });
 });
 
