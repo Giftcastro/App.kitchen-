@@ -53,7 +53,17 @@ const ORDER_HISTORY_STORAGE_KEY = '@kitchen_co_order_history_v3';
 const MENU_ITEMS_STORAGE_KEY = '@kitchen_co_menu_items_v3';
 const CATEGORIES_STORAGE_KEY = '@kitchen_co_categories_v3';
 const CORPORATE_STORAGE_KEY = '@kitchen_co_corporate_accounts_v3';
-const READ_BROADCASTS_STORAGE_KEY = '@kitchen_co_read_broadcasts_v3';
+/** Before 2 Dec one list served everyone who signed in on the device. */
+const LEGACY_READ_BROADCASTS_KEY = '@kitchen_co_read_broadcasts_v3';
+const readBroadcastsKey = (userId?: string) => `@kitchen_co_read_broadcasts_v4:${userId || 'signed-out'}`;
+
+/** Messages this person has already seen on this device. Starts from the old shared list once. */
+async function loadReadBroadcastIds(userId?: string): Promise<string[]> {
+  const raw =
+    (await AsyncStorage.getItem(readBroadcastsKey(userId))) ?? (await AsyncStorage.getItem(LEGACY_READ_BROADCASTS_KEY));
+  const parsed = raw ? JSON.parse(raw) : [];
+  return Array.isArray(parsed) ? parsed : [];
+}
 
 interface CartContextType {
   cartItems: CartItem[];
@@ -406,8 +416,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         : allMsgs;
       setBroadcastMessages(relevant);
 
-      const readRaw = await AsyncStorage.getItem(READ_BROADCASTS_STORAGE_KEY);
-      const readIds: string[] = readRaw ? JSON.parse(readRaw) : [];
+      const readIds = await loadReadBroadcastIds(currentUser?.id);
       setReadBroadcastIds(readIds);
       const unread = relevant.filter((m) => !readIds.includes(m.id)).length;
       setUnreadBroadcastCount(unread);
@@ -422,10 +431,13 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [previewCompanyId]);
 
+  // Adds to what was read before, never replaces it: a staff preview or a short list must not
+  // turn earlier messages back into new ones.
   const markBroadcastsAsRead = async () => {
     try {
-      const allIds = broadcastMessages.map((m) => m.id);
-      await AsyncStorage.setItem(READ_BROADCASTS_STORAGE_KEY, JSON.stringify(allIds));
+      const stored = await loadReadBroadcastIds(currentUser?.id);
+      const allIds = Array.from(new Set([...stored, ...broadcastMessages.map((m) => m.id)]));
+      await AsyncStorage.setItem(readBroadcastsKey(currentUser?.id), JSON.stringify(allIds));
       setReadBroadcastIds(allIds);
       setUnreadBroadcastCount(0);
     } catch (e) {

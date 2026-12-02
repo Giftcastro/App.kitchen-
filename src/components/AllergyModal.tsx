@@ -19,6 +19,7 @@ import { checkChoices, groupRuleText, optionsPrice, selectedOptionsFor, canBeOrd
 import { useTheme } from '../theme/ThemeContext';
 import { typography } from '../theme';
 import {
+  CUSTOMER_VISIBLE_OPEN_DAYS,
   generateWeekdayOptions,
   groupWeekdaysByWeek,
   minutesUntilCutoff,
@@ -83,22 +84,19 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
   const [showPostAddChoice, setShowPostAddChoice] = useState<boolean>(false);
   const [addedDeliveryDayName, setAddedDeliveryDayName] = useState<string>('Wednesday');
 
-  // Filter between "Current Week" (week index 0) and "In 2 Weeks" (week index 1)
+  // Index into dateWeekGroups
   const [activeWeekTab, setActiveWeekTab] = useState<number>(0);
 
-  // Orderable dates
+  // The same open days the delivery calendar offers, so every date there can be picked here
   const orderableWeekdays = useMemo(() => {
     const source =
       availableDates && availableDates.length > 0
         ? availableDates
         : generateWeekdayOptions(undefined, 14);
-    return source.filter((d) => d.isAvailable && !d.isLocked);
+    return source.filter((d) => d.isAvailable && !d.isLocked).slice(0, CUSTOMER_VISIBLE_OPEN_DAYS);
   }, [availableDates]);
 
-  // Grouped by week (up to 2 weeks)
-  const dateWeekGroups = useMemo(() => {
-    return groupWeekdaysByWeek(orderableWeekdays, undefined, 2);
-  }, [orderableWeekdays]);
+  const dateWeekGroups = useMemo(() => groupWeekdaysByWeek(orderableWeekdays), [orderableWeekdays]);
 
   const [quantity, setQuantity] = useState<number>(1);
   const [notes, setNotes] = useState<string>('');
@@ -149,15 +147,10 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
       setSelectedDates(activeOrderableDate ? [activeOrderableDate] : []);
       setDateQuantities(activeOrderableDate ? { [activeOrderableDate]: 1 } : {});
 
-      // Determine initial active week tab based on selected date
-      if (dateWeekGroups.length > 1 && activeOrderableDate) {
-        const inSecondWeek = dateWeekGroups[1]?.days.some((d: DeliveryDateOption) => d.dateString === activeOrderableDate);
-        if (inSecondWeek) {
-          setActiveWeekTab(1);
-        } else {
-          setActiveWeekTab(0);
-        }
-      }
+      const selectedWeek = dateWeekGroups.findIndex((g) =>
+        g.days.some((d) => d.dateString === activeOrderableDate)
+      );
+      setActiveWeekTab(Math.max(selectedWeek, 0));
     }
     // Runs when the modal opens or the dish changes. The calendar refreshes every minute, and
     // re-running on that would wipe the customer's notes, quantity and chosen days mid-order.
@@ -371,39 +364,29 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
                 {/* Week Switcher Pills */}
                 {dateWeekGroups.length > 1 && (
                   <View style={[styles.weekSwitcherRow, { backgroundColor: theme.chipBg, borderColor: theme.surfaceBorder }]}>
-                    <TouchableOpacity
-                      onPress={() => setActiveWeekTab(0)}
-                      style={[
-                        styles.weekSwitcherBtn,
-                        activeWeekTab === 0 && [styles.weekSwitcherBtnActive, { backgroundColor: theme.primary }],
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.weekSwitcherText,
-                          { color: activeWeekTab === 0 ? theme.textInverse : theme.textSecondary },
-                        ]}
-                      >
-                        Current Week
-                      </Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      onPress={() => setActiveWeekTab(1)}
-                      style={[
-                        styles.weekSwitcherBtn,
-                        activeWeekTab === 1 && [styles.weekSwitcherBtnActive, { backgroundColor: theme.primary }],
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.weekSwitcherText,
-                          { color: activeWeekTab === 1 ? theme.textInverse : theme.textSecondary },
-                        ]}
-                      >
-                        In 2 Weeks
-                      </Text>
-                    </TouchableOpacity>
+                    {dateWeekGroups.map((group, index) => {
+                      const isActive = index === activeWeekTab;
+                      return (
+                        <TouchableOpacity
+                          key={group.weekOffset}
+                          testID={`week-tab-${group.weekOffset}`}
+                          onPress={() => setActiveWeekTab(index)}
+                          style={[
+                            styles.weekSwitcherBtn,
+                            isActive && [styles.weekSwitcherBtnActive, { backgroundColor: theme.primary }],
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.weekSwitcherText,
+                              { color: isActive ? theme.textInverse : theme.textSecondary },
+                            ]}
+                          >
+                            {group.label}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
                   </View>
                 )}
 

@@ -9,7 +9,7 @@ export type MessageScope = 'kitchenco' | 'company' | 'order_date' | 'personal';
 
 export interface MessageRecipient {
   scope: MessageScope;
-  /** Shown after "To:" on the message. */
+  /** The tag on the message, worded for the person reading it: "Everyone", "Just you". */
   label: string;
 }
 
@@ -46,20 +46,21 @@ export function messageRecipient(msg: Pick<BroadcastNotification, 'targetAudienc
   const aud = String(msg.targetAudience || 'all').trim();
   const lower = aud.toLowerCase();
   if (lower === 'all' || lower === 'all customers' || lower === 'all companies') {
-    return { scope: 'kitchenco', label: 'KitchenCo' };
+    return { scope: 'kitchenco', label: 'Everyone' };
   }
   const dated = aud.match(ACTIVE_CLIENTS);
   if (dated) {
-    return { scope: 'order_date', label: `Customers ordering for ${formatDeliveryDay(dated[1])}` };
+    return { scope: 'order_date', label: `Your order for ${formatDeliveryDay(dated[1])}` };
   }
-  const personal = aud.match(PERSONAL);
-  if (personal) {
-    return { scope: 'personal', label: personal[1].trim() };
+  if (PERSONAL.test(aud) || aud.includes('@')) {
+    return { scope: 'personal', label: 'Just you' };
   }
-  if (aud.includes('@')) {
-    return { scope: 'personal', label: aud };
-  }
-  return { scope: 'company', label: aud };
+  return { scope: 'company', label: 'Your company' };
+}
+
+/** Whether a message's text is long enough to be cut at three lines and needs "Show more". */
+export function bodyIsClipped(body: string): boolean {
+  return body.length > 140 || body.split('\n').length > 3;
 }
 
 /** The delivery date a message is about, if any. */

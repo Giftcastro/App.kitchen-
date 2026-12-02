@@ -6,6 +6,8 @@ import {
   generateWeekdayOptions,
   generate14WeekdayOptions,
   groupWeekdaysByWeek,
+  customerOrderHorizon,
+  CUSTOMER_VISIBLE_OPEN_DAYS,
 } from '../sastTime';
 
 describe('sastTime utilities', () => {
@@ -116,11 +118,11 @@ describe('sastTime utilities', () => {
       expect(availableDays.some(d => d.dateString === '2026-09-11')).toBe(false);
       expect(availableDays.some(d => d.dateString === '2026-09-14')).toBe(false);
 
-      const groups = groupWeekdaysByWeek(availableDays, reference, 2);
+      const groups = groupWeekdaysByWeek(availableDays.slice(0, 8), reference);
 
-      // Group 1: NEXT WEEK -> Tue 15, Wed 16, Thu 17, Fri 18 (4 days)
+      // Group 1: Next week -> Tue 15, Wed 16, Thu 17, Fri 18 (4 days)
       expect(groups.length).toBe(2);
-      expect(groups[0].label).toBe('NEXT WEEK');
+      expect(groups[0].label).toBe('Next week');
       expect(groups[0].days.map(d => d.dateString)).toEqual([
         '2026-09-15',
         '2026-09-16',
@@ -128,14 +130,40 @@ describe('sastTime utilities', () => {
         '2026-09-18',
       ]);
 
-      // Group 2: IN 2 WEEKS -> Mon 21, Tue 22, Wed 23, Fri 25 (Thu 24 is SA Heritage Day holiday)
-      expect(groups[1].label).toBe('IN 2 WEEKS');
+      // Group 2: Week after -> Mon 21, Tue 22, Wed 23, Fri 25 (Thu 24 is SA Heritage Day holiday)
+      expect(groups[1].label).toBe('Week after');
       expect(groups[1].days.map(d => d.dateString)).toEqual([
         '2026-09-21',
         '2026-09-22',
         '2026-09-23',
         '2026-09-25',
       ]);
+    });
+
+    it('keeps every visible day on Wednesday 2 Dec after cutoff, Day of Reconciliation pushing into a third week', () => {
+      const reference = new Date(2026, 11, 2, 10, 0, 0);
+      const visible = generateWeekdayOptions(reference, 14)
+        .filter(d => d.isAvailable && !d.isLocked)
+        .slice(0, CUSTOMER_VISIBLE_OPEN_DAYS);
+
+      const groups = groupWeekdaysByWeek(visible, reference);
+
+      expect(groups.map(g => g.label)).toEqual(['Next week', 'Week after', 'In 3 weeks']);
+      expect(groups.flatMap(g => g.days).length).toBe(CUSTOMER_VISIBLE_OPEN_DAYS);
+      expect(groups[2].days.map(d => d.dateString)).toEqual(['2026-12-21']);
+      expect(visible[visible.length - 1].dateString).toBe(customerOrderHorizon(reference));
+    });
+
+    it('starts the week on Sunday, so the coming Monday is this week', () => {
+      const sunday = new Date(2026, 11, 6, 10, 0, 0);
+      const visible = generateWeekdayOptions(sunday, 14)
+        .filter(d => d.isAvailable && !d.isLocked)
+        .slice(0, CUSTOMER_VISIBLE_OPEN_DAYS);
+
+      const groups = groupWeekdaysByWeek(visible, sunday);
+
+      expect(groups[0].label).toBe('This week');
+      expect(groups[0].weekOffset).toBe(0);
     });
   });
 });
