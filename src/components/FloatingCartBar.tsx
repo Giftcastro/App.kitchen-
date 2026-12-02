@@ -31,12 +31,12 @@ export const FloatingCartBar: React.FC<FloatingCartBarProps> = ({
   const handleAction = onPress || onReviewPress || (() => {});
 
   return (
-    <View style={styles.container}>
+    <View style={floatingBarStyles.container}>
       <TouchableOpacity
         activeOpacity={0.9}
         onPress={handleAction}
         style={[
-          styles.innerBar,
+          floatingBarStyles.innerBar,
           {
             backgroundColor:theme.primary,
             borderColor: theme.primaryGlow,
@@ -45,14 +45,14 @@ export const FloatingCartBar: React.FC<FloatingCartBarProps> = ({
         ]}
       >
         {/* Left Side: Badge + Count + Total */}
-        <View style={styles.leftContent}>
-          <View style={[styles.countBadge, { backgroundColor:theme.surface}]}>
-            <Text style={[styles.countText, { color:theme.textPrimary}]}>{itemCount}</Text>
+        <View style={floatingBarStyles.leftContent}>
+          <View style={[floatingBarStyles.countBadge, { backgroundColor:theme.surface}]}>
+            <Text style={[floatingBarStyles.countText, { color:theme.textPrimary}]}>{itemCount}</Text>
           </View>
-          <View style={styles.priceContainer}>
-            <Text style={[styles.totalPrice, { color:theme.onPrimary}]}>{total}</Text>
+          <View style={floatingBarStyles.priceContainer}>
+            <Text style={[floatingBarStyles.totalPrice, { color:theme.onPrimary}]}>{total}</Text>
             {dateText ? (
-              <Text style={[styles.dateLabel, { color: theme.onPrimary, opacity: 0.65 }]} numberOfLines={1}>
+              <Text style={[floatingBarStyles.dateLabel, { color: theme.onPrimary, opacity: 0.65 }]} numberOfLines={1}>
                 {dateText}
               </Text>
             ) : null}
@@ -60,13 +60,13 @@ export const FloatingCartBar: React.FC<FloatingCartBarProps> = ({
         </View>
 
         {/* Right Side: Action CTA */}
-        <View style={styles.rightContent}>
-          <Text style={[styles.actionText, { color:theme.onPrimary}]}>Review Order</Text>
+        <View style={floatingBarStyles.rightContent}>
+          <Text style={[floatingBarStyles.actionText, { color:theme.onPrimary}]}>Review Order</Text>
           <Ionicons
             name="arrow-forward"
             size={16}
             color={theme.onPrimary}
-            style={styles.arrowIcon}
+            style={floatingBarStyles.arrowIcon}
           />
         </View>
       </TouchableOpacity>
@@ -74,7 +74,8 @@ export const FloatingCartBar: React.FC<FloatingCartBarProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+/** Checkout's pay button uses these too, so the bar keeps its place and size between Home and checkout. */
+export const floatingBarStyles = StyleSheet.create({
   container: {
     position: 'absolute',
     bottom: Platform.OS === 'ios' ? 84 : 76, // Sits comfortably above bottom nav

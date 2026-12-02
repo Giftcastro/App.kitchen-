@@ -6,7 +6,6 @@ import {
   TouchableOpacity,
   StyleSheet,
   Alert,
-  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -15,6 +14,7 @@ import { typography } from '../theme';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { useDeliveryCalendar } from '../hooks/useDeliveryCalendar';
+import { floatingBarStyles } from '../components/FloatingCartBar';
 import { PayFastModal } from '../components/PayFastModal';
 import { OrderConfirmationModal } from '../components/OrderConfirmationModal';
 import { TaxInvoiceModal } from '../components/TaxInvoiceModal';
@@ -441,16 +441,25 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
 
       {/* 6. Checkout CTA Button */}
       {displayItems.length > 0 && (
-        <View style={[styles.bottomBar, { backgroundColor: theme.surfaceElevated, borderTopColor: theme.surfaceBorder }]}>
+        <View style={floatingBarStyles.container}>
           <TouchableOpacity
-            activeOpacity={0.85}
+            testID="checkout-pay-button"
+            activeOpacity={0.9}
             onPress={handlePayPress}
-            style={[styles.payBtn, { backgroundColor: theme.primary }]}
+            style={[
+              floatingBarStyles.innerBar,
+              styles.payBtn,
+              {
+                backgroundColor: theme.primary,
+                borderColor: theme.primaryGlow,
+                shadowColor: isDark ? '#000000' : '#09090B',
+              },
+            ]}
           >
-            <Text style={[styles.payBtnText, { color:theme.onPrimary}]}>
+            <Text style={[floatingBarStyles.totalPrice, { color: theme.onPrimary }]}>
               {fullyCovered ? 'Confirm Order (R 0.00) →' : `Pay ${formattedAmountDue} with PayFast →`}
             </Text>
-            <Text style={[styles.payBtnSublabel, { color:theme.onPrimary, opacity: 0.9 }]}>
+            <Text style={[floatingBarStyles.dateLabel, { color: theme.onPrimary, opacity: 0.65 }]}>
               {fullyCovered ? 'Covered in full by your company' : 'Secured by PayFast • Instant EFT & Card'}
             </Text>
           </TouchableOpacity>
@@ -838,35 +847,9 @@ const styles = StyleSheet.create({
   bottomSpacer: {
     height: 140,
   },
-  bottomBar: {
-    position: 'absolute',
-    // Sits fully above the floating tab bar (16/24 offset + ~62 tall) instead of under its top edge.
-    bottom: Platform.OS === 'ios' ? 96 : 88,
-    left: 0,
-    right: 0,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderTopWidth: 1,
-  },
+  // The Home bar lays out a row; the pay button stacks its two lines in the centre.
   payBtn: {
-    borderRadius: 14,
-    paddingVertical: 14,
-    alignItems: 'center',
+    flexDirection: 'column',
     justifyContent: 'center',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
-    shadowRadius: 8,
-    elevation: 6,
-  },
-  payBtnText: {
-    fontSize: 16,
-    fontWeight: '800',
-  },
-  payBtnSublabel: {
-    fontSize: 10,
-    fontWeight: '600',
-    color: 'rgba(255,255,255,0.85)',
-    marginTop: 2,
   },
 });
