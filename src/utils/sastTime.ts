@@ -176,78 +176,49 @@ export interface WeekdayWeekGroup {
   days: DeliveryDateOption[];
 }
 
+function startOfWeekSunday(date: Date): Date {
+  const sunday = new Date(date);
+  sunday.setHours(0, 0, 0, 0);
+  sunday.setDate(sunday.getDate() - sunday.getDay());
+  return sunday;
+}
+
+function weekLabel(offset: number): string {
+  if (offset === 0) return 'This week';
+  if (offset === 1) return 'Next week';
+  if (offset === 2) return 'Week after';
+  return `In ${offset} weeks`;
+}
+
 /**
- * Groups a list of DeliveryDateOption items into chronological calendar week groups
- * (e.g. 'THIS WEEK', 'NEXT WEEK', 'IN 2 WEEKS') relative to SAST current time or referenceDate.
- * Optionally limits up to maxWeeks in advance (default 2 weeks).
+ * Groups delivery days into calendar weeks ('This week', 'Next week', 'Week after', ...)
+ * relative to SAST now or referenceDate. Weeks start on Sunday, so on a Sunday the coming
+ * Monday is 'This week'. Every day passed in lands in a group: the caller decides the horizon.
  */
-export function groupWeekdaysByWeek(
-  days: DeliveryDateOption[],
-  referenceDate?: Date,
-  maxWeeks: number = 2
-): WeekdayWeekGroup[] {
+export function groupWeekdaysByWeek(days: DeliveryDateOption[], referenceDate?: Date): WeekdayWeekGroup[] {
   if (days.length === 0) return [];
-  let now = referenceDate || getNowInSAST();
-  const currentMonday = new Date(now);
-  currentMonday.setHours(0, 0, 0, 0);
-  const dayOfWeek = currentMonday.getDay(); // 0 is Sunday, 1 is Monday, ..., 6 is Saturday
-  const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
-  currentMonday.setDate(currentMonday.getDate() + diffToMonday);
+  const baseSunday = startOfWeekSunday(referenceDate || getNowInSAST());
 
-  // If no referenceDate was explicitly passed and days contain earlier dates (e.g. mock or test dates),
-  // align base Monday with the earliest date's week so dates are never dropped.
-  if (!referenceDate && days.length > 0) {
+  // Mock or test dates earlier than now: anchor on the earliest date's week so none are dropped.
+  if (!referenceDate) {
     const firstDayDate = parseDateISO(days[0].dateString);
-    if (firstDayDate.getTime() < currentMonday.getTime()) {
-      currentMonday.setTime(firstDayDate.getTime());
-      currentMonday.setHours(0, 0, 0, 0);
-      const dow = currentMonday.getDay();
-      const dtm = dow === 0 ? -6 : 1 - dow;
-      currentMonday.setDate(currentMonday.getDate() + dtm);
+    if (firstDayDate.getTime() < baseSunday.getTime()) {
+      baseSunday.setTime(startOfWeekSunday(firstDayDate).getTime());
     }
-  }
-
-  const groups: { [weekOffset: number]: DeliveryDateOption[] } = {};
-
-  for (const day of days) {
-    const dayDate = parseDateISO(day.dateString);
-    const diffMs = dayDate.getTime() - currentMonday.getTime();
-    const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
-    const weekOffset = Math.floor(diffDays / 7);
-
-    // Skip past weeks or weeks beyond maxWeeks
-    if (weekOffset < 0 || (maxWeeks > 0 && weekOffset > maxWeeks)) {
-      continue;
-    }
-
-    if (!groups[weekOffset]) {
-      groups[weekOffset] = [];
-    }
-    groups[weekOffset].push(day);
   }
 
   const result: WeekdayWeekGroup[] = [];
-  const sortedOffsets = Object.keys(groups)
-    .map(Number)
-    .sort((a, b) => a - b);
+  for (const day of days) {
+    const diffDays = Math.round((parseDateISO(day.dateString).getTime() - baseSunday.getTime()) / 86400000);
+    const weekOffset = Math.floor(diffDays / 7);
+    if (weekOffset < 0) continue;
 
-  for (const offset of sortedOffsets) {
-    let label = 'THIS WEEK';
-    if (offset === 1) label = 'NEXT WEEK';
-    else if (offset === 2) label = 'IN 2 WEEKS';
-    else if (offset === 3) label = 'IN 3 WEEKS';
-    else if (offset > 3) label = `IN ${offset} WEEKS`;
-
-    if (groups[offset].length > 0) {
-      result.push({
-        label,
-        weekOffset: offset,
-        days: groups[offset],
-      });
-    }
+    const group = result.find((g) => g.weekOffset === weekOffset);
+    if (group) group.days.push(day);
+    else result.push({ label: weekLabel(weekOffset), weekOffset, days: [day] });
   }
 
-  return result;
+  return result.sort((a, b) => a.weekOffset - b.weekOffset);
 }
 
 /** How many open days the customer date picker offers (DeliveryDateModal). */
