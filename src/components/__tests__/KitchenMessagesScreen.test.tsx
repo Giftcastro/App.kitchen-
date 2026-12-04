@@ -88,7 +88,7 @@ describe('KitchenMessagesScreen', () => {
     });
     const json = textOf(tree);
     expect(json).toContain('Kitchen Messages');
-    expect(json).toContain('One-way operational updates from head kitchen');
+    expect(json).toContain('Delivery updates and kitchen announcements');
     // No channel switcher any more.
     expect(json).not.toContain('Me (Personal)');
     const tag = (id: string) =>

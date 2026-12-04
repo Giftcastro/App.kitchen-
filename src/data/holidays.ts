@@ -58,9 +58,39 @@ export const SA_PUBLIC_HOLIDAYS: Record<string, string> = {
   '2027-12-27': 'Day of Goodwill (Observed)',
 };
 
+let livePublicHolidays: Record<string, string> = {};
+const holidayListeners = new Set<() => void>();
+
+/**
+ * Merges live public holidays fetched from Supabase `public_holidays` on top of the
+ * built-in 2025-2027 statutory calendar so admin-added holidays lock ordering immediately.
+ */
+export function setLivePublicHolidays(entries: { date: string; name?: string }[]): void {
+  const next: Record<string, string> = {};
+  for (const entry of entries) {
+    if (entry?.date) {
+      next[entry.date] = entry.name?.trim() || 'Public Holiday';
+    }
+  }
+  livePublicHolidays = next;
+  holidayListeners.forEach((listener) => listener());
+}
+
+export function clearLivePublicHolidays(): void {
+  livePublicHolidays = {};
+  holidayListeners.forEach((listener) => listener());
+}
+
+export function subscribePublicHolidays(listener: () => void): () => void {
+  holidayListeners.add(listener);
+  return () => {
+    holidayListeners.delete(listener);
+  };
+}
+
 /**
  * Checks if a given YYYY-MM-DD date string is a South African public holiday.
  */
 export function getSouthAfricanHoliday(dateString: string): string | null {
-  return SA_PUBLIC_HOLIDAYS[dateString] || null;
+  return livePublicHolidays[dateString] || SA_PUBLIC_HOLIDAYS[dateString] || null;
 }

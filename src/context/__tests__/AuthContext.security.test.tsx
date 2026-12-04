@@ -9,6 +9,7 @@ import renderer, { act } from 'react-test-renderer';
 import { AuthProvider, useAuth } from '../AuthContext';
 import { supabase } from '../../config/supabase';
 import { clearRecoveryProof, isRecoveryProven, markRecoveryProven } from '../../utils/recoveryProof';
+import { EPHEMERAL_SESSION_KEY, resetEphemeralRuntimeForTests } from '../../utils/sessionPersistence';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock')
@@ -131,6 +132,8 @@ beforeEach(async () => {
   delete (globalThis as any).location;
   await AsyncStorage.clear();
   clearRecoveryProof();
+  resetEphemeralRuntimeForTests();
+  (globalThis as any).sessionStorage?.clear?.();
   mockLink.initialUrl = null;
   mockLink.listener = null;
   signedInAs(null);
@@ -663,5 +666,172 @@ describe('sign out', () => {
     });
     expect(auth.isPasswordRecoveryMode).toBe(false);
     expect(isRecoveryProven()).toBe(false);
+  });
+});
+
+describe('remember me', () => {
+  const signIn = async (rememberMe: boolean) => {
+    setProfile(CUSTOMER);
+    mockAuth.signInWithPassword.mockResolvedValue({ data: { user: USER }, error: null });
+    await mount();
+    await act(async () => {
+      await auth.signInWithPassword('person@example.com', 'Correct-Horse-1!', rememberMe);
+    });
+    expect(auth.currentUser?.id).toBe(UID);
+  };
+
+  // The app closed and opened again: a new process, with the session still in storage.
+  const relaunch = async () => {
+    resetEphemeralRuntimeForTests();
+    jest.clearAllMocks();
+    await AsyncStorage.setItem(SESSION_KEY, JSON.stringify({ access_token: 'a', refresh_token: 'r' }));
+    signedInAs(USER);
+    setProfile(CUSTOMER);
+    mockAuth.signOut.mockResolvedValue({ error: null });
+    await mount();
+  };
+
+  it('unchecked: keeps no copy of the profile on the device', async () => {
+    await signIn(false);
+    expect(await AsyncStorage.getItem(PROFILE_KEY)).toBeNull();
+    expect(await AsyncStorage.getItem(EPHEMERAL_SESSION_KEY)).toBe('1');
+  });
+
+  it('unchecked: the next launch signs the person out and ends the session on the server', async () => {
+    await signIn(false);
+    await relaunch();
+    expect(auth.currentUser).toBeNull();
+    expect(mockAuth.signOut).toHaveBeenCalledWith({ scope: 'local' });
+    expect(mockAuth.getSession).not.toHaveBeenCalled();
+    expect(await AsyncStorage.getItem(SESSION_KEY)).toBeNull();
+    expect(await AsyncStorage.getItem(EPHEMERAL_SESSION_KEY)).toBeNull();
+  });
+
+  it('checked: the next launch keeps the person signed in', async () => {
+    await signIn(true);
+    expect(await AsyncStorage.getItem(PROFILE_KEY)).not.toBeNull();
+    await relaunch();
+    expect(auth.currentUser?.id).toBe(UID);
+    expect(mockAuth.signOut).not.toHaveBeenCalled();
+  });
+
+  it('a sign-in-looking address cannot bring back a temporary session in a reopened browser', async () => {
+    asWeb('/auth/callback', '?code=attacker-chosen');
+    await AsyncStorage.setItem(EPHEMERAL_SESSION_KEY, '1');
+    signedInAs(USER);
+    setProfile(CUSTOMER);
+    await mount();
+    expect(auth.currentUser).toBeNull();
+    expect(mockAuth.signOut).toHaveBeenCalledWith({ scope: 'local' });
+  });
+
+  it('signing out forgets the temporary marker', async () => {
+    await signIn(false);
+    await act(async () => {
+      await auth.signOut();
+    });
+    expect(await AsyncStorage.getItem(EPHEMERAL_SESSION_KEY)).toBeNull();
+  });
+});
+
+describe('editing account details', () => {
+  let update: jest.Mock;
+  let eq: jest.Mock;
+  const withProfileUpdate = (error: { message: string } | null) => {
+    eq = jest.fn().mockResolvedValue({ error });
+    update = jest.fn(() => ({ eq }));
+    (supabase.from as jest.Mock).mockReturnValue({
+      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: CUSTOMER, error: null }) }) }),
+      update,
+    });
+  };
+
+  beforeEach(async () => {
+    signedInAs(USER);
+    setProfile(CUSTOMER);
+    mockAuth.updateUser.mockResolvedValue({ data: {}, error: null });
+    await mount();
+  });
+
+  it("writes only the tidied name and phone, to the person's own row", async () => {
+    withProfileUpdate(null);
+    let res: { ok: boolean } = { ok: false };
+    await act(async () => {
+      res = await auth.updateUserProfile({ fullName: '  New Name ', phoneNumber: ' 082 123 4567 ' });
+    });
+    expect(res.ok).toBe(true);
+    expect(update).toHaveBeenCalledWith({ full_name: 'New Name', phone_number: '082 123 4567' });
+    expect(eq).toHaveBeenCalledWith('id', UID);
+    expect(auth.currentUser?.fullName).toBe('New Name');
+    expect(auth.currentUser?.role).toBe('user');
+  });
+
+  it('keeps the old details and says why when the database refuses', async () => {
+    withProfileUpdate({ message: 'violates check constraint' });
+    let res: { ok: boolean; error?: string } = { ok: true };
+    await act(async () => {
+      res = await auth.updateUserProfile({ fullName: 'Refused Name' });
+    });
+    expect(res).toEqual({ ok: false, error: 'violates check constraint' });
+    expect(auth.currentUser?.fullName).toBe('Database Person');
+  });
+});
+
+describe('changing the password while signed in', () => {
+  const CURRENT = 'Correct-Horse-1!';
+  const NEXT = 'Correct-Horse-2!';
+  const change = async (current: string, next: string) => {
+    let res: { ok: boolean; error?: string } = { ok: false };
+    await act(async () => {
+      res = await auth.changePassword(current, next);
+    });
+    return res;
+  };
+
+  beforeEach(async () => {
+    signedInAs(USER);
+    setProfile(CUSTOMER);
+    await mount();
+  });
+
+  it('refuses without the current password and never asks the server', async () => {
+    expect(await change('', NEXT)).toEqual({ ok: false, error: 'Enter your current password.' });
+    expect(mockAuth.updateUser).not.toHaveBeenCalled();
+  });
+
+  it('refuses a password shorter than 8 characters without asking the server', async () => {
+    expect((await change(CURRENT, 'Short1!')).ok).toBe(false);
+    expect(mockAuth.updateUser).not.toHaveBeenCalled();
+  });
+
+  it('refuses a new password that is the same as the current one', async () => {
+    expect((await change(CURRENT, CURRENT)).ok).toBe(false);
+    expect(mockAuth.updateUser).not.toHaveBeenCalled();
+  });
+
+  it('lets the auth server check the current password, then signs out every other device', async () => {
+    mockAuth.updateUser.mockResolvedValue({ data: {}, error: null });
+    expect((await change(CURRENT, NEXT)).ok).toBe(true);
+    expect(mockAuth.updateUser).toHaveBeenCalledWith({ password: NEXT, current_password: CURRENT });
+    expect(mockAuth.signOut).toHaveBeenCalledWith({ scope: 'others' });
+    expect(auth.currentUser?.id).toBe(UID);
+  });
+
+  it('says plainly when the current password is wrong and signs nobody out', async () => {
+    mockAuth.updateUser.mockResolvedValue({ data: {}, error: { code: 'invalid_credentials', message: 'Invalid credentials' } });
+    expect(await change('Wrong-Guess-1!', NEXT)).toEqual({ ok: false, error: 'Your current password is incorrect.' });
+    expect(mockAuth.signOut).not.toHaveBeenCalled();
+    expect(auth.currentUser?.id).toBe(UID);
+  });
+
+  it('asks for a fresh sign-in when the server wants the person to prove who they are again', async () => {
+    mockAuth.updateUser.mockResolvedValue({ data: {}, error: { code: 'reauthentication_needed', message: 'reauth' } });
+    expect((await change(CURRENT, NEXT)).error).toMatch(/sign out and sign in again/);
+  });
+
+  it('reports any other refusal from the server', async () => {
+    mockAuth.updateUser.mockResolvedValue({ data: {}, error: { message: 'Password is known to be weak' } });
+    expect(await change(CURRENT, NEXT)).toEqual({ ok: false, error: 'Password is known to be weak' });
+    expect(mockAuth.signOut).not.toHaveBeenCalled();
   });
 });

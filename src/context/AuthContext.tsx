@@ -11,6 +11,11 @@ import { reportError } from '../services/errorReporting';
 import { redeemStaffInviteInDb } from '../services/supabaseDataService';
 import { chooseAvatar } from '../services/avatars';
 import { removeDeviceSubscription } from '../services/pushShared';
+import {
+  clearEphemeralSessionMarker,
+  markSessionPersistence,
+  shouldClearEphemeralSessionOnStartup,
+} from '../utils/sessionPersistence';
 
 const INCOMPLETE_REGISTRATION_MESSAGE =
   'Your registration is not finished. Please sign up with this email to complete it.';
@@ -22,6 +27,9 @@ const hasCompletedRegistration = (profile: any): boolean =>
   Boolean(profile && (profile.company_id || profile.role === 'admin' || profile.role === 'chef'));
 
 const AUTH_STORAGE_KEY = '@kitchen_co_user_profile';
+
+/** The only profile fields a person may change about themselves. Role, company and site never pass through here. */
+type EditableProfileFields = Partial<Pick<UserProfile, 'fullName' | 'phoneNumber' | 'avatarUrl'>>;
 
 /** Builds the signed-in profile from the database row only. Nothing is filled in from sample data. */
 const profileFromRow = (sbUser: any, row: any): UserProfile => {
@@ -65,7 +73,7 @@ interface AuthContextType {
   verifyPin: (email: string, pin: string) => Promise<boolean>;
   completeRegistration: (data: {
     fullName: string;
-    password: string;
+    password?: string;
     companyId: string;
     companyName: string;
     locationName: string;
@@ -81,12 +89,13 @@ interface AuthContextType {
     password: string;
     inviteToken: string;
   }) => Promise<UserProfile>;
-  signInWithPassword: (email: string, password: string) => Promise<boolean>;
+  signInWithPassword: (email: string, password: string, rememberMe?: boolean) => Promise<boolean>;
   signInWithSocial: (provider: 'google' | 'apple') => Promise<boolean>;
   updateDropoffFloor: (newFloor: string) => Promise<void>;
   /** Picks the customer's site and drop-off floor. The database checks both and may adjust the floor. */
   updateDeliveryPoint: (locationName: string, floor: string) => Promise<{ ok: boolean; error?: string }>;
-  updateUserProfile: (updates: Partial<UserProfile>) => Promise<void>;
+  updateUserProfile: (updates: EditableProfileFields) => Promise<{ ok: boolean; error?: string }>;
+  changePassword: (currentPassword: string, newPassword: string) => Promise<{ ok: boolean; error?: string }>;
   forgotPassword: (email: string) => Promise<boolean>;
   verifyRecoveryOtp: (email: string, token: string) => Promise<boolean>;
   resetUserPassword: (newPassword: string) => Promise<boolean>;
@@ -281,6 +290,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (cached && isLegacyDummyProfile(cached)) cached = null;
 
         if (!isSupabaseConfigured()) {
+          await dropLocalSignIn();
+          return;
+        }
+
+        // If the previous sign-in unchecked "Remember me" and the app or tab was closed,
+        // clear the stored session before restoring anything.
+        if (await shouldClearEphemeralSessionOnStartup()) {
+          await clearEphemeralSessionMarker();
+          await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+          await AsyncStorage.removeItem(SUPABASE_AUTH_STORAGE_KEY).catch(() => {});
           await dropLocalSignIn();
           return;
         }
@@ -558,7 +577,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const completeRegistration = async (data: {
     fullName: string;
-    password: string;
+    password?: string;
     companyId: string;
     companyName: string;
     locationName: string;
@@ -591,8 +610,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // The email is the one the auth server confirmed, never the one typed into the form.
       const cleanEmail = (session?.user?.email || data.email || '').trim().toLowerCase();
 
-      const { error: updateErr } = await supabase.auth.updateUser({
-        password: data.password,
+      const authUpdatePayload: { password?: string; data: Record<string, unknown> } = {
         data: {
           full_name: data.fullName.trim(),
           company_id: data.companyId,
@@ -601,7 +619,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           delivery_floor: data.deliveryFloor || null,
           phone_number: data.phoneNumber,
         },
-      });
+      };
+      if (data.password && data.password.length > 0) {
+        authUpdatePayload.password = data.password;
+      }
+
+      const { error: updateErr } = await supabase.auth.updateUser(authUpdatePayload);
 
       // Retrying after a failed save sends the same password, which Supabase rejects.
       const isSamePassword =
@@ -630,6 +653,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         throw new Error(saveErr.message);
       }
 
+      // Read back the database-normalized site and floor so any trigger-assigned default is shown immediately.
+      const { data: savedRow } = await supabase
+        .from('profiles')
+        .select('location_name, building_name, delivery_floor')
+        .eq('id', resolvedUserId)
+        .maybeSingle();
+
+      const resolvedLocation = savedRow?.location_name || data.locationName;
+      const resolvedBuilding = savedRow?.building_name || data.buildingName || resolvedLocation;
+      const resolvedFloor = savedRow?.delivery_floor || data.deliveryFloor || '';
+
       const newProfile: UserProfile = {
         id: resolvedUserId,
         email: cleanEmail,
@@ -638,12 +672,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         role: 'user',
         companyId: data.companyId,
         companyName: data.companyName,
-        locationName: data.locationName,
-        buildingName: data.buildingName || data.locationName,
-        deliveryFloor: data.deliveryFloor || '',
+        locationName: resolvedLocation,
+        buildingName: resolvedBuilding,
+        deliveryFloor: resolvedFloor,
         createdAt: new Date().toISOString(),
       };
 
+      await markSessionPersistence(true);
       setPendingOAuthUser(null);
       setCurrentUser(newProfile);
       await AsyncStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(newProfile));
@@ -791,7 +826,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return sendPin(email);
   };
 
-  const signInWithPassword = async (email: string, password: string): Promise<boolean> => {
+  const signInWithPassword = async (email: string, password: string, rememberMe: boolean = true): Promise<boolean> => {
     clearErrors();
     setIsLoading(true);
 
@@ -831,8 +866,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
 
           const userProfile = profileFromRow(data.user, profileData);
+          await markSessionPersistence(rememberMe);
           setCurrentUser(userProfile);
-          await AsyncStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(userProfile));
+          if (rememberMe) {
+            await AsyncStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(userProfile));
+          } else {
+            await AsyncStorage.removeItem(AUTH_STORAGE_KEY);
+          }
           setIsLoading(false);
           return true;
         }
@@ -882,25 +922,68 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await updateDeliveryPoint(currentUser.locationName, newFloor);
   };
 
-  const updateUserProfile = async (updates: Partial<UserProfile>) => {
-    if (!currentUser) return;
+  const updateUserProfile = async (updates: EditableProfileFields): Promise<{ ok: boolean; error?: string }> => {
+    if (!currentUser) return { ok: false, error: 'Please sign in again.' };
+
+    const dbUpdates: Record<string, any> = {};
+    if (updates.fullName !== undefined) dbUpdates.full_name = updates.fullName.trim();
+    if (updates.phoneNumber !== undefined) dbUpdates.phone_number = updates.phoneNumber.trim();
+
+    if (isSupabaseConfigured() && Object.keys(dbUpdates).length > 0) {
+      const { error: dbErr } = await supabase.from('profiles').update(dbUpdates).eq('id', currentUser.id);
+      if (dbErr) {
+        return { ok: false, error: dbErr.message || 'Your changes could not be saved. Please try again.' };
+      }
+      // Best-effort sync to auth metadata so OAuth/session fallbacks stay consistent.
+      supabase.auth.updateUser({ data: dbUpdates }).catch(() => {});
+    }
+
     const updated: UserProfile = {
       ...currentUser,
       ...updates,
+      ...(updates.fullName !== undefined ? { fullName: updates.fullName.trim() } : {}),
+      ...(updates.phoneNumber !== undefined ? { phoneNumber: updates.phoneNumber.trim() } : {}),
     };
     setCurrentUser(updated);
-    await AsyncStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(updated));
+    await AsyncStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(updated)).catch(() => {});
+    return { ok: true };
+  };
 
-    if (isSupabaseConfigured()) {
-      const dbUpdates: Record<string, any> = {};
-      if (updates.fullName !== undefined) dbUpdates.full_name = updates.fullName;
-      if (updates.phoneNumber !== undefined) dbUpdates.phone_number = updates.phoneNumber;
-      // Site and floor go through updateDeliveryPoint, which reports what the database accepted.
-
-      if (Object.keys(dbUpdates).length > 0) {
-        await supabase.from('profiles').update(dbUpdates).eq('id', currentUser.id);
-      }
+  const changePassword = async (
+    currentPassword: string,
+    newPassword: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    if (!currentUser) return { ok: false, error: 'Please sign in again.' };
+    if (!currentPassword) {
+      return { ok: false, error: 'Enter your current password.' };
     }
+    if (newPassword === currentPassword) {
+      return { ok: false, error: 'Choose a new password that is different from your current one.' };
+    }
+    if (!newPassword || newPassword.length < 8) {
+      return { ok: false, error: 'Password must be at least 8 characters.' };
+    }
+    if (!isSupabaseConfigured()) {
+      return { ok: false, error: 'Authentication service is not configured.' };
+    }
+    // The auth server checks current_password itself ("Require current password" in Supabase).
+    const { error: updateErr } = await supabase.auth.updateUser({
+      password: newPassword,
+      current_password: currentPassword,
+    });
+    if (updateErr) {
+      const code = (updateErr as { code?: string }).code;
+      if (code === 'invalid_credentials' || /current password/i.test(updateErr.message || '')) {
+        return { ok: false, error: 'Your current password is incorrect.' };
+      }
+      if (code === 'reauthentication_needed') {
+        return { ok: false, error: 'For your security, sign out and sign in again, then change your password.' };
+      }
+      return { ok: false, error: updateErr.message || 'Your password could not be updated. Please try again.' };
+    }
+    // A changed password must lock out any other device that still holds the old session.
+    await supabase.auth.signOut({ scope: 'others' }).catch(() => {});
+    return { ok: true };
   };
 
   const forgotPassword = async (email: string): Promise<boolean> => {
@@ -1057,6 +1140,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setIsPasswordRecoveryMode(false);
 
       clearRecoveryProof();
+      await clearEphemeralSessionMarker();
 
       await AsyncStorage.removeItem(AUTH_STORAGE_KEY);
 
@@ -1103,6 +1187,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         updateDropoffFloor,
         updateDeliveryPoint,
         updateUserProfile,
+        changePassword,
         forgotPassword,
         verifyRecoveryOtp,
         resetUserPassword,

@@ -19,7 +19,13 @@ export const DishCard: React.FC<DishCardProps> = ({
   const { theme } = useTheme();
 
   return (
-    <View
+    <TouchableOpacity
+      activeOpacity={0.82}
+      disabled={disabled}
+      onPress={() => onAddPress(item)}
+      accessibilityRole="button"
+      accessibilityLabel={`${item.name}, R ${item.price.toFixed(2)}`}
+      accessibilityState={{ disabled }}
       style={[
         styles.card,
         {
@@ -64,7 +70,7 @@ export const DishCard: React.FC<DishCardProps> = ({
         )}
       </View>
 
-      {/* Right Column: Price & Add Button */}
+      {/* Right Column: Price & Add Affordance */}
       <View style={styles.rightColumn}>
         <Text style={[styles.price, { color: theme.primary }]}>
           R {item.price.toFixed(2)}
@@ -75,10 +81,7 @@ export const DishCard: React.FC<DishCardProps> = ({
           </Text>
         )}
 
-        <TouchableOpacity
-          activeOpacity={0.7}
-          disabled={disabled}
-          onPress={() => onAddPress(item)}
+        <View
           style={[
             styles.addButton,
             { backgroundColor: theme.primary },
@@ -90,9 +93,9 @@ export const DishCard: React.FC<DishCardProps> = ({
             size={22}
             color={disabled ? theme.buttonDisabledText : theme.textInverse}
           />
-        </TouchableOpacity>
+        </View>
       </View>
-    </View>
+    </TouchableOpacity>
   );
 };
 
@@ -167,14 +170,14 @@ const styles = StyleSheet.create({
     letterSpacing: -0.3,
   },
   largeSubPrice: {
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '600',
     marginBottom: 8,
   },
   addButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#000000',

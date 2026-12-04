@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -21,6 +21,7 @@ import { typography } from '../theme';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { BrandLogo } from '../components/BrandLogo';
+import { isValidFullName, isValidPhoneNumber } from '../utils/profileFields';
 import { CorporateAccount } from '../types';
 import {
   generateStrongPassword,
@@ -83,6 +84,7 @@ export const AuthScreen: React.FC = () => {
   const [signInPassword, setSignInPassword] = useState<string>('');
   const [showSignInPassword, setShowSignInPassword] = useState<boolean>(false);
   const [rememberMe, setRememberMe] = useState<boolean>(true);
+  const signInPasswordRef = useRef<React.ElementRef<typeof TextInput>>(null);
 
   // Forgot password & Reset password states
   const [forgotEmail, setForgotEmail] = useState<string>('');
@@ -283,7 +285,7 @@ export const AuthScreen: React.FC = () => {
       Alert.alert('Missing Password', 'Please enter your password.');
       return;
     }
-    await signInWithPassword(signInEmail.trim(), signInPassword);
+    await signInWithPassword(signInEmail.trim(), signInPassword, rememberMe);
   };
 
   const handleForgotPasswordSubmit = async () => {
@@ -414,23 +416,26 @@ export const AuthScreen: React.FC = () => {
     Alert.alert('PIN Dispatched', `A fresh 8-digit code has been dispatched to ${registerEmail}.`);
   };
 
+  const needsRegistrationPassword = !pendingOAuthUser || Boolean(inviteToken);
+
   const handleProfilePreSubmit = () => {
-    if (!fullName.trim() || fullName.trim().length < 3) {
-      Alert.alert('Full Name Required', 'Please enter your full name (at least 3 characters).');
+    if (!isValidFullName(fullName)) {
+      Alert.alert('Full Name Required', 'Please enter your full name (3 to 120 characters).');
       return;
     }
-    const phoneDigits = phoneNumber.replace(/\D/g, '').length;
-    if (phoneDigits < 9 || phoneDigits > 15) {
+    if (!isValidPhoneNumber(phoneNumber)) {
       Alert.alert('Phone Number Required', 'Please enter a valid phone number.');
       return;
     }
-    if (!passwordCriteria.isStrong) {
-      Alert.alert('Strong Password Required', 'Please ensure your password satisfies all 5 security requirements.');
-      return;
-    }
-    if (!passwordsMatch) {
-      Alert.alert('Password Mismatch', 'Your passwords do not match. Please verify.');
-      return;
+    if (needsRegistrationPassword) {
+      if (!passwordCriteria.isStrong) {
+        Alert.alert('Strong Password Required', 'Please ensure your password satisfies all 5 security requirements.');
+        return;
+      }
+      if (!passwordsMatch) {
+        Alert.alert('Password Mismatch', 'Your passwords do not match. Please verify.');
+        return;
+      }
     }
     if (inviteToken) {
       handleJoinAsStaff(inviteToken);
@@ -469,7 +474,7 @@ export const AuthScreen: React.FC = () => {
     try {
       await completeRegistration({
         fullName: fullName.trim(),
-        password: regPassword,
+        password: needsRegistrationPassword ? regPassword : undefined,
         companyId: selectedCompany.id,
         companyName: selectedCompany.companyName,
         locationName: selectedLocation,
@@ -490,9 +495,16 @@ export const AuthScreen: React.FC = () => {
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.keyboardContainer}
       >
-        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-          {/* Centered Brand Header - Lower & Prominent Hero Logo */}
-          <View style={styles.logoSection}>
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={[
+            styles.scrollContent,
+            mode === 'sign_in' && styles.scrollContentSignIn,
+          ]}
+        >
+          {/* Centered Brand Header - Balanced Hero Logo */}
+          <View style={[styles.logoSection, mode === 'sign_in' && styles.logoSectionSignIn]}>
             <BrandLogo variant="hero" />
           </View>
 
@@ -515,28 +527,43 @@ export const AuthScreen: React.FC = () => {
                 <TextInput
                   value={signInEmail}
                   onChangeText={setSignInEmail}
-                  placeholder="Email Address (e.g. alex@example.com)"
+                  placeholder="Email address"
                   placeholderTextColor={theme.textMuted}
                   autoCapitalize="none"
+                  autoCorrect={false}
+                  autoComplete="email"
+                  textContentType="emailAddress"
                   keyboardType="email-address"
+                  returnKeyType="next"
+                  onSubmitEditing={() => signInPasswordRef.current?.focus()}
+                  accessibilityLabel="Email address"
                   style={[styles.textInput, { color: theme.textPrimary }]}
                 />
               </View>
 
               {/* Password Input with Inline Placeholder */}
-              <View style={[styles.inputWrapper, { backgroundColor: theme.inputBackground, borderColor: theme.inputBorder, marginTop: 12 }]}>
+              <View style={[styles.inputWrapper, { backgroundColor: theme.inputBackground, borderColor: theme.inputBorder, marginTop: 14 }]}>
                 <Ionicons name="lock-closed-outline" size={18} color={theme.textMuted} style={styles.inputIcon} />
                 <TextInput
+                  ref={signInPasswordRef}
                   value={signInPassword}
                   onChangeText={setSignInPassword}
                   placeholder="Password"
                   placeholderTextColor={theme.textMuted}
                   secureTextEntry={!showSignInPassword}
                   autoCapitalize="none"
+                  autoComplete="current-password"
+                  textContentType="password"
+                  returnKeyType="done"
+                  onSubmitEditing={handleSignInSubmit}
+                  accessibilityLabel="Password"
                   style={[styles.textInput, { color: theme.textPrimary }]}
                 />
                 <TouchableOpacity
                   onPress={() => setShowSignInPassword((v) => !v)}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                  accessibilityRole="button"
+                  accessibilityLabel={showSignInPassword ? 'Hide password' : 'Show password'}
                   style={styles.eyeBtn}
                 >
                   <Ionicons
@@ -550,16 +577,20 @@ export const AuthScreen: React.FC = () => {
               {/* Remember me & Forgot Password */}
               <View style={styles.rowBetween}>
                 <TouchableOpacity
+                  testID="remember-me-toggle"
                   onPress={() => setRememberMe((v) => !v)}
                   style={styles.rememberRow}
                   activeOpacity={0.7}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: rememberMe }}
+                  accessibilityLabel="Remember me"
                 >
                   <Ionicons
                     name={rememberMe ? 'checkbox' : 'square-outline'}
-                    size={19}
+                    size={20}
                     color={rememberMe ? theme.primary : theme.textMuted}
                   />
-                  <Text style={[styles.smallLabel, { color: theme.textSecondary, marginLeft: 6 }]}>
+                  <Text style={[styles.smallLabel, { color: theme.textSecondary, marginLeft: 8 }]}>
                     Remember me
                   </Text>
                 </TouchableOpacity>
@@ -570,7 +601,10 @@ export const AuthScreen: React.FC = () => {
                     setForgotEmail(signInEmail);
                     setMode('forgot_password');
                   }}
+                  style={styles.forgotBtn}
                   activeOpacity={0.7}
+                  accessibilityRole="button"
+                  accessibilityLabel="Forgot password"
                 >
                   <Text style={[styles.forgotText, { color: theme.primary }]}>Forgot Password?</Text>
                 </TouchableOpacity>
@@ -1119,7 +1153,9 @@ export const AuthScreen: React.FC = () => {
                     </View>
                   </View>
 
-                  {/* Password */}
+                  {/* Password (skipped for Google/Apple OAuth users unless accepting a staff invite) */}
+                  {needsRegistrationPassword && (
+                  <>
                   <View style={styles.inputGroup}>
                     <View style={styles.labelRowBetween}>
                       <Text style={[styles.inputLabel, { color: theme.textSecondary, marginBottom: 0 }]}>
@@ -1224,6 +1260,8 @@ export const AuthScreen: React.FC = () => {
                       </Text>
                     )}
                   </View>
+                  </>
+                  )}
 
                   {/* Company Selection (customers only) */}
                   {!inviteToken && (
@@ -1442,12 +1480,20 @@ export const AuthScreen: React.FC = () => {
             </Text>
 
             <Text style={[styles.modalBody, { color: theme.textSecondary }]}>
-              Please verify that <Text style={{ fontWeight: '700', color: theme.textPrimary }}>{selectedCompany?.companyName}</Text> and the location <Text style={{ fontWeight: '700', color: theme.textPrimary }}>{selectedLocation}</Text> are correct.
+              Please verify that{' '}
+              <Text style={{ fontWeight: '700', color: theme.textPrimary }}>{selectedCompany?.companyName}</Text>
+              {' '}and{' '}
+              <Text style={{ fontWeight: '700', color: theme.textPrimary }}>
+                {deliveryFloor && deliveryFloor !== selectedLocation
+                  ? `${selectedLocation} (${deliveryFloor})`
+                  : selectedLocation}
+              </Text>{' '}
+              are correct.
             </Text>
 
             <View style={[styles.modalWarningBox, { backgroundColor: theme.goldWarningSurface, borderColor: theme.goldWarningBorder }]}>
               <Text style={[styles.modalWarningText, { color: theme.textPrimary }]}>
-                ⚠️ <Text style={{ fontWeight: '700' }}>This selection CANNOT be changed later.</Text> If a mistake is made, kitchen administrators must completely purge your profile before you can re-register.
+                <Text style={{ fontWeight: '700' }}>Company changes require an administrator.</Text> You can switch sites or floors later in Profile. If you pick the wrong company, contact the kitchen desk and an administrator can move your account.
               </Text>
             </View>
 
@@ -1484,10 +1530,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingBottom: 40,
   },
+  scrollContentSignIn: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    paddingTop: 24,
+    paddingBottom: 48,
+  },
   logoSection: {
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 76,
+    marginTop: 40,
+    marginBottom: 28,
+  },
+  logoSectionSignIn: {
+    marginTop: 12,
     marginBottom: 36,
   },
   formContainer: {
@@ -1596,12 +1652,19 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginTop: 4,
-    marginBottom: 16,
+    marginTop: 12,
+    marginBottom: 22,
   },
   rememberRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    minHeight: 44,
+    paddingRight: 8,
+  },
+  forgotBtn: {
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingLeft: 8,
   },
   smallLabel: {
     fontSize: 13,

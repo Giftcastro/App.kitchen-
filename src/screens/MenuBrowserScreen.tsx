@@ -6,16 +6,9 @@ import {
   TouchableOpacity,
   StyleSheet,
   Alert,
-  Image,
-  LayoutAnimation,
   Platform,
-  UIManager,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
-
-if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
-  UIManager.setLayoutAnimationEnabledExperimental(true);
-}
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeContext';
@@ -205,10 +198,8 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
   const handleScroll = (event: any) => {
     const scrollY = event.nativeEvent.contentOffset.y;
     if (scrollY > 40 && !isHeaderCollapsed) {
-      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
       setIsHeaderCollapsed(true);
     } else if (scrollY <= 10 && isHeaderCollapsed) {
-      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
       setIsHeaderCollapsed(false);
     }
   };
@@ -279,7 +270,10 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
         showsVerticalScrollIndicator={false}
         onScroll={handleScroll}
         scrollEventThrottle={16}
-        contentContainerStyle={styles.scrollContainer}
+        contentContainerStyle={[
+          styles.scrollContainer,
+          { paddingBottom: cartTotals.itemCount > 0 ? 168 : 108 },
+        ]}
       >
         {/* Search Results Summary when Query is Active */}
         {searchQuery.trim().length > 0 && (
@@ -308,13 +302,23 @@ export const MenuBrowserScreen: React.FC<MenuBrowserScreenProps> = ({
             </Text>
             <TouchableOpacity
               onPress={() => {
-                setSearchQuery('');
-                setSelectedCategoryTab('all');
+                if (searchQuery.trim() || selectedCategoryTab !== 'all') {
+                  setSearchQuery('');
+                  setSelectedCategoryTab('all');
+                } else if (activeMenuType === 'chefs_choice') {
+                  handleMenuTypeChange('standard');
+                } else {
+                  setIsDateModalVisible(true);
+                }
               }}
               style={[styles.clearSearchBtn, { backgroundColor: theme.primary }]}
             >
               <Text style={[styles.clearSearchBtnText, { color: theme.onPrimary }]}>
-                Clear Search Filter
+                {searchQuery.trim() || selectedCategoryTab !== 'all'
+                  ? 'Clear Search Filter'
+                  : activeMenuType === 'chefs_choice'
+                  ? 'Browse Standard Classics'
+                  : 'Choose Another Day'}
               </Text>
             </TouchableOpacity>
           </View>

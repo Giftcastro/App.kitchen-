@@ -51,7 +51,7 @@ const STAGES: [string, string][] = [
 
 export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onNavigateToMenu, focus }) => {
   const { theme } = useTheme();
-  const { orderHistory, submitOrderRating, addItem, categories, menuItems } = useCart();
+  const { orderHistory, submitOrderRating, addItem, categories, menuItems, refreshOrders } = useCart();
   const { placements, dishes: cycleDishes, getWeekIdForDate } = useCycleMenu();
 
   const [activeTab, setActiveTab] = useState<'active' | 'history'>('active');
@@ -157,9 +157,13 @@ export const OrdersScreen: React.FC<OrdersScreenProps> = ({ onNavigateToMenu, fo
     });
   };
 
-  const onRefresh = () => {
+  const onRefresh = async () => {
     setIsRefreshing(true);
-    setTimeout(() => setIsRefreshing(false), 600);
+    try {
+      await refreshOrders();
+    } finally {
+      setIsRefreshing(false);
+    }
   };
 
   const { catalog: optionsCatalog } = useMenuOptions();
@@ -751,7 +755,7 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   sectionCaption: {
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '700',
     letterSpacing: 0.6,
     marginBottom: 8,
@@ -792,12 +796,12 @@ const styles = StyleSheet.create({
     paddingBottom: 10,
   },
   stageTitle: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '600',
   },
   stageDesc: {
-    fontSize: 10,
-    lineHeight: 14,
+    fontSize: 11,
+    lineHeight: 15,
     marginTop: 1,
   },
   detailsBox: {
