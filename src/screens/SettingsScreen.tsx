@@ -85,82 +85,86 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack }) => {
       <SubPageHeader title="Settings" subtitle="App preferences for this device" onBack={onBack} />
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-        <Text style={[styles.sectionTitle, { color: theme.textSecondary }]}>NOTIFICATIONS</Text>
-        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
-          <View style={styles.switchRow}>
-            <View style={styles.switchText}>
-              <Text style={[styles.switchTitle, { color: theme.textPrimary }]}>Push Notifications</Text>
-              <Text style={[styles.switchSubtitle, { color: theme.textSecondary }]}>
-                Alerts when your lunch is on its way and when it has been delivered
+        <View style={styles.sectionBlock}>
+          <Text style={[styles.sectionTitle, { color: theme.textSecondary }]}>NOTIFICATIONS</Text>
+          <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
+            <View style={styles.switchRow}>
+              <View style={styles.switchText}>
+                <Text style={[styles.switchTitle, { color: theme.textPrimary }]}>Push Notifications</Text>
+                <Text style={[styles.switchSubtitle, { color: theme.textSecondary }]}>
+                  Alerts when your lunch is on its way and when it has been delivered
+                </Text>
+              </View>
+              <Switch
+                testID="push-switch"
+                value={pushStatus === 'on'}
+                disabled={isPushBusy || pushStatus === null || pushUnavailable || isStaff}
+                onValueChange={onTogglePush}
+                {...switchColors}
+              />
+            </View>
+            {isStaff ? (
+              <Text style={[styles.notice, { color: theme.textMuted }]}>
+                Push notifications go to customer accounts. Staff see every message in Admin › Notifications.
               </Text>
-            </View>
-            <Switch
-              testID="push-switch"
-              value={pushStatus === 'on'}
-              disabled={isPushBusy || pushStatus === null || pushUnavailable || isStaff}
-              onValueChange={onTogglePush}
-              {...switchColors}
-            />
+            ) : notice ? (
+              <View style={[styles.noticeBox, { backgroundColor: theme.goldWarningSurface, borderColor: theme.goldWarningBorder }]}>
+                <Ionicons name="information-circle-outline" size={16} color={theme.textPrimary} />
+                <Text style={[styles.noticeText, { color: theme.textPrimary }]}>{notice}</Text>
+              </View>
+            ) : pushStatus === 'on' ? (
+              <Text style={[styles.notice, { color: theme.textMuted }]}>
+                Tapping a notification opens the order or message it is about.
+              </Text>
+            ) : null}
           </View>
-          {isStaff ? (
-            <Text style={[styles.notice, { color: theme.textMuted }]}>
-              Push notifications go to customer accounts. Staff see every message in Admin › Notifications.
-            </Text>
-          ) : notice ? (
-            <View style={[styles.noticeBox, { backgroundColor: theme.goldWarningSurface, borderColor: theme.goldWarningBorder }]}>
-              <Ionicons name="information-circle-outline" size={16} color={theme.textPrimary} />
-              <Text style={[styles.noticeText, { color: theme.textPrimary }]}>{notice}</Text>
-            </View>
-          ) : pushStatus === 'on' ? (
-            <Text style={[styles.notice, { color: theme.textMuted }]}>
-              Tapping a notification opens the order or message it is about.
-            </Text>
-          ) : null}
         </View>
 
-        <Text style={[styles.sectionTitle, { color: theme.textSecondary }]}>APPEARANCE</Text>
-        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
-          <View>
-            <Text style={[styles.switchTitle, { color: theme.textPrimary }]}>Light or Dark</Text>
-            <Text style={[styles.switchSubtitle, { color: theme.textSecondary, marginBottom: 10 }]}>
-              Follow this device, or always use one
-            </Text>
-            <AppearanceModePicker />
-          </View>
+        <View style={styles.sectionBlock}>
+          <Text style={[styles.sectionTitle, { color: theme.textSecondary }]}>APPEARANCE</Text>
+          <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
+            <View>
+              <Text style={[styles.switchTitle, { color: theme.textPrimary }]}>Light or Dark</Text>
+              <Text style={[styles.switchSubtitle, { color: theme.textSecondary, marginBottom: 10 }]}>
+                Follow this device, or always use one
+              </Text>
+              <AppearanceModePicker />
+            </View>
 
-          <View style={[styles.divider, { backgroundColor: theme.surfaceBorder }]} />
+            <View style={[styles.divider, { backgroundColor: theme.surfaceBorder }]} />
 
-          <View>
-            <Text style={[styles.switchTitle, { color: theme.textPrimary }]}>Brand Theme</Text>
-            <Text style={[styles.switchSubtitle, { color: theme.textSecondary, marginBottom: 10 }]}>
-              Mediterranean Pantry or Ink &amp; Cream palette
-            </Text>
-            <View style={styles.themeButtonsRow}>
-              {brandThemes.map((bt) => {
-                const isSelected = brandTheme === bt.key;
-                return (
-                  <TouchableOpacity
-                    key={bt.key}
-                    onPress={() => setBrandTheme(bt.key as BrandTheme)}
-                    activeOpacity={0.8}
-                    accessibilityRole="radio"
-                    accessibilityState={{ selected: isSelected }}
-                    style={[
-                      styles.themeCardBtn,
-                      {
-                        backgroundColor: isSelected ? theme.primaryMuted : theme.chipBg,
-                        borderColor: isSelected ? theme.primary : theme.surfaceBorder,
-                      },
-                    ]}
-                  >
-                    <View style={[styles.colorSwatch, { backgroundColor: bt.swatch }]} />
-                    <Text style={[styles.themeCardBtnText, { color: theme.textPrimary }]} numberOfLines={2}>
-                      {bt.label}
-                    </Text>
-                    {isSelected && <Ionicons name="checkmark-circle" size={16} color={theme.primary} style={styles.check} />}
-                  </TouchableOpacity>
-                );
-              })}
+            <View>
+              <Text style={[styles.switchTitle, { color: theme.textPrimary }]}>Brand Theme</Text>
+              <Text style={[styles.switchSubtitle, { color: theme.textSecondary, marginBottom: 10 }]}>
+                Mediterranean Pantry or Ink &amp; Cream palette
+              </Text>
+              <View style={styles.themeButtonsRow}>
+                {brandThemes.map((bt) => {
+                  const isSelected = brandTheme === bt.key;
+                  return (
+                    <TouchableOpacity
+                      key={bt.key}
+                      onPress={() => setBrandTheme(bt.key as BrandTheme)}
+                      activeOpacity={0.8}
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected: isSelected }}
+                      style={[
+                        styles.themeCardBtn,
+                        {
+                          backgroundColor: isSelected ? theme.primaryMuted : theme.chipBg,
+                          borderColor: isSelected ? theme.primary : theme.surfaceBorder,
+                        },
+                      ]}
+                    >
+                      <View style={[styles.colorSwatch, { backgroundColor: bt.swatch }]} />
+                      <Text style={[styles.themeCardBtnText, { color: theme.textPrimary }]} numberOfLines={2}>
+                        {bt.label}
+                      </Text>
+                      {isSelected && <Ionicons name="checkmark-circle" size={16} color={theme.primary} style={styles.check} />}
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
             </View>
           </View>
         </View>
@@ -171,15 +175,16 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack }) => {
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1 },
-  scrollContent: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 110, gap: 16 },
-  sectionTitle: { fontSize: 11, fontWeight: '700', letterSpacing: 0.6, marginTop: 4, marginBottom: -8 },
-  card: { borderRadius: 14, borderWidth: 1, padding: 14 },
+  scrollContent: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 112, gap: 20 },
+  sectionBlock: { gap: 8 },
+  sectionTitle: { fontSize: 11, fontWeight: '700', letterSpacing: 0.6, marginLeft: 4 },
+  card: { borderRadius: 16, borderWidth: 1, padding: 14 },
   switchRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 4 },
   switchText: { flex: 1, minWidth: 0 },
-  switchTitle: { fontSize: 13, fontWeight: '700' },
-  switchSubtitle: { fontSize: 11, marginTop: 2 },
-  divider: { height: 1, marginVertical: 12 },
-  notice: { fontSize: 11, marginTop: 8, lineHeight: 15 },
+  switchTitle: { fontSize: 14, fontWeight: '700' },
+  switchSubtitle: { fontSize: 12, marginTop: 2, lineHeight: 17 },
+  divider: { height: 1, marginVertical: 14 },
+  notice: { fontSize: 12, marginTop: 8, lineHeight: 16 },
   noticeBox: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -189,18 +194,19 @@ const styles = StyleSheet.create({
     padding: 10,
     marginTop: 10,
   },
-  noticeText: { flex: 1, fontSize: 11, lineHeight: 15 },
+  noticeText: { flex: 1, fontSize: 12, lineHeight: 17 },
   themeButtonsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   themeCardBtn: {
     flexGrow: 1,
     flexBasis: 140,
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     padding: 10,
-    borderRadius: 10,
+    borderRadius: 12,
     borderWidth: 1.5,
   },
   colorSwatch: { width: 14, height: 14, borderRadius: 7, marginRight: 6 },
-  themeCardBtnText: { flex: 1, fontSize: 11, fontWeight: '700' },
+  themeCardBtnText: { flex: 1, fontSize: 12, fontWeight: '700' },
   check: { marginLeft: 6 },
 });

@@ -118,7 +118,7 @@ export const KitchenMessagesScreen: React.FC<KitchenMessagesScreenProps> = ({
     <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.background }]} edges={['top', 'left', 'right']}>
       <SubPageHeader
         title="Kitchen Messages"
-        subtitle="One-way operational updates from head kitchen"
+        subtitle="Delivery updates and kitchen announcements"
         onBack={onBack}
       />
 

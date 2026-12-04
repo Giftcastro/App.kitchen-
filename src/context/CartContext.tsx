@@ -41,7 +41,9 @@ import {
   fetchMyPersonalDiscountFromDb,
   fetchSavedCartFromDb,
   saveCartToDb,
+  fetchPublicHolidayEntriesFromDb,
 } from '../services/supabaseDataService';
+import { setLivePublicHolidays } from '../data/holidays';
 import { computeMealDiscounts, shortDiscount } from '../utils/mealDiscounts';
 import { optionsKey, optionsPrice } from '../utils/menuOptions';
 import { setContactEmails } from '../services/contactEmails';
@@ -174,6 +176,7 @@ interface CartContextType {
   readBroadcastIds: string[];
   markBroadcastsAsRead: () => Promise<void>;
   refreshBroadcasts: () => Promise<void>;
+  refreshOrders: () => Promise<void>;
   ensureCorporateAccountsLoaded: (force?: boolean) => Promise<void>;
 }
 
@@ -374,6 +377,9 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
             ordersPromise,
             refreshBroadcasts(),
             fetchContactEmailsFromDb().then(setContactEmails),
+            fetchPublicHolidayEntriesFromDb().then((entries) => {
+              if (entries.length > 0) setLivePublicHolidays(entries);
+            }),
           ]);
 
           if (dbCats.length > 0) {
@@ -445,9 +451,31 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const refreshBroadcastsRef = useRef(refreshBroadcasts);
+  refreshBroadcastsRef.current = refreshBroadcasts;
+
+  const refreshOrders = useCallback(async () => {
+    if (!isSupabaseConfigured() || !currentUser?.id) return;
+    try {
+      const dbOrders =
+        currentUser.role === 'admin' || currentUser.role === 'chef'
+          ? await fetchAllOrdersFromDb()
+          : await fetchUserOrdersFromDb(currentUser.id);
+      setOrderHistory(dbOrders);
+      AsyncStorage.setItem(ORDER_HISTORY_STORAGE_KEY, JSON.stringify(dbOrders)).catch(() => {});
+    } catch (e) {
+      console.warn('Error refreshing orders:', e);
+    }
+  }, [currentUser?.id, currentUser?.role]);
+
   // Real-Time Supabase Multiplexed WebSocket Subscription (ONLY active after user signs in)
   useEffect(() => {
     if (!isSupabaseConfigured() || !currentUser?.id) return;
+
+    const isStaff = currentUser.role === 'admin' || currentUser.role === 'chef';
+    const ordersFilter = isStaff
+      ? { event: '*' as const, schema: 'public', table: 'orders' }
+      : { event: '*' as const, schema: 'public', table: 'orders', filter: `user_id=eq.${currentUser.id}` };
 
     const liveSyncChannel = supabase
       .channel(`realtime:kitchenco_sync_${currentUser.id}`)
@@ -467,17 +495,12 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
           if (freshCats.length > 0) setCategories(freshCats);
         }
       )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'orders' },
-        async () => {
-          const dbOrders =
-            currentUser.role === 'admin' || currentUser.role === 'chef'
-              ? await fetchAllOrdersFromDb()
-              : await fetchUserOrdersFromDb(currentUser.id);
-          setOrderHistory(dbOrders);
-        }
-      )
+      .on('postgres_changes', ordersFilter, async () => {
+        const dbOrders = isStaff
+          ? await fetchAllOrdersFromDb()
+          : await fetchUserOrdersFromDb(currentUser.id);
+        setOrderHistory(dbOrders);
+      })
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'companies' },
@@ -499,7 +522,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         'postgres_changes',
         { event: '*', schema: 'public', table: 'broadcast_messages' },
         async () => {
-          await refreshBroadcasts();
+          await refreshBroadcastsRef.current();
         }
       )
       .on(
@@ -514,7 +537,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => {
       supabase.removeChannel(liveSyncChannel);
     };
-  }, [currentUser?.id, currentUser?.role]);
+  }, [currentUser?.id, currentUser?.role, reloadPersonalDiscount]);
 
   const activeDateCartItems = (deliveryDate: string): CartItem[] => {
     return cartItems.filter((item) => item.targetDeliveryDate === deliveryDate);
@@ -1204,6 +1227,7 @@ const mustSave = async (saving: Promise<boolean>, what: string) => {
         readBroadcastIds,
         markBroadcastsAsRead,
         refreshBroadcasts,
+        refreshOrders,
         ensureCorporateAccountsLoaded,
       }}
     >

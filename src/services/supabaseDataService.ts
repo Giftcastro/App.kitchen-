@@ -317,6 +317,7 @@ export interface CheckoutCartPayload {
       size: 'standard' | 'large';
       quantity: number;
       addOns: string[];
+      options?: string[];
       allergyNotes?: string;
     }[];
   }[];
@@ -702,18 +703,28 @@ export async function fetchCorporateAccountsFromDb(): Promise<CorporateAccount[]
 // ============================================================================
 
 export async function fetchPublicHolidaysFromDb(): Promise<string[]> {
+  const entries = await fetchPublicHolidayEntriesFromDb();
+  return entries.map((e) => e.date);
+}
+
+export async function fetchPublicHolidayEntriesFromDb(): Promise<{ date: string; name: string }[]> {
   if (!isSupabaseConfigured()) return [];
 
   const { data, error } = await supabase
     .from('public_holidays')
-    .select('holiday_date')
+    .select('holiday_date, name')
     .order('holiday_date', { ascending: true });
 
   if (error || !data) {
     return [];
   }
 
-  return data.map((r: any) => r.holiday_date);
+  return data
+    .filter((r: any) => Boolean(r?.holiday_date))
+    .map((r: any) => ({
+      date: String(r.holiday_date),
+      name: String(r.name || 'Public Holiday'),
+    }));
 }
 
 // ============================================================================

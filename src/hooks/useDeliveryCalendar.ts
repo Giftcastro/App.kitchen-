@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useCallback, useSyncExternalStore } from 'react';
 import { DeliveryDateOption } from '../types';
 import { generate14WeekdayOptions, getNowInSAST } from '../utils/sastTime';
+import { subscribePublicHolidays } from '../data/holidays';
 
 // The chosen delivery day is shared by the menu and checkout. Kept per hook instance, they
 // each had their own and disagreed about which day was selected. It lives in memory only and
@@ -65,13 +66,18 @@ export function useDeliveryCalendar(): UseDeliveryCalendarResult {
     }
   }, [selectedDate, deliveryDates, firstAvailable]);
 
-  // Periodic refresh every 60 seconds to maintain live SAST 9:00 AM cutoff accuracy
+  // Periodic refresh every 60 seconds to maintain live SAST 9:00 AM cutoff accuracy,
+  // plus immediate refresh when live public_holidays arrive from Supabase.
   useEffect(() => {
+    const unsubscribeHolidays = subscribePublicHolidays(refreshCalendar);
     const interval = setInterval(() => {
       refreshCalendar();
     }, 60000);
 
-    return () => clearInterval(interval);
+    return () => {
+      unsubscribeHolidays();
+      clearInterval(interval);
+    };
   }, [refreshCalendar]);
 
   const selectedDateOption = useMemo(() => {

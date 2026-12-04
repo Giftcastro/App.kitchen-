@@ -67,7 +67,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const isDark = useMemo(() => {
     if (themeMode === 'system') {
-      return systemColorScheme !== 'light';
+      return systemColorScheme === 'dark';
     }
     return themeMode === 'dark';
   }, [themeMode, systemColorScheme]);

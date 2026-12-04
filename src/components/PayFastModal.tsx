@@ -32,13 +32,23 @@ interface PayFastModalProps {
   amountDue: number;
   itemCount: number;
   selectedDateOption?: DeliveryDateOption;
+  deliveryDatesSummary?: string;
   userLocation?: string;
   userEmail?: string;
   checkoutPayload: CheckoutCartPayload;
   onPaymentConfirmed: () => void | Promise<void>;
 }
 
-type PaymentMethodKey = 'eft' | 'card' | 'masterpass';
+const SHORT_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function formatShortIsoDate(isoDate: string): string {
+  const parts = isoDate.split('-').map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return isoDate;
+  const dt = new Date(parts[0], parts[1] - 1, parts[2]);
+  if (Number.isNaN(dt.getTime())) return isoDate;
+  return `${SHORT_DAYS[dt.getDay()]}, ${dt.getDate()} ${SHORT_MONTHS[dt.getMonth()]}`;
+}
 
 const POLL_INTERVAL_MS = 3000;
 const MAX_WAIT_MS = 15 * 60 * 1000;
@@ -69,20 +79,31 @@ export const PayFastModal: React.FC<PayFastModalProps> = ({
   amountDue,
   itemCount,
   selectedDateOption,
+  deliveryDatesSummary,
   userLocation: customUserLocation,
   userEmail,
   checkoutPayload,
   onPaymentConfirmed,
 }) => {
-  const { theme, isDark } = useTheme();
+  const { theme } = useTheme();
   const { currentUser } = useAuth();
 
-  const [selectedMethod, setSelectedMethod] = useState<PaymentMethodKey>('eft');
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
 
   const userLocation = customUserLocation || (currentUser
-    ? `${currentUser.companyName} • ${currentUser.deliveryFloor}`
-    : 'Corporate Partner • Main Drop-off Floor');
+    ? `${currentUser.companyName}${currentUser.deliveryFloor ? ` • ${currentUser.deliveryFloor}` : ''}`
+    : 'Corporate Partner');
+
+  const payloadDates = checkoutPayload?.dates || [];
+  const scheduledDeliveryText =
+    deliveryDatesSummary ||
+    (payloadDates.length > 1
+      ? `${payloadDates.length} delivery days`
+      : payloadDates.length === 1
+      ? formatShortIsoDate(payloadDates[0].date)
+      : selectedDateOption
+      ? `${selectedDateOption.dayName}, ${selectedDateOption.dayNumber} ${selectedDateOption.monthName}`
+      : 'Next available day');
 
   const covered = isFullyCovered(amountDue, itemCount);
 
@@ -178,8 +199,8 @@ export const PayFastModal: React.FC<PayFastModalProps> = ({
                   {userLocation}
                 </Text>
               </View>
-              <Text style={[styles.destSubtitle, { color: theme.textSecondary }]}>
-                Scheduled Delivery: {selectedDateOption ? `${selectedDateOption.dayName}, ${selectedDateOption.dayNumber} ${selectedDateOption.monthName}` : 'Next available day'} • Lunchtime delivery
+              <Text testID="payfast-delivery-summary" style={[styles.destSubtitle, { color: theme.textSecondary }]}>
+                Scheduled Delivery: {scheduledDeliveryText} • Lunchtime delivery
               </Text>
             </View>
 
@@ -201,58 +222,24 @@ export const PayFastModal: React.FC<PayFastModalProps> = ({
                 </View>
               </View>
             ) : (
-            <>
-            {/* Payment Methods */}
-            <Text style={[styles.sectionHeading, { color: theme.textSecondary }]}>
-              SELECT PAYMENT METHOD
-            </Text>
-
-            {/* 1. Instant PayFast Gateway */}
-            <TouchableOpacity
-              activeOpacity={0.8}
-              onPress={() => setSelectedMethod('eft')}
-              style={[
-                styles.methodCard,
-                { backgroundColor: theme.surface, borderColor: theme.surfaceBorder },
-                selectedMethod === 'eft' && { borderColor: theme.textPrimary, backgroundColor: theme.primaryMuted },
-              ]}
-            >
-              <View style={styles.methodLeft}>
-                <View style={[styles.iconCircle, { backgroundColor: theme.surfaceHighlight }]}>
-                  <Ionicons name="shield-checkmark" size={18} color={theme.textPrimary} />
-                </View>
-                <View>
-                  <Text style={[styles.methodTitle, { color: theme.textPrimary }]}>PayFast Secure Gateway</Text>
-                  <Text style={[styles.methodDesc, { color: theme.textSecondary }]}>
-                    Instant EFT (Capitec Pay / Ozow), Card & Masterpass
-                  </Text>
+              <View
+                style={[
+                  styles.methodCard,
+                  { backgroundColor: theme.surface, borderColor: theme.surfaceBorder },
+                ]}
+              >
+                <View style={styles.methodLeft}>
+                  <View style={[styles.iconCircle, { backgroundColor: theme.surfaceHighlight }]}>
+                    <Ionicons name="shield-checkmark" size={18} color={theme.textPrimary} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.methodTitle, { color: theme.textPrimary }]}>PayFast Secure Gateway</Text>
+                    <Text style={[styles.methodDesc, { color: theme.textSecondary }]}>
+                      Instant EFT (Capitec Pay / Ozow), Card &amp; Masterpass
+                    </Text>
+                  </View>
                 </View>
               </View>
-              <Ionicons
-                name="checkmark-circle"
-                size={20}
-                color={theme.primary}
-              />
-            </TouchableOpacity>
-
-            {/* Note: Debit / Credit Card and Masterpass QR options commented out for sandbox simplicity */}
-            {/*
-            <TouchableOpacity onPress={() => setSelectedMethod('card')} style={styles.methodCard}>
-              <Text>Debit / Credit Card</Text>
-            </TouchableOpacity>
-            <TouchableOpacity onPress={() => setSelectedMethod('masterpass')} style={styles.methodCard}>
-              <Text>Masterpass / SnapScan QR</Text>
-            </TouchableOpacity>
-            */}
-
-            {/* Security Guarantee Pill */}
-            {/*<View style={[styles.securityBadge, { backgroundColor: theme.surfaceHighlight }]}>*/}
-            {/*  <Ionicons name="lock-closed" size={14} color={theme.textPrimary} />*/}
-            {/*  <Text style={[styles.securityText, { color: theme.textSecondary }]}>*/}
-            {/*    256-Bit SSL Encrypted • PCI DSS Level 1 Certified*/}
-            {/*  </Text>*/}
-            {/*</View>*/}
-            </>
             )}
 
             {/* Pay Button CTA */}

@@ -10,6 +10,8 @@ import {
   Linking,
   Modal,
   TextInput,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -117,40 +119,51 @@ export const HelpScreen: React.FC<HelpScreenProps> = ({ onBack }) => {
       <SubPageHeader title="Help & Support" subtitle="Problems, policies and the kitchen desk" onBack={onBack} />
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-        <Text style={[styles.sectionTitle, { color: theme.textSecondary }]}>SUPPORT &amp; COMPLAINTS</Text>
-        <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
-          <Row
-            icon="document-text-outline"
-            iconColor="#D53220"
-            title="Report a Problem"
-            subtitle="Order not arrived, missing or wrong meal, food quality, anything else"
-            onPress={openComplaintForm}
-          />
-          <View style={[styles.divider, { backgroundColor: theme.surfaceBorder }]} />
-          <Row
-            icon="shield-checkmark-outline"
-            title="Cancellation & Cutoff Policy"
-            subtitle="9:00 AM SAST, two business days before delivery"
-            onPress={() => setIsPolicyOpen(true)}
-          />
-          <View style={[styles.divider, { backgroundColor: theme.surfaceBorder }]} />
-          <Row
-            icon="help-buoy-outline"
-            title="Contact Kitchen Desk"
-            subtitle={contact.helpSupport}
-            onPress={handleSupportContact}
-          />
+        <View style={styles.sectionBlock}>
+          <Text style={[styles.sectionTitle, { color: theme.textSecondary }]}>SUPPORT &amp; COMPLAINTS</Text>
+          <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
+            <Row
+              icon="document-text-outline"
+              iconColor={theme.error}
+              title="Report a Problem"
+              subtitle="Order not arrived, missing or wrong meal, food quality, anything else"
+              onPress={openComplaintForm}
+            />
+            <View style={[styles.divider, { backgroundColor: theme.surfaceBorder }]} />
+            <Row
+              icon="shield-checkmark-outline"
+              title="Cancellation & Cutoff Policy"
+              subtitle="9:00 AM SAST, two business days before delivery"
+              onPress={() => setIsPolicyOpen(true)}
+            />
+            <View style={[styles.divider, { backgroundColor: theme.surfaceBorder }]} />
+            <Row
+              icon="help-buoy-outline"
+              title="Contact Kitchen Desk"
+              subtitle={contact.helpSupport}
+              onPress={handleSupportContact}
+            />
+          </View>
         </View>
       </ScrollView>
 
       {/* Report a Problem */}
       <Modal visible={isComplaintModalOpen} transparent animationType="slide" onRequestClose={() => setIsComplaintModalOpen(false)}>
-        <View style={styles.modalOverlayBottom}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={styles.modalOverlayBottom}
+        >
           <View style={[styles.modalSheet, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
+            <View style={[styles.sheetGrabber, { backgroundColor: theme.surfaceBorderLight }]} />
             <View style={styles.sheetHeaderRow}>
               <Text style={[styles.sheetTitle, { color: theme.textPrimary }]}>Report a Problem</Text>
-              <TouchableOpacity onPress={() => setIsComplaintModalOpen(false)} style={styles.sheetCloseBtn} accessibilityLabel="Close">
-                <Ionicons name="close" size={20} color={theme.textPrimary} />
+              <TouchableOpacity
+                onPress={() => setIsComplaintModalOpen(false)}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                style={[styles.sheetCloseBtn, { backgroundColor: theme.chipBg }]}
+                accessibilityLabel="Close"
+              >
+                <Ionicons name="close" size={18} color={theme.textPrimary} />
               </TouchableOpacity>
             </View>
 
@@ -261,7 +274,7 @@ export const HelpScreen: React.FC<HelpScreenProps> = ({ onBack }) => {
               )}
             </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       <CancellationPolicyModal visible={isPolicyOpen} onClose={() => setIsPolicyOpen(false)} />
@@ -271,15 +284,16 @@ export const HelpScreen: React.FC<HelpScreenProps> = ({ onBack }) => {
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1 },
-  scrollContent: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 110, gap: 16 },
-  sectionTitle: { fontSize: 11, fontWeight: '700', letterSpacing: 0.6, marginTop: 4, marginBottom: -8 },
-  card: { borderRadius: 14, borderWidth: 1, padding: 14 },
+  scrollContent: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 112, gap: 20 },
+  sectionBlock: { gap: 8 },
+  sectionTitle: { fontSize: 11, fontWeight: '700', letterSpacing: 0.6, marginLeft: 4 },
+  card: { borderRadius: 16, borderWidth: 1, padding: 14 },
   divider: { height: 1, marginVertical: 10 },
-  navRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 6, gap: 8 },
+  navRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 48, paddingVertical: 6, gap: 8 },
   navLeft: { flexDirection: 'row', alignItems: 'center', flex: 1, minWidth: 0 },
   navText: { marginLeft: 10, flex: 1, minWidth: 0 },
-  navTitle: { fontSize: 13, fontWeight: '600' },
-  navSubtitle: { fontSize: 11, marginTop: 1 },
+  navTitle: { fontSize: 14, fontWeight: '600' },
+  navSubtitle: { fontSize: 12, marginTop: 2, lineHeight: 16 },
   modalOverlayBottom: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
   modalSheet: {
     width: '100%',
@@ -289,13 +303,21 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 24,
     borderWidth: 1,
     borderBottomWidth: 0,
-    padding: 20,
-    paddingBottom: 36,
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    paddingBottom: Platform.OS === 'ios' ? 36 : 24,
     maxHeight: '85%',
+  },
+  sheetGrabber: {
+    width: 44,
+    height: 4,
+    borderRadius: 2,
+    alignSelf: 'center',
+    marginBottom: 14,
   },
   sheetHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 },
   sheetTitle: { fontSize: 18, fontWeight: '700', fontFamily: typography.heading },
-  sheetCloseBtn: { padding: 4 },
+  sheetCloseBtn: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
   formLabel: { fontSize: 11, fontWeight: '700', marginBottom: 6 },
   complaintOptionsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 10 },
   complaintTypeBtn: {
