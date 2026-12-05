@@ -3,42 +3,42 @@ import { ThemeColors } from '../types';
 
 export const typography = {
   heading: Platform.select({
-    web: "'Century Gothic', 'CenturyGothic', 'AppleGothic', 'URW Gothic L', 'Avant Garde', sans-serif",
-    ios: 'Century Gothic',
+    web: "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, sans-serif",
+    ios: undefined,
     android: 'sans-serif',
-    default: 'GotchaGothic',
-  }) as string,
+    default: undefined,
+  }) as string | undefined,
   headingLight: Platform.select({
-    web: "'Century Gothic', 'CenturyGothic', 'AppleGothic', 'URW Gothic L', sans-serif",
-    ios: 'Century Gothic',
+    web: "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, sans-serif",
+    ios: undefined,
     android: 'sans-serif-light',
-    default: 'GotchaGothic-Light',
-  }) as string,
+    default: undefined,
+  }) as string | undefined,
   headingStamp: 'GotchaGothic-StampBasic',
   body: Platform.select({
-    web: "'Century Gothic', 'CenturyGothic', 'AppleGothic', sans-serif",
-    ios: 'Century Gothic',
+    web: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif",
+    ios: undefined,
     android: 'sans-serif',
-    default: 'RobotoCondensed_400Regular',
-  }) as string,
+    default: undefined,
+  }) as string | undefined,
   bodyMedium: Platform.select({
-    web: "'Century Gothic', 'CenturyGothic', 'AppleGothic', sans-serif",
-    ios: 'Century Gothic',
+    web: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif",
+    ios: undefined,
     android: 'sans-serif-medium',
-    default: 'RobotoCondensed_500Medium',
-  }) as string,
+    default: undefined,
+  }) as string | undefined,
   bodyBold: Platform.select({
-    web: "'Century Gothic', 'CenturyGothic', 'AppleGothic', sans-serif",
-    ios: 'Century Gothic',
+    web: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif",
+    ios: undefined,
     android: 'sans-serif',
-    default: 'RobotoCondensed_700Bold',
-  }) as string,
+    default: undefined,
+  }) as string | undefined,
   centuryGothic: Platform.select({
-    web: "'Century Gothic', 'CenturyGothic', 'AppleGothic', sans-serif",
-    ios: 'Century Gothic',
+    web: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif",
+    ios: undefined,
     android: 'sans-serif',
-    default: 'Century Gothic',
-  }) as string,
+    default: undefined,
+  }) as string | undefined,
 };
 
 export const darkColors: ThemeColors = {
@@ -66,7 +66,7 @@ export const darkColors: ThemeColors = {
   // Typography (Warm Cream primary on dark carbon)
   textPrimary: '#F7F2E8',
   textSecondary: '#A1A1AA',
-  textMuted: '#71717A',
+  textMuted: '#94949D',
   textInverse: '#121212',
 
   // Status & Subtle Alerts
@@ -128,7 +128,7 @@ export const lightColors: ThemeColors = {
   // Typography (Sharp Carbon Black)
   textPrimary: '#121212',
   textSecondary: '#4E4E4E',
-  textMuted: '#767676',
+  textMuted: '#666666',
   textInverse: '#FFFFFF',
 
   // Status & Subtle Alerts
@@ -187,7 +187,7 @@ export const pantryLightColors: ThemeColors = {
   subtleFillStrong: 'rgba(213, 50, 32, 0.149)',
   textPrimary: '#33351D',
   textSecondary: '#6B6B4F',
-  textMuted: '#8A8A6E',
+  textMuted: '#6D6D52',
   textInverse: '#FFFFFF',
   // Notices and disabled controls, in the pantry palette rather than inherited Ink & Cream.
   goldWarning: '#33351D',

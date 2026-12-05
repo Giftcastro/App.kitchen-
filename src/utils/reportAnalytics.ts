@@ -15,6 +15,8 @@
 import { CartItem, MenuCategory, MenuItem, OrderHistoryItem } from '../types';
 import { addDaysIso, endOfMonthIso, isActiveOrder, isDelivered, isSale, isUnfulfilled } from './adminMetrics';
 import { formatDateISO, parseDateISO } from './sastTime';
+import { vatIncluded } from '../config/business';
+import { describeOptions } from './menuOptions';
 
 type Order = OrderHistoryItem;
 
@@ -767,7 +769,9 @@ export function buildReport(
       quantity: line.item.quantity,
       menuValue: line.item.totalPrice || 0,
       revenue: line.revenue,
-      addOns: (line.item.selectedAddOns || []).map((a) => a.name).join(', '),
+      addOns: [describeOptions(line.item.selectedOptions), (line.item.selectedAddOns || []).map((a) => a.name).join(', ')]
+        .filter(Boolean)
+        .join(' · '),
       orderRating: line.order.rating?.rating ?? null,
     });
   }
@@ -890,7 +894,9 @@ export function buildReport(
     fulfilmentRate: delivered + unfulfilled > 0 ? (delivered / (delivered + unfulfilled)) * 100 : null,
     deliveryFees: scoped.reduce((s, o) => s + (o.deliveryFee || 0), 0),
     discounts: scoped.reduce((s, o) => s + (o.discountZar || 0), 0),
-    vat: scoped.reduce((s, o) => s + (o.vatAmount || 0), 0),
+    // Prices include VAT, so this is the VAT inside what was paid (also for orders placed
+    // before v23, which stored 0).
+    vat: scoped.reduce((s, o) => s + vatIncluded(o.totalPaid || 0).vat, 0),
     uniqueCustomers: ordersPerCustomer.size,
     repeatCustomers: [...ordersPerCustomer.values()].filter((n) => n > 1).length,
     avgRating: rated.length > 0 ? rated.reduce((s, o) => s + o.rating!.rating, 0) / rated.length : null,

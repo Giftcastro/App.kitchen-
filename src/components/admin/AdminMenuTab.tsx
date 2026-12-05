@@ -16,13 +16,16 @@ import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import { useTheme } from '../../theme/ThemeContext';
 import { useCart } from '../../context/CartContext';
-import { MenuItem, MenuCategory, CycleWeekPlan, CycleDayPlan } from '../../types';
-import { EIGHT_WEEK_CYCLE_DATA, INITIAL_CYCLE_WEEKS, getCategoryHeroImage } from '../../data/mockData';
-import { addWeeks, formatMondayLabel, mondayOf, nextOverrideMonday } from '../../utils/cycleWeek';
-import { chefsChoiceCategories } from '../../utils/chefsChoice';
-import { formatDateISO, getNowInSAST } from '../../utils/sastTime';
+import { MenuItem, MenuCategory, MenuType } from '../../types';
+import { getCategoryHeroImage } from '../../data/mockData';
 import { imageUrlProblem } from '../../utils/imageUrl';
 import { RemoteImage } from '../RemoteImage';
+import { useCycleMenu } from '../../context/CycleMenuContext';
+import { CycleMenuEditor } from './CycleMenuEditor';
+import { DietaryTagsModal } from './DietaryTagsModal';
+import { MenuOptionsModal } from './MenuOptionsModal';
+import { DishOptionGroupsPicker } from './DishOptionGroupsPicker';
+import { useMenuOptions } from '../../context/MenuOptionsContext';
 
 const saveOrWarn = async <T,>(save: () => Promise<T>): Promise<T | null> => {
   try {
@@ -38,21 +41,29 @@ export const AdminMenuTab: React.FC = () => {
   const {
     menuItems,
     categories,
-    cycleWeeks,
-    cyclePlans: liveCyclePlans,
-    activeCycleWeekNumber,
-    getCycleWeekForDate,
-    setActiveCycleWeek,
     addMenuItem,
     updateMenuItem,
     archiveMenuItem,
     addCategory,
     updateCategory,
-    updateCycleDayPlan,
-    updateCycleRotation,
   } = useCart();
-  const availableWeeks = cycleWeeks.length > 0 ? cycleWeeks : INITIAL_CYCLE_WEEKS;
-  const effectiveCyclePlans = liveCyclePlans.length > 0 ? liveCyclePlans : EIGHT_WEEK_CYCLE_DATA;
+  const { activeDietaryTagNames } = useCycleMenu();
+  // Choices customers make on a dish, such as the bread (v24).
+  const { catalog: optionsCatalog, setDishGroups } = useMenuOptions();
+  const [isOptionsOpen, setIsOptionsOpen] = useState<boolean>(false);
+  const [editOptionGroupIds, setEditOptionGroupIds] = useState<string[]>([]);
+  const [originalOptionGroupIds, setOriginalOptionGroupIds] = useState<string[]>([]);
+  const linkedGroupIds = (menuItemId: string) =>
+    optionsCatalog.links
+      .filter((l) => l.menuItemId === menuItemId)
+      .sort((a, b) => a.displayOrder - b.displayOrder)
+      .map((l) => l.groupId);
+  /** Saves the dish's option groups when they changed. False (with a message) if refused. */
+  const saveDishOptions = async (menuItemId: string): Promise<boolean> => {
+    if (editOptionGroupIds.join('|') === originalOptionGroupIds.join('|')) return true;
+    return (await saveOrWarn(async () => (await setDishGroups({ menuItemId }, editOptionGroupIds), true))) === true;
+  };
+  const [isTagsOpen, setIsTagsOpen] = useState<boolean>(false);
 
   // Sub-tab: 'static' | 'cycle'
   const [activeSubTab, setActiveSubTab] = useState<'static' | 'cycle'>('static');
@@ -86,29 +97,12 @@ export const AdminMenuTab: React.FC = () => {
   const [catHeroUrlInput, setCatHeroUrlInput] = useState<string>('');
   // The link whose preview failed to load, so a broken image is never saved.
   const [catPreviewFailedUrl, setCatPreviewFailedUrl] = useState<string | null>(null);
-
-  // 8-Week Cycle scheduling & editing states
-  const [browsingWeekNumber, setBrowsingWeekNumber] = useState<number>(activeCycleWeekNumber || 1);
-  const [editingCycleDay, setEditingCycleDay] = useState<{ week: number; day: CycleDayPlan } | null>(null);
-  const [editMainMeal, setEditMainMeal] = useState<string>('');
-  const [editVegMeal, setEditVegMeal] = useState<string>('');
-  const [editHealthyMeal, setEditHealthyMeal] = useState<string>('');
-  const [editCurry, setEditCurry] = useState<string>('');
-  const [editSandwich, setEditSandwich] = useState<string>('');
-
-  // Editing Week Rotation Title & Description Modal
-  const [isEditingWeekMeta, setIsEditingWeekMeta] = useState<boolean>(false);
-  const [editWeekTitle, setEditWeekTitle] = useState<string>('');
-  const [editWeekDescription, setEditWeekDescription] = useState<string>('');
-
-  useEffect(() => {
-    if (activeCycleWeekNumber) {
-      setBrowsingWeekNumber(activeCycleWeekNumber);
-    }
-  }, [activeCycleWeekNumber]);
+  const [catIsActive, setCatIsActive] = useState<boolean>(true);
+  const [newCatMenuType, setNewCatMenuType] = useState<MenuType>('standard');
 
   // Dietary tags options
-  const DIETARY_OPTIONS = ['Halaal', 'Vegetarian', 'Vegan', 'Gluten-Free', 'High-Protein', 'Dairy-Free'];
+  // The editable list (Admin > Menu > Tags), plus any tag already on the dish being edited.
+  const DIETARY_OPTIONS = Array.from(new Set([...activeDietaryTagNames, ...editDietaryTags]));
 
   const standardCategories = useMemo(() => {
     return categories
@@ -171,6 +165,8 @@ export const AdminMenuTab: React.FC = () => {
     setEditCategoryId(defaultCatId);
     setEditDietaryTags(['Halaal']);
     setEditIsAvailable(true);
+    setEditOptionGroupIds([]);
+    setOriginalOptionGroupIds([]);
   };
 
   // Open Full Item Edit Modal
@@ -185,6 +181,8 @@ export const AdminMenuTab: React.FC = () => {
     setEditCategoryId(item.categoryId || standardCategories[0]?.id || 'cat_salad_bar');
     setEditDietaryTags(item.dietaryTags || []);
     setEditIsAvailable(item.isAvailable !== false);
+    setEditOptionGroupIds(linkedGroupIds(item.id));
+    setOriginalOptionGroupIds(linkedGroupIds(item.id));
   };
 
   const handleToggleDietaryTag = (tag: string) => {
@@ -229,6 +227,7 @@ export const AdminMenuTab: React.FC = () => {
       const created = await saveOrWarn(() => addMenuItem(newDishPayload));
       if (!created) return;
       setLocalItems((prev) => [created, ...prev.filter((i) => i.id !== created.id)]);
+      if (!(await saveDishOptions(created.id))) return;
       Alert.alert('Dish Created ✓', `"${created.name}" has been saved to the live database.`);
       return;
     }
@@ -258,6 +257,7 @@ export const AdminMenuTab: React.FC = () => {
       setLocalItems(menuItems);
       return;
     }
+    if (!(await saveDishOptions(targetId))) return;
     Alert.alert('Menu Item Updated ✓', `"${editName.trim()}" has been updated in the live database.`);
   };
 
@@ -282,8 +282,10 @@ export const AdminMenuTab: React.FC = () => {
   };
 
   // Open Category Create / Edit Modal
-  const handleOpenCatModal = (cat?: MenuCategory) => {
+  const handleOpenCatModal = (cat?: MenuCategory, menuType: MenuType = 'standard') => {
     setCatPreviewFailedUrl(null);
+    setNewCatMenuType(cat?.menuType || menuType);
+    setCatIsActive(cat?.isActive !== false);
     if (cat) {
       setEditingCat(cat);
       setCatNameInput(cat.name);
@@ -320,6 +322,7 @@ export const AdminMenuTab: React.FC = () => {
         await updateCategory(editingCat.id, {
           name: catNameInput.trim(),
           heroImage: newImageUrl || editingCat.heroImage,
+          isActive: catIsActive,
         });
         return true;
       });
@@ -332,107 +335,14 @@ export const AdminMenuTab: React.FC = () => {
           name: catNameInput.trim(),
           slug,
           heroImage: newImageUrl || getCategoryHeroImage(undefined, catNameInput.trim()),
-          menuType: 'standard',
-          displayOrder: categories.length + 1,
-          isActive: true,
+          menuType: newCatMenuType,
+          displayOrder: categories.filter((c) => c.menuType === newCatMenuType).length + 1,
+          isActive: catIsActive,
         })
       );
       if (!created) return;
       Alert.alert('Category Added ✓', `"${catNameInput.trim()}" has been added to the database.`);
     }
-  };
-
-  // Open Cycle Day Edit
-  const handleOpenEditCycleDay = (weekNum: number, dayPlan: CycleDayPlan) => {
-    setEditingCycleDay({ week: weekNum, day: dayPlan });
-    setEditMainMeal(dayPlan.main_meal);
-    setEditVegMeal(dayPlan.vegetarian_meal);
-    setEditHealthyMeal(dayPlan.healthy_meal);
-    setEditCurry(dayPlan.curry_of_the_day);
-    setEditSandwich(dayPlan.gourmet_sandwich);
-  };
-
-  // Save Cycle Day Edit (persisted to Supabase cycle_day_plans)
-  const handleSaveCycleDay = async () => {
-    if (!editingCycleDay) return;
-    const dayUpdates: Partial<CycleDayPlan> = {
-      main_meal: editMainMeal.trim(),
-      vegetarian_meal: editVegMeal.trim(),
-      healthy_meal: editHealthyMeal.trim(),
-      curry_of_the_day: editCurry.trim(),
-      gourmet_sandwich: editSandwich.trim(),
-    };
-    const { week, day } = editingCycleDay;
-    setEditingCycleDay(null);
-    if (!(await saveOrWarn(async () => (await updateCycleDayPlan(week, day.day, dayUpdates), true)))) return;
-    Alert.alert('Cycle Menu Updated ✓', `${day.day} (Week ${week}) meals saved to live database.`);
-  };
-
-  // The rotation: this week, the next two, and the first Monday an override can start on.
-  const rotation = useMemo(() => {
-    const thisMonday = mondayOf(formatDateISO(getNowInSAST()));
-    const overrideMonday = nextOverrideMonday();
-    return {
-      overrideMondayLabel: formatMondayLabel(overrideMonday),
-      weekAtOverride: getCycleWeekForDate(overrideMonday),
-      upcoming: [0, 1, 2].map((offset) => {
-        const monday = addWeeks(thisMonday, offset);
-        return { monday, label: formatMondayLabel(monday), week: getCycleWeekForDate(monday) };
-      }),
-    };
-  }, [getCycleWeekForDate]);
-
-  const chefsSlotCategories = useMemo(() => chefsChoiceCategories(categories), [categories]);
-
-  // Override: the rotation runs from this week at the next Monday still open for ordering.
-  const handleUseWeekFromNextOpenMonday = (weekNum: number) => {
-    const next = (weekNum % 8) + 1;
-    const confirm = async () => {
-      let startsOn = '';
-      const saved = await saveOrWarn(async () => {
-        startsOn = await setActiveCycleWeek(weekNum);
-        return true;
-      });
-      if (!saved || !startsOn) return;
-      Alert.alert(
-        'Rotation Updated ✓',
-        `Week ${weekNum} starts on ${formatMondayLabel(startsOn)}, then Week ${next} the week after, and so on.`
-      );
-    };
-    Alert.alert(
-      `Use Week ${weekNum}?`,
-      `Week ${weekNum} will start on ${rotation.overrideMondayLabel}, the next Monday still open for ordering. ` +
-        `The rotation then carries on with Week ${next}. Weeks customers can already order for stay as they are.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: `Use Week ${weekNum}`, onPress: confirm },
-      ]
-    );
-  };
-
-  // Open Edit Week Title & Description Modal
-  const handleOpenEditWeekMeta = () => {
-    const currentWeekCfg = availableWeeks.find((w) => w.weekNumber === browsingWeekNumber);
-    setEditWeekTitle(currentWeekCfg?.title || `Week ${browsingWeekNumber} Chef Rotation`);
-    setEditWeekDescription(currentWeekCfg?.description || 'Chef curated cycle menu');
-    setIsEditingWeekMeta(true);
-  };
-
-  const handleSaveWeekMeta = async () => {
-    if (!editWeekTitle.trim()) {
-      Alert.alert('Invalid Title', 'Please enter a title for this rotation week.');
-      return;
-    }
-    setIsEditingWeekMeta(false);
-    const weekSaved = await saveOrWarn(async () => {
-      await updateCycleRotation(browsingWeekNumber, {
-        title: editWeekTitle.trim(),
-        description: editWeekDescription.trim(),
-      });
-      return true;
-    });
-    if (!weekSaved) return;
-    Alert.alert('Rotation Week Updated ✓', `Week ${browsingWeekNumber} title & description saved to database.`);
   };
 
   // Toggle availability
@@ -445,19 +355,6 @@ export const AdminMenuTab: React.FC = () => {
       setLocalItems(menuItems);
     }
   };
-
-  // Currently browsed cycle week plan & metadata
-  const browsedCyclePlan = useMemo(() => {
-    return (
-      effectiveCyclePlans.find((p: CycleWeekPlan) => p.week === browsingWeekNumber) ||
-      effectiveCyclePlans[0] ||
-      EIGHT_WEEK_CYCLE_DATA[0]
-    );
-  }, [effectiveCyclePlans, browsingWeekNumber]);
-
-  const browsedWeekConfig = useMemo(() => {
-    return availableWeeks.find((w) => w.weekNumber === browsingWeekNumber) || availableWeeks[browsingWeekNumber - 1];
-  }, [availableWeeks, browsingWeekNumber]);
 
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
@@ -506,7 +403,7 @@ export const AdminMenuTab: React.FC = () => {
                 { color: activeSubTab === 'cycle' ? theme.textInverse : theme.textSecondary },
               ]}
             >
-              8-Week Cycle (Live DB)
+              Chef&apos;s Choice Cycle
             </Text>
           </TouchableOpacity>
         </View>
@@ -548,6 +445,47 @@ export const AdminMenuTab: React.FC = () => {
             >
               <Ionicons name="add-circle-outline" size={16} color={theme.textInverse} />
               <Text style={{ fontSize: 12, fontWeight: '800', color: theme.textInverse }}>Add Dish</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => setIsTagsOpen(true)}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 4,
+                height: 38,
+                paddingHorizontal: 10,
+                borderRadius: 10,
+                borderWidth: 1,
+                borderColor: theme.surfaceBorder,
+                backgroundColor: theme.surface,
+              }}
+              accessibilityLabel="Edit dietary tags"
+            >
+              <Ionicons name="pricetags-outline" size={15} color={theme.primary} />
+              <Text style={{ fontSize: 12, fontWeight: '800', color: theme.primary }}>Tags</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              testID="open-meal-options"
+              activeOpacity={0.85}
+              onPress={() => setIsOptionsOpen(true)}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 4,
+                height: 38,
+                paddingHorizontal: 10,
+                borderRadius: 10,
+                borderWidth: 1,
+                borderColor: theme.surfaceBorder,
+                backgroundColor: theme.surface,
+              }}
+              accessibilityLabel="Edit meal options such as the type of bread"
+            >
+              <Ionicons name="options-outline" size={15} color={theme.primary} />
+              <Text style={{ fontSize: 12, fontWeight: '800', color: theme.primary }}>Options</Text>
             </TouchableOpacity>
           </View>
 
@@ -716,198 +654,10 @@ export const AdminMenuTab: React.FC = () => {
           />
         </View>
       ) : (
-        /* 3. Sub-Tab 2: 8-Week Cycling Menu (Live Database Sync) */
-        <ScrollView contentContainerStyle={styles.cycleContainer}>
-          {/* Rotation summary */}
-          <View style={[styles.cycleNoticeBanner, { backgroundColor: theme.chipBg, borderColor: theme.surfaceBorder }]}>
-            <Ionicons name="sync-circle" size={20} color={theme.brandGold} />
-            <View style={{ flex: 1, gap: 2 }}>
-              <Text style={[styles.cycleNoticeTitle, { color: theme.textPrimary }]}>
-                This week is Week {activeCycleWeekNumber} of 8
-              </Text>
-              <Text style={[styles.cycleNoticeDesc, { color: theme.textSecondary }]}>
-                The rotation moves on by one week every Monday and returns to Week 1 after Week 8. To change it,
-                open a week below and choose to use it. It starts on {rotation.overrideMondayLabel}, the next Monday
-                still open for ordering, and the count carries on from there.
-              </Text>
-            </View>
-          </View>
-
-          {/* This week and the next two */}
-          <View style={[styles.timelineCard, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
-            <Text style={[styles.timelineHeading, { color: theme.textPrimary }]}>Coming Up</Text>
-
-            <View style={styles.timelineFlow}>
-              {rotation.upcoming.map((w, i) => (
-                <React.Fragment key={w.monday}>
-                  {i > 0 && <Ionicons name="arrow-forward" size={14} color={theme.textMuted} />}
-                  <View
-                    style={[
-                      styles.timelineStep,
-                      i === 0
-                        ? { backgroundColor: theme.primary }
-                        : { backgroundColor: theme.chipBg, borderColor: theme.surfaceBorder, borderWidth: 1 },
-                    ]}
-                  >
-                    <Text style={[styles.timelineStepText, { color: i === 0 ? theme.onPrimary : theme.textPrimary }]}>
-                      Week {w.week}
-                    </Text>
-                    <Text style={[styles.timelineStepSub, { color: i === 0 ? theme.onPrimary : theme.textSecondary }]}>
-                      {i === 0 ? 'This week' : `From ${w.label}`}
-                    </Text>
-                  </View>
-                </React.Fragment>
-              ))}
-            </View>
-          </View>
-
-          {/* Chef's Choice section images, shown above each daily slot on the customer menu */}
-          <View style={[styles.timelineCard, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
-            <Text style={[styles.timelineHeading, { color: theme.textPrimary }]}>Chef&apos;s Choice Sections</Text>
-            <Text style={[styles.timelineRuleText, { color: theme.textMuted }]}>
-              Customers see each section&apos;s image followed by that day&apos;s meal. Tap a section to change its name or image.
-            </Text>
-            <View style={{ gap: 8, marginTop: 4 }}>
-              {chefsSlotCategories.map((cat) => (
-                <TouchableOpacity
-                  key={cat.id}
-                  activeOpacity={0.8}
-                  onPress={() => handleOpenCatModal(cat)}
-                  style={[styles.sectionRow, { borderColor: theme.surfaceBorder }]}
-                >
-                  <RemoteImage uri={cat.heroImage} size="thumb" style={styles.sectionThumb} />
-                  <Text style={[styles.sectionName, { color: theme.textPrimary }]} numberOfLines={1}>
-                    {cat.name}
-                  </Text>
-                  <Ionicons name="pencil" size={13} color={theme.primary} />
-                </TouchableOpacity>
-              ))}
-            </View>
-          </View>
-
-          {/* Week Selector Pills (Week 1 through Week 8) */}
-          <View style={styles.weekPickerRow}>
-            <Text style={[styles.weekPickerLabel, { color: theme.brandGold }]}>Browse &amp; Configure Cycle Week:</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-              {availableWeeks.map((w) => {
-                const isSelected = browsingWeekNumber === w.weekNumber;
-                const isCurrent = activeCycleWeekNumber === w.weekNumber;
-                return (
-                  <TouchableOpacity
-                    key={w.weekNumber}
-                    onPress={() => setBrowsingWeekNumber(w.weekNumber)}
-                    style={[
-                      styles.weekSelectPill,
-                      isSelected
-                        ? { backgroundColor: theme.primary, borderColor: theme.primary }
-                        : { backgroundColor: theme.surface, borderColor: theme.surfaceBorder },
-                    ]}
-                  >
-                    <Text style={{ fontSize: 12, fontWeight: '800', color: isSelected ? theme.textInverse : theme.textPrimary }}>
-                      Week {w.weekNumber}
-                    </Text>
-                    {isCurrent && (
-                      <View style={styles.currentDot} />
-                    )}
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-          </View>
-
-          {/* Browsed Week Action Card */}
-          <View style={[styles.weekActionCard, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
-              <View style={{ flex: 1, gap: 4 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  <Text style={[styles.weekActionTitle, { color: theme.textPrimary }]}>
-                    Week {browsingWeekNumber}: {browsedWeekConfig?.title || `Rotation Week ${browsingWeekNumber}`}
-                  </Text>
-                  {activeCycleWeekNumber === browsingWeekNumber && (
-                    <View style={{ paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6, backgroundColor: 'rgba(67, 160, 71, 0.15)' }}>
-                      <Text style={{ fontSize: 10, fontWeight: '800', color: '#43A047' }}>LIVE NOW</Text>
-                    </View>
-                  )}
-                </View>
-                <Text style={[styles.weekActionDesc, { color: theme.textSecondary }]}>
-                  {browsedWeekConfig?.description || 'Chef curated daily rotation menu'}
-                </Text>
-              </View>
-
-              <TouchableOpacity
-                activeOpacity={0.8}
-                onPress={handleOpenEditWeekMeta}
-                style={[styles.editDayBtn, { backgroundColor: theme.primaryMuted, borderColor: theme.primary }]}
-              >
-                <Ionicons name="pencil" size={11} color={theme.primary} />
-                <Text style={[styles.editDayBtnText, { color: theme.primary }]}>Edit Title</Text>
-              </TouchableOpacity>
-            </View>
-
-            <View style={{ gap: 8, marginTop: 4 }}>
-              {rotation.weekAtOverride !== browsingWeekNumber ? (
-                <TouchableOpacity
-                  activeOpacity={0.85}
-                  onPress={() => handleUseWeekFromNextOpenMonday(browsingWeekNumber)}
-                  style={[styles.scheduleBtn, { backgroundColor: theme.primary }]}
-                >
-                  <Ionicons name="calendar-outline" size={15} color={theme.textInverse} />
-                  <Text style={[styles.scheduleBtnText, { color: theme.textInverse }]}>
-                    Use Week {browsingWeekNumber} from {rotation.overrideMondayLabel}
-                  </Text>
-                </TouchableOpacity>
-              ) : (
-                <Text style={[styles.timelineRuleText, { color: theme.textMuted }]}>
-                  Week {browsingWeekNumber} already runs from {rotation.overrideMondayLabel}.
-                </Text>
-              )}
-            </View>
-          </View>
-
-          {/* Rotating Dishes for Monday - Friday */}
-          <View style={styles.daysList}>
-            {browsedCyclePlan.days.map((d: CycleDayPlan) => (
-              <View key={d.day} style={[styles.dayCard, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
-                <View style={styles.dayHeader}>
-                  <Text style={[styles.dayName, { color: theme.brandGold }]}>{d.day}</Text>
-                  <TouchableOpacity
-                    activeOpacity={0.8}
-                    onPress={() => handleOpenEditCycleDay(browsedCyclePlan.week, d)}
-                    style={[styles.editDayBtn, { backgroundColor: theme.primaryMuted, borderColor: theme.primary }]}
-                  >
-                    <Ionicons name="pencil" size={11} color={theme.primary} />
-                    <Text style={[styles.editDayBtnText, { color: theme.primary }]}>Edit Day</Text>
-                  </TouchableOpacity>
-                </View>
-
-                <View style={styles.dishSlot}>
-                  <Text style={[styles.slotLabel, { color: theme.textSecondary }]}>Main Meal:</Text>
-                  <Text style={[styles.slotName, { color: theme.textPrimary }]}>{d.main_meal}</Text>
-                </View>
-
-                <View style={styles.dishSlot}>
-                  <Text style={[styles.slotLabel, { color: theme.textSecondary }]}>Vegetarian:</Text>
-                  <Text style={[styles.slotName, { color: theme.textPrimary }]}>{d.vegetarian_meal}</Text>
-                </View>
-
-                <View style={styles.dishSlot}>
-                  <Text style={[styles.slotLabel, { color: theme.textSecondary }]}>Healthy Meal:</Text>
-                  <Text style={[styles.slotName, { color: theme.textPrimary }]}>{d.healthy_meal}</Text>
-                </View>
-
-                <View style={styles.dishSlot}>
-                  <Text style={[styles.slotLabel, { color: theme.textSecondary }]}>Curry of the Day:</Text>
-                  <Text style={[styles.slotName, { color: theme.textPrimary }]}>{d.curry_of_the_day}</Text>
-                </View>
-
-                <View style={styles.dishSlot}>
-                  <Text style={[styles.slotLabel, { color: theme.textSecondary }]}>Gourmet Sandwich:</Text>
-                  <Text style={[styles.slotName, { color: theme.textPrimary }]}>{d.gourmet_sandwich}</Text>
-                </View>
-              </View>
-            ))}
-          </View>
-        </ScrollView>
+        <CycleMenuEditor
+          onEditCategory={(cat) => handleOpenCatModal(cat)}
+          onAddCategory={() => handleOpenCatModal(undefined, 'chefs_choice')}
+        />
       )}
 
       {/* ═══════════════════════════════════════════════
@@ -1072,6 +822,15 @@ export const AdminMenuTab: React.FC = () => {
                 </View>
               </View>
 
+              {/* Customer choices (v24): required ones must be picked before adding to the basket */}
+              <View style={styles.inputGroup}>
+                <Text style={[styles.inputLabel, { color: theme.brandGold }]}>Customer Choices (e.g. bread):</Text>
+                <DishOptionGroupsPicker value={editOptionGroupIds} onChange={setEditOptionGroupIds} />
+                <Text style={{ fontSize: 10, color: theme.textMuted, marginTop: 4 }}>
+                  Create groups and their choices with the Options button on the catalog.
+                </Text>
+              </View>
+
               {!isCreatingDish && editingItem && (
                 <TouchableOpacity
                   onPress={() => handleArchiveItem(editingItem)}
@@ -1107,101 +866,6 @@ export const AdminMenuTab: React.FC = () => {
       </Modal>
 
       {/* ═══════════════════════════════════════════════
-          MODAL 2: CYCLE DAY MENU EDITOR
-         ═══════════════════════════════════════════════ */}
-      <Modal visible={!!editingCycleDay} transparent animationType="fade" onRequestClose={() => setEditingCycleDay(null)}>
-        <View style={styles.modalBackdrop}>
-          <BlurView
-            intensity={Platform.OS === 'ios' ? 60 : 95}
-            tint={isDark ? 'dark' : 'light'}
-            style={StyleSheet.absoluteFill}
-          />
-          <View
-            style={[
-              StyleSheet.absoluteFill,
-              { backgroundColor:theme.overlay},
-            ]}
-          />
-          <View style={[styles.modalCard, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder }]}>
-            <View style={styles.modalHeaderRow}>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>
-                  Edit Cycle Day: {editingCycleDay?.day.day} (Week {editingCycleDay?.week})
-                </Text>
-                <Text style={[styles.modalSub, { color: theme.textSecondary }]}>
-                  Update the 5 rotating meal items prepared for this weekday in Supabase
-                </Text>
-              </View>
-              <TouchableOpacity onPress={() => setEditingCycleDay(null)} style={styles.modalCloseIcon}>
-                <Ionicons name="close" size={20} color={theme.textMuted} />
-              </TouchableOpacity>
-            </View>
-
-            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 10, paddingBottom: 10 }}>
-              <View style={styles.inputGroup}>
-                <Text style={[styles.inputLabel, { color: theme.brandGold }]}>1. Main Meal of the Day:</Text>
-                <TextInput
-                  value={editMainMeal}
-                  onChangeText={setEditMainMeal}
-                  multiline
-                  style={[styles.multilineField, { backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.surfaceBorder }]}
-                />
-              </View>
-
-              <View style={styles.inputGroup}>
-                <Text style={[styles.inputLabel, { color: theme.brandGold }]}>2. Vegetarian Meal of the Day:</Text>
-                <TextInput
-                  value={editVegMeal}
-                  onChangeText={setEditVegMeal}
-                  multiline
-                  style={[styles.multilineField, { backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.surfaceBorder }]}
-                />
-              </View>
-
-              <View style={styles.inputGroup}>
-                <Text style={[styles.inputLabel, { color: theme.brandGold }]}>3. Healthy Meal:</Text>
-                <TextInput
-                  value={editHealthyMeal}
-                  onChangeText={setEditHealthyMeal}
-                  multiline
-                  style={[styles.multilineField, { backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.surfaceBorder }]}
-                />
-              </View>
-
-              <View style={styles.inputGroup}>
-                <Text style={[styles.inputLabel, { color: theme.brandGold }]}>4. Curry of the Day:</Text>
-                <TextInput
-                  value={editCurry}
-                  onChangeText={setEditCurry}
-                  multiline
-                  style={[styles.multilineField, { backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.surfaceBorder }]}
-                />
-              </View>
-
-              <View style={styles.inputGroup}>
-                <Text style={[styles.inputLabel, { color: theme.brandGold }]}>5. Gourmet Sandwich:</Text>
-                <TextInput
-                  value={editSandwich}
-                  onChangeText={setEditSandwich}
-                  multiline
-                  style={[styles.multilineField, { backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.surfaceBorder }]}
-                />
-              </View>
-            </ScrollView>
-
-            <View style={styles.modalBtnRow}>
-              <TouchableOpacity onPress={() => setEditingCycleDay(null)} style={[styles.modalCancelBtn, { borderColor: theme.surfaceBorder }]}>
-                <Text style={{ color: theme.textSecondary, fontWeight: '700' }}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity onPress={handleSaveCycleDay} style={[styles.modalSaveBtn, { backgroundColor: theme.primary }]}>
-                <Text style={{ color: theme.textInverse, fontWeight: '800' }}>Save Cycle Meals</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
-
-      {/* ═══════════════════════════════════════════════
           MODAL 3: CATEGORY CREATE / EDIT MODAL
          ═══════════════════════════════════════════════ */}
       <Modal visible={isCatModalOpen} transparent animationType="fade" onRequestClose={() => setIsCatModalOpen(false)}>
@@ -1221,7 +885,11 @@ export const AdminMenuTab: React.FC = () => {
             <View style={styles.modalHeaderRow}>
               <View style={{ flex: 1 }}>
                 <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>
-                  {editingCat ? `Edit Category: ${editingCat.name}` : 'Create New Category'}
+                  {editingCat
+                    ? `Edit Category: ${editingCat.name}`
+                    : newCatMenuType === 'chefs_choice'
+                    ? "New Chef's Choice Category"
+                    : 'Create New Category'}
                 </Text>
                 <Text style={[styles.modalSub, { color: theme.textSecondary }]}>
                   Stored in live Supabase menu_categories table
@@ -1245,6 +913,20 @@ export const AdminMenuTab: React.FC = () => {
               </View>
 
               <View style={styles.inputGroup}>
+                <View style={[styles.toggleCardRow, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder, marginBottom: 8 }]}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.toggleCardTitle, { color: theme.textPrimary }]}>Show to customers</Text>
+                    <Text style={[styles.toggleCardSub, { color: theme.textSecondary }]}>
+                      Off hides the category and its dishes from the menu; nothing is deleted.
+                    </Text>
+                  </View>
+                  <Switch
+                    value={catIsActive}
+                    onValueChange={setCatIsActive}
+                    trackColor={{ false: 'rgba(150, 150, 150, 0.3)', true: theme.primary }}
+                    {...(Platform.OS === 'web' ? ({ activeThumbColor: theme.onPrimary } as object) : {})}
+                  />
+                </View>
                 <Text style={[styles.inputLabel, { color: theme.brandGold }]}>Category Image Link:</Text>
                 <TextInput
                   value={catHeroUrlInput}
@@ -1317,71 +999,8 @@ export const AdminMenuTab: React.FC = () => {
         </View>
       </Modal>
 
-      {/* ═══════════════════════════════════════════════
-          MODAL 4: EDIT ROTATION WEEK TITLE & DESCRIPTION
-         ═══════════════════════════════════════════════ */}
-      <Modal visible={isEditingWeekMeta} transparent animationType="fade" onRequestClose={() => setIsEditingWeekMeta(false)}>
-        <View style={styles.modalBackdrop}>
-          <BlurView
-            intensity={Platform.OS === 'ios' ? 60 : 95}
-            tint={isDark ? 'dark' : 'light'}
-            style={StyleSheet.absoluteFill}
-          />
-          <View
-            style={[
-              StyleSheet.absoluteFill,
-              { backgroundColor:theme.overlay},
-            ]}
-          />
-          <View style={[styles.modalCard, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder }]}>
-            <View style={styles.modalHeaderRow}>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>
-                  Edit Week {browsingWeekNumber} Rotation Info
-                </Text>
-                <Text style={[styles.modalSub, { color: theme.textSecondary }]}>
-                  Updates the Chef&apos;s Choice rotation banner shown to customers
-                </Text>
-              </View>
-              <TouchableOpacity onPress={() => setIsEditingWeekMeta(false)} style={styles.modalCloseIcon}>
-                <Ionicons name="close" size={20} color={theme.textMuted} />
-              </TouchableOpacity>
-            </View>
-
-            <View style={{ gap: 12, paddingBottom: 10 }}>
-              <View style={styles.inputGroup}>
-                <Text style={[styles.inputLabel, { color: theme.brandGold }]}>Rotation Title:</Text>
-                <TextInput
-                  value={editWeekTitle}
-                  onChangeText={setEditWeekTitle}
-                  placeholder={`Week ${browsingWeekNumber} Chef Rotation`}
-                  placeholderTextColor={theme.textMuted}
-                  style={[styles.inputField, { backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.surfaceBorder }]}
-                />
-              </View>
-
-              <View style={styles.inputGroup}>
-                <Text style={[styles.inputLabel, { color: theme.brandGold }]}>Theme / Description:</Text>
-                <TextInput
-                  value={editWeekDescription}
-                  onChangeText={setEditWeekDescription}
-                  multiline
-                  style={[styles.multilineField, { backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.surfaceBorder }]}
-                />
-              </View>
-            </View>
-
-            <View style={styles.modalBtnRow}>
-              <TouchableOpacity onPress={() => setIsEditingWeekMeta(false)} style={[styles.modalCancelBtn, { borderColor: theme.surfaceBorder }]}>
-                <Text style={{ color: theme.textSecondary, fontWeight: '700' }}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity onPress={handleSaveWeekMeta} style={[styles.modalSaveBtn, { backgroundColor: theme.primary }]}>
-                <Text style={{ color: theme.textInverse, fontWeight: '800' }}>Save Week Info</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
+      <DietaryTagsModal visible={isTagsOpen} onClose={() => setIsTagsOpen(false)} />
+      <MenuOptionsModal visible={isOptionsOpen} onClose={() => setIsOptionsOpen(false)} />
     </View>
   );
 };

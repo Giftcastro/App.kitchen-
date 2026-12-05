@@ -1,5 +1,14 @@
-import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Platform } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  StyleSheet,
+  Platform,
+  AccessibilityInfo,
+} from 'react-native';
+import { BlurView } from 'expo-blur';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme/ThemeContext';
 
@@ -9,121 +18,183 @@ interface BottomNavBarProps {
   currentTab: TabScreen;
   onTabChange: (tab: TabScreen) => void;
   unreadMessageCount?: number;
+  activeOrderCount?: number;
+}
+
+function useReduceTransparency(): boolean {
+  const [reduced, setReduced] = useState<boolean>(false);
+
+  useEffect(() => {
+    let alive = true;
+
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && window.matchMedia) {
+      const mq = window.matchMedia('(prefers-reduced-transparency: reduce)');
+      setReduced(mq.matches);
+      const onChange = (e: MediaQueryListEvent) => setReduced(e.matches);
+      mq.addEventListener?.('change', onChange);
+      return () => mq.removeEventListener?.('change', onChange);
+    }
+
+    if (AccessibilityInfo.isReduceTransparencyEnabled) {
+      AccessibilityInfo.isReduceTransparencyEnabled()
+        .then((val) => {
+          if (alive) setReduced(Boolean(val));
+        })
+        .catch(() => {});
+    }
+
+    const sub = AccessibilityInfo.addEventListener?.(
+      'reduceTransparencyChanged' as any,
+      (val: boolean) => {
+        if (alive) setReduced(Boolean(val));
+      }
+    );
+
+    return () => {
+      alive = false;
+      sub?.remove?.();
+    };
+  }, []);
+
+  return reduced;
 }
 
 export const BottomNavBar: React.FC<BottomNavBarProps> = ({
   currentTab,
   onTabChange,
   unreadMessageCount = 0,
+  activeOrderCount = 0,
 }) => {
   const { theme, isDark } = useTheme();
+  const insets = useSafeAreaInsets();
+  const reduceTransparency = useReduceTransparency();
+
+  const bottomOffset = Math.max(insets.bottom, Platform.OS === 'ios' ? 16 : 12);
+
+  // Frosted translucent surface when transparency is allowed; opaque elevated surface otherwise.
+  const pillFill = reduceTransparency
+    ? theme.surfaceElevated
+    : isDark
+    ? 'rgba(28, 28, 30, 0.72)'
+    : 'rgba(255, 255, 255, 0.74)';
+
+  const webBlurStyle =
+    Platform.OS === 'web' && !reduceTransparency
+      ? ({
+          backdropFilter: 'blur(22px) saturate(1.4)',
+          WebkitBackdropFilter: 'blur(22px) saturate(1.4)',
+        } as any)
+      : null;
+
+  const tabs: {
+    key: TabScreen;
+    label: string;
+    iconActive: keyof typeof Ionicons.glyphMap;
+    iconInactive: keyof typeof Ionicons.glyphMap;
+    showDot?: boolean;
+    badgeCount?: number;
+  }[] = [
+    { key: 'home', label: 'Home', iconActive: 'home', iconInactive: 'home-outline' },
+    {
+      key: 'orders',
+      label: 'Orders',
+      iconActive: 'document-text',
+      iconInactive: 'document-text-outline',
+      showDot: activeOrderCount > 0,
+    },
+    {
+      key: 'profile',
+      label: 'Profile',
+      iconActive: 'person',
+      iconInactive: 'person-outline',
+      badgeCount: unreadMessageCount,
+    },
+  ];
 
   return (
-    <View style={styles.outerWrapper}>
+    <View style={[styles.outerWrapper, { bottom: bottomOffset }]} pointerEvents="box-none">
       <View
+        testID="bottom-nav-pill"
         style={[
-          styles.glassContainer,
+          styles.glassShell,
           {
-            backgroundColor: theme.glassBackground,
             borderColor: theme.glassBorder,
             shadowColor: isDark ? '#000000' : '#09090B',
           },
         ]}
       >
-        {/* 1. Home Tab (Home Icon) */}
-        <TouchableOpacity
-          activeOpacity={0.75}
-          onPress={() => onTabChange('home')}
-          style={[
-            styles.tabButton,
-            currentTab === 'home' && [
-              styles.tabButtonActive,
-              { backgroundColor:theme.primaryMuted},
-            ],
-          ]}
-        >
-          <Ionicons
-            name={currentTab === 'home' ? 'home' : 'home-outline'}
-            size={18}
-            color={currentTab === 'home' ? theme.textPrimary : theme.textMuted}
+        {Platform.OS !== 'web' && !reduceTransparency && (
+          <BlurView
+            intensity={isDark ? 48 : 62}
+            tint={isDark ? 'dark' : 'light'}
+            style={StyleSheet.absoluteFill}
           />
-          <Text
-            style={[
-              styles.tabLabel,
-              { color: currentTab === 'home' ? theme.textPrimary : theme.textMuted },
-              currentTab === 'home' && styles.tabLabelActive,
-            ]}
-          >
-            Home
-          </Text>
-        </TouchableOpacity>
+        )}
 
-        {/* 2. Orders Tab (Sheet/Document Icon matching dev-gift) */}
-        <TouchableOpacity
-          activeOpacity={0.75}
-          onPress={() => onTabChange('orders')}
+        <View
+          accessibilityRole="tablist"
           style={[
-            styles.tabButton,
-            currentTab === 'orders' && [
-              styles.tabButtonActive,
-              { backgroundColor:theme.primaryMuted},
-            ],
+            styles.glassInner,
+            { backgroundColor: pillFill },
+            webBlurStyle,
           ]}
         >
-          <View style={styles.iconWithDot}>
-            <Ionicons
-              name={currentTab === 'orders' ? 'document-text' : 'document-text-outline'}
-              size={18}
-              color={currentTab === 'orders' ? theme.textPrimary : theme.textMuted}
-            />
-            {/* The cart count lives on the cart icon. Shown here it read as a number of orders. */}
-            <View style={[styles.liveDot, { backgroundColor: theme.textPrimary }]} />
-          </View>
-          <Text
-            style={[
-              styles.tabLabel,
-              { color: currentTab === 'orders' ? theme.textPrimary : theme.textMuted },
-              currentTab === 'orders' && styles.tabLabelActive,
-            ]}
-          >
-            Orders
-          </Text>
-        </TouchableOpacity>
-
-        {/* 3. Profile Tab */}
-        <TouchableOpacity
-          activeOpacity={0.75}
-          onPress={() => onTabChange('profile')}
-          style={[
-            styles.tabButton,
-            currentTab === 'profile' && [
-              styles.tabButtonActive,
-              { backgroundColor:theme.primaryMuted},
-            ],
-          ]}
-        >
-          <View style={styles.iconWithDot}>
-            <Ionicons
-              name={currentTab === 'profile' ? 'person' : 'person-outline'}
-              size={18}
-              color={currentTab === 'profile' ? theme.textPrimary : theme.textMuted}
-            />
-            {unreadMessageCount > 0 ? (
-              <View style={[styles.cartBadge, { backgroundColor: theme.error }]}>
-                <Text style={[styles.cartBadgeText, { color: '#FFFFFF' }]}>{unreadMessageCount}</Text>
-              </View>
-            ) : null}
-          </View>
-          <Text
-            style={[
-              styles.tabLabel,
-              { color: currentTab === 'profile' ? theme.textPrimary : theme.textMuted },
-              currentTab === 'profile' && styles.tabLabelActive,
-            ]}
-          >
-            Profile
-          </Text>
-        </TouchableOpacity>
+          {tabs.map((tab) => {
+            const isSelected = currentTab === tab.key;
+            return (
+              <TouchableOpacity
+                key={tab.key}
+                testID={`tab-${tab.key}`}
+                activeOpacity={0.75}
+                onPress={() => onTabChange(tab.key)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: isSelected }}
+                accessibilityLabel={
+                  tab.badgeCount && tab.badgeCount > 0
+                    ? `${tab.label}, ${tab.badgeCount} unread`
+                    : tab.showDot
+                    ? `${tab.label}, active orders`
+                    : tab.label
+                }
+                style={[
+                  styles.tabButton,
+                  isSelected && { backgroundColor: theme.primaryMuted },
+                ]}
+              >
+                <View style={styles.iconWithDot}>
+                  <Ionicons
+                    name={isSelected ? tab.iconActive : tab.iconInactive}
+                    size={19}
+                    color={isSelected ? theme.textPrimary : theme.textMuted}
+                  />
+                  {tab.showDot ? (
+                    <View
+                      testID="orders-active-dot"
+                      style={[styles.liveDot, { backgroundColor: theme.primary }]}
+                    />
+                  ) : null}
+                  {tab.badgeCount && tab.badgeCount > 0 ? (
+                    <View style={[styles.badge, { backgroundColor: theme.error }]}>
+                      <Text style={styles.badgeText}>
+                        {tab.badgeCount > 99 ? '99+' : tab.badgeCount}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+                <Text
+                  style={[
+                    styles.tabLabel,
+                    { color: isSelected ? theme.textPrimary : theme.textMuted },
+                    isSelected && styles.tabLabelActive,
+                  ]}
+                  numberOfLines={1}
+                >
+                  {tab.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
       </View>
     </View>
   );
@@ -132,19 +203,14 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
 const styles = StyleSheet.create({
   outerWrapper: {
     position: 'absolute',
-    bottom: Platform.OS === 'ios' ? 24 : 16,
     left: 16,
     right: 16,
     alignItems: 'center',
   },
-  glassContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 6,
-    paddingHorizontal: 8,
-    borderRadius: 36,
+  glassShell: {
+    borderRadius: 34,
     borderWidth: 1,
+    overflow: 'hidden',
     shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.16,
     shadowRadius: 14,
@@ -152,15 +218,22 @@ const styles = StyleSheet.create({
     maxWidth: 420,
     width: '100%',
   },
+  glassInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 5,
+    paddingHorizontal: 6,
+  },
   tabButton: {
     flex: 1,
+    minHeight: 46,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 7,
+    paddingVertical: 6,
     paddingHorizontal: 8,
-    borderRadius: 24,
+    borderRadius: 26,
   },
-  tabButtonActive: {},
   iconWithDot: {
     position: 'relative',
     alignItems: 'center',
@@ -169,30 +242,31 @@ const styles = StyleSheet.create({
   liveDot: {
     position: 'absolute',
     top: -1,
-    right: -3,
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
+    right: -4,
+    width: 6,
+    height: 6,
+    borderRadius: 3,
   },
-  cartBadge: {
+  badge: {
     position: 'absolute',
     top: -5,
-    right: -8,
-    minWidth: 14,
-    height: 14,
-    borderRadius: 7,
+    right: -10,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 3,
+    paddingHorizontal: 4,
   },
-  cartBadgeText: {
-    fontSize: 9,
+  badgeText: {
+    color: '#FFFFFF',
+    fontSize: 10,
     fontWeight: '700',
   },
   tabLabel: {
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '600',
-    marginTop: 3,
+    marginTop: 2,
   },
   tabLabelActive: {
     fontWeight: '700',

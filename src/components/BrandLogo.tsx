@@ -1,5 +1,5 @@
 import React from 'react';
-import { Image, ImageStyle, StyleProp, View, StyleSheet } from 'react-native';
+import { Image, ImageStyle, StyleProp, View, StyleSheet, useWindowDimensions } from 'react-native';
 import { useTheme } from '../theme/ThemeContext';
 
 interface BrandLogoProps {
@@ -7,18 +7,23 @@ interface BrandLogoProps {
   style?: StyleProp<ImageStyle>;
 }
 
+const ASPECT_RATIO = 1118 / 322;
+
 export const BrandLogo: React.FC<BrandLogoProps> = ({
   variant = 'standard',
   style,
 }) => {
   const { isDark } = useTheme();
+  const { width: windowWidth } = useWindowDimensions();
 
-  // Aspect ratio is 1118 / 322 ≈ 3.472
+  const heroWidth = Math.min(Math.max(windowWidth - 56, 220), 300);
+  const largeWidth = Math.min(Math.max(windowWidth - 72, 200), 264);
+
   const dimensions =
     variant === 'hero'
-      ? { width: 330, height: 95 }
+      ? { width: heroWidth, height: Math.round(heroWidth / ASPECT_RATIO) }
       : variant === 'large'
-      ? { width: 280, height: 81 }
+      ? { width: largeWidth, height: Math.round(largeWidth / ASPECT_RATIO) }
       : variant === 'compact'
       ? { width: 130, height: 38 }
       : { width: 200, height: 58 };

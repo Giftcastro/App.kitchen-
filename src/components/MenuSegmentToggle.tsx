@@ -8,13 +8,14 @@ interface MenuSegmentToggleProps {
   activeMenuType: MenuType;
   onMenuTypeChange: (menuType: MenuType) => void;
   /** Rotation week (1-8) of the chosen delivery day. */
-  chefsWeekNumber: number;
+  /** e.g. "Week 3": the rotation week of the chosen delivery day. */
+  chefsWeekLabel: string;
 }
 
 export const MenuSegmentToggle: React.FC<MenuSegmentToggleProps> = ({
   activeMenuType,
   onMenuTypeChange,
-  chefsWeekNumber,
+  chefsWeekLabel,
 }) => {
   const { theme, isDark } = useTheme();
   // On narrow phones the label and its badge do not fit side by side, so the badge drops below.
@@ -108,7 +109,7 @@ export const MenuSegmentToggle: React.FC<MenuSegmentToggleProps> = ({
                 },
               ]}
             >
-              Week {chefsWeekNumber}
+              {chefsWeekLabel}
             </Text>
           </View>
         </View>

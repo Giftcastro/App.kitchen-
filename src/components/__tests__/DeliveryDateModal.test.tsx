@@ -82,7 +82,7 @@ describe('DeliveryDateModal Component', () => {
     expect(onConfirmMock).toHaveBeenCalledWith(targetDate);
   });
 
-  const renderModal = (extra: { onSkip?: () => void; onViewOrders?: () => void } = {}) => {
+  const renderModal = (extra: { onSkip?: () => void; onViewOrders?: () => void; fullScreen?: boolean } = {}) => {
     let component: renderer.ReactTestRenderer | undefined;
     act(() => {
       component = renderer.create(
@@ -123,5 +123,32 @@ describe('DeliveryDateModal Component', () => {
     const root = renderModal();
     const { BrandLogo } = require('../BrandLogo');
     expect(root.findAllByType(BrandLogo).length).toBeGreaterThan(0);
+  });
+
+  it('fills the screen for the prompt after signing in, without the close button', () => {
+    const root = renderModal({ fullScreen: true, onSkip: jest.fn(), onViewOrders: jest.fn() });
+    expect(root.findAllByProps({ testID: 'delivery-date-fullscreen' }).length).toBeGreaterThan(0);
+    expect(root.findByType(require('react-native').Modal).props.transparent).toBeFalsy();
+    expect(root.findByProps({ testID: 'confirm-date-button' })).toBeDefined();
+    expect(root.findByProps({ testID: 'skip-date-button' })).toBeDefined();
+  });
+
+  it('is a card over the app when opened from the calendar icon', () => {
+    const root = renderModal();
+    expect(root.findAllByProps({ testID: 'delivery-date-fullscreen' })).toHaveLength(0);
+  });
+
+  it('keeps the full-screen layout while closing', () => {
+    const props = { selectedDate: '2026-09-07', deliveryDates: mockOptions, onConfirm: jest.fn(), onClose: jest.fn(), onSkip: jest.fn() };
+    let component: renderer.ReactTestRenderer | undefined;
+    act(() => {
+      component = renderer.create(<DeliveryDateModal visible={true} fullScreen={true} {...props} />);
+    });
+    act(() => {
+      component!.update(<DeliveryDateModal visible={false} fullScreen={false} {...props} />);
+    });
+    // Still the full-screen Modal (not the transparent card) during the closing fade.
+    const { Modal } = require('react-native');
+    expect(component!.root.findByType(Modal).props.transparent).toBeFalsy();
   });
 });

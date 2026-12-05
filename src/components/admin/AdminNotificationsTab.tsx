@@ -793,7 +793,7 @@ export const AdminNotificationsTab: React.FC = () => {
                           { color: isSelected ? theme.primary : theme.textPrimary },
                         ]}
                       >
-                        📅 {d.date} (12:00 PM Drop)
+                        📅 {d.date} (lunchtime delivery)
                       </Text>
                       <Text style={{ fontSize: 11, color: theme.textSecondary }}>
                         {d.orderCount} scheduled {d.orderCount === 1 ? 'order' : 'orders'} •{' '}

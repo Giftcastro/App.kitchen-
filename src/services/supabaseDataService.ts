@@ -1,26 +1,34 @@
 import { supabase, isSupabaseConfigured } from '../config/supabase';
+import type { ServerCart } from '../utils/savedCart';
+import type { StatusLogActor, StatusLogEntry } from '../utils/statusLog';
 import { deleteAllAvatarsFor } from './avatars';
+import type { AutomationJob, AutomationJobKey } from '../utils/automationJobs';
 import {
   MenuCategory,
   MenuItem,
   OrderHistoryItem,
   CartItem,
   OrderStatus,
-  CycleWeekConfig,
-  CycleWeekPlan,
-  CycleDayPlan,
   CorporateAccount,
   CompanyDomain,
   UserRole,
   BroadcastNotification,
   EmailRoutingDirectory,
+  PersonalDiscount,
+  DeliverySite,
 } from '../types';
-import { CycleScheduleEntry } from '../utils/cycleWeek';
+import { mapDbSites, siteLabel } from '../utils/deliverySites';
 
 /**
  * Service to interface directly with live Supabase PostgreSQL tables
  * with real-time updates and graceful offline resilience.
  */
+
+function numberOrUndefined(v: unknown): number | undefined {
+  if (v === null || v === undefined || v === '') return undefined;
+  const n = parseFloat(String(v));
+  return Number.isFinite(n) ? n : undefined;
+}
 
 // ============================================================================
 // 1. MENU CATEGORIES & ITEMS (Live DB with Hero Images & Ingredients)
@@ -78,7 +86,8 @@ export async function fetchMenuItemsFromDb(): Promise<MenuItem[]> {
       categoryId: row.category_id,
       name: row.name,
       description: row.description || '',
-      ingredients: row.ingredients || 'Chef prepared ingredients, herbs and seasonings',
+      // Empty when the menu gives none: the dish card then hides the ingredients line.
+      ingredients: row.ingredients || '',
       dietaryTags: Array.isArray(row.dietary_tags) ? row.dietary_tags : [],
       price: standardPrice,
       prices: {
@@ -94,169 +103,13 @@ export async function fetchMenuItemsFromDb(): Promise<MenuItem[]> {
   });
 }
 
-// ============================================================================
-// 2. 8-WEEK CHEF'S CHOICE CYCLE CONTROL
-// ============================================================================
-
-export async function fetchCycleRotationsFromDb(): Promise<CycleWeekConfig[]> {
-  if (!isSupabaseConfigured()) return [];
-
-  const { data, error } = await supabase
-    .from('cycle_rotations')
-    .select('*')
-    .order('week_number', { ascending: true });
-
-  if (error || !data) {
-    return [];
-  }
-
-  return data.map((row: any) => ({
-    weekNumber: row.week_number,
-    title: row.title,
-    description: row.description || '',
-    mealCount: 25,
-    status: row.is_active_now
-      ? 'active_now'
-      : row.is_advance_locked
-      ? 'inactive'
-      : 'scheduled_next',
-  }));
-}
-
-export async function fetchAllCycleDayPlansFromDb(): Promise<CycleWeekPlan[]> {
-  if (!isSupabaseConfigured()) return [];
-
-  const { data, error } = await supabase
-    .from('cycle_day_plans')
-    .select('*')
-    .order('week_number', { ascending: true });
-
-  if (error || !data || data.length === 0) {
-    return [];
-  }
-
-  const dayOrder: Record<string, number> = {
-    Monday: 1,
-    Tuesday: 2,
-    Wednesday: 3,
-    Thursday: 4,
-    Friday: 5,
-  };
-
-  const weekMap = new Map<number, CycleDayPlan[]>();
-  data.forEach((row: any) => {
-    const wk = Number(row.week_number) || 1;
-    if (!weekMap.has(wk)) weekMap.set(wk, []);
-    weekMap.get(wk)!.push({
-      day: row.day_name,
-      main_meal: row.main_meal || '',
-      vegetarian_meal: row.vegetarian_meal || '',
-      healthy_meal: row.healthy_meal || '',
-      curry_of_the_day: row.curry_of_the_day || '',
-      gourmet_sandwich: row.gourmet_sandwich || '',
-    });
-  });
-
-  const result: CycleWeekPlan[] = [];
-  for (const [week, days] of weekMap.entries()) {
-    days.sort((a, b) => (dayOrder[a.day] || 99) - (dayOrder[b.day] || 99));
-    result.push({ week, days });
-  }
-  result.sort((a, b) => a.week - b.week);
-  return result;
-}
-
-export async function fetchCycleDayPlansFromDb(weekNumber: number): Promise<CycleDayPlan[]> {
-  if (!isSupabaseConfigured()) return [];
-
-  const { data, error } = await supabase
-    .from('cycle_day_plans')
-    .select('*')
-    .eq('week_number', weekNumber);
-
-  if (error || !data) {
-    return [];
-  }
-
-  return data.map((row: any) => ({
-    day: row.day_name,
-    main_meal: row.main_meal,
-    vegetarian_meal: row.vegetarian_meal,
-    healthy_meal: row.healthy_meal,
-    curry_of_the_day: row.curry_of_the_day,
-    gourmet_sandwich: row.gourmet_sandwich,
-  }));
-}
-
-export async function updateCycleDayPlanInDb(
-  weekNumber: number,
-  dayName: string,
-  updates: Partial<CycleDayPlan>
-): Promise<boolean> {
-  if (!isSupabaseConfigured()) return false;
-
-  const dbUpdates: any = {};
-  if (updates.main_meal !== undefined) dbUpdates.main_meal = updates.main_meal;
-  if (updates.vegetarian_meal !== undefined) dbUpdates.vegetarian_meal = updates.vegetarian_meal;
-  if (updates.healthy_meal !== undefined) dbUpdates.healthy_meal = updates.healthy_meal;
-  if (updates.curry_of_the_day !== undefined) dbUpdates.curry_of_the_day = updates.curry_of_the_day;
-  if (updates.gourmet_sandwich !== undefined) dbUpdates.gourmet_sandwich = updates.gourmet_sandwich;
-  dbUpdates.updated_at = new Date().toISOString();
-
-  const { error } = await supabase
-    .from('cycle_day_plans')
-    .update(dbUpdates)
-    .match({ week_number: weekNumber, day_name: dayName });
-
-  return !error;
-}
-
-export async function updateCycleRotationInDb(
-  weekNumber: number,
-  updates: { title?: string; description?: string }
-): Promise<boolean> {
-  if (!isSupabaseConfigured()) return false;
-
-  const dbUpdates: any = {};
-  if (updates.title !== undefined) dbUpdates.title = updates.title;
-  if (updates.description !== undefined) dbUpdates.description = updates.description;
-
-  const { error } = await supabase
-    .from('cycle_rotations')
-    .update(dbUpdates)
-    .eq('week_number', weekNumber);
-
-  return !error;
-}
-
-/** Every rotation schedule entry (small: one row per override). */
-export async function fetchCycleScheduleFromDb(): Promise<CycleScheduleEntry[]> {
-  if (!isSupabaseConfigured()) return [];
-
-  const { data, error } = await supabase
-    .from('cycle_schedule')
-    .select('starts_on, week_number')
-    .order('starts_on', { ascending: true });
-
-  if (error || !data) return [];
-  return data.map((row: any) => ({ startsOn: row.starts_on, weekNumber: row.week_number }));
-}
-
-/**
- * Admin override: the rotation runs from this week at the next Monday still open for
- * ordering. Returns that Monday (YYYY-MM-DD), or null if it was refused.
- */
-export async function setActiveCycleWeekInDb(weekNumber: number): Promise<string | null> {
-  if (!isSupabaseConfigured()) return null;
-
-  const { data, error } = await supabase.rpc('admin_set_cycle_week', { p_week: weekNumber });
-  return error || !data ? null : String(data);
-}
-
+// 2. CHEF'S CHOICE CYCLE: see services/cycleMenuService.ts (migration v21)
 // ============================================================================
 // 3. ORDERS, REALTIME TRACKER & KITCHEN DISPATCH
 // ============================================================================
 
+// Order lines are read with * so the app works whichever columns the database has: naming a
+// column that a migration has not added yet (cycle_dish_id before v21) fails the whole query.
 function mapDbOrderToHistoryItem(ord: any, profile?: any): OrderHistoryItem {
   const customerName = profile?.full_name || ord.customer_name || '';
   const customerEmail = profile?.email || ord.customer_email || '';
@@ -274,22 +127,26 @@ function mapDbOrderToHistoryItem(ord: any, profile?: any): OrderHistoryItem {
     orderNumber: ord.order_number || `ORD-${ord.id.substring(0, 8)}`,
     targetDeliveryDate: ord.target_delivery_date,
     deliveryDateFormatted: ord.delivery_date_formatted || ord.target_delivery_date,
-    deliverySlot: ord.delivery_slot || '12:00 PM Sharp',
+    // Every order is delivered at lunchtime; older rows stored '12:00 PM Sharp', which is no longer promised.
+    deliverySlot: 'Lunchtime delivery',
     deliveryFloor: ord.delivery_floor || profile?.delivery_floor || '',
     companyLocation: location,
+    deliveryAddress: ord.delivery_address || undefined,
     items: (ord.order_items || []).map((item: any) => {
       const dishName = item.dish_name || 'Standard Dish';
       const lowerDish = dishName.toLowerCase();
+      // cycle_dish_id marks Chef's Choice lines from v21; older lines are recognised by name.
       const isChefsChoice =
-        !item.menu_item_id &&
+        !!item.cycle_dish_id ||
+        (!item.menu_item_id &&
         (lowerDish.includes("chef's") ||
           lowerDish.includes('chef’s') ||
           lowerDish.includes('curry of the day') ||
-          lowerDish.includes('gourmet sandwich of the day'));
+          lowerDish.includes('gourmet sandwich of the day')));
       return {
         id: item.id,
         menuItem: {
-          id: item.menu_item_id || (isChefsChoice ? `chef_${item.id}` : item.id),
+          id: item.menu_item_id || (isChefsChoice ? `cyc_${item.id}` : item.id),
           categoryId: isChefsChoice ? 'cat_chefs_choice' : 'cat_standard',
           categoryName: isChefsChoice ? "Chef's Choice" : undefined,
           name: dishName,
@@ -299,10 +156,13 @@ function mapDbOrderToHistoryItem(ord: any, profile?: any): OrderHistoryItem {
           price: parseFloat(item.unit_price || '80'),
           menuType: isChefsChoice ? ('chefs_choice' as const) : ('standard' as const),
           isAvailable: true,
+          cycleDishId: item.cycle_dish_id || undefined,
         },
         quantity: item.quantity,
         size: item.size || 'standard',
         selectedAddOns: item.selected_add_ons || [],
+        // Choices such as the bread (v24), as they were when ordered.
+        selectedOptions: Array.isArray(item.selected_options) && item.selected_options.length > 0 ? item.selected_options : undefined,
         allergyNotes: item.allergy_notes,
         targetDeliveryDate: ord.target_delivery_date,
         unitPrice: parseFloat(item.unit_price || '80'),
@@ -314,6 +174,12 @@ function mapDbOrderToHistoryItem(ord: any, profile?: any): OrderHistoryItem {
     discountValue: parseFloat(ord.discount_value || '0'),
     discountZar: parseFloat(ord.discount_zar || '0'),
     discountPercentage: ord.discount_type === 'percentage' ? parseFloat(ord.discount_value || '0') : 0,
+    // Each reduction on its own, from v23. Older orders have none of these.
+    companyDiscountZar: numberOrUndefined(ord.company_discount_zar),
+    mealSubsidyZar: numberOrUndefined(ord.meal_subsidy_zar),
+    personalDiscountType: ord.personal_discount_type || undefined,
+    personalDiscountValue: numberOrUndefined(ord.personal_discount_value),
+    personalDiscountZar: numberOrUndefined(ord.personal_discount_zar),
     deliveryFee: parseFloat(ord.delivery_fee || '0'),
     vatAmount: parseFloat(ord.vat_amount || '0'),
     totalPaid: parseFloat(ord.total_amount || '0'),
@@ -351,15 +217,7 @@ export async function fetchUserOrdersFromDb(userId: string): Promise<OrderHistor
       .select(`
         *,
         order_items (
-          id,
-          menu_item_id,
-          dish_name,
-          quantity,
-          unit_price,
-          total_price,
-          size,
-          selected_add_ons,
-          allergy_notes
+          *
         )
       `)
       .eq('user_id', userId)
@@ -390,15 +248,7 @@ export async function fetchAllOrdersFromDb(): Promise<OrderHistoryItem[]> {
       .select(`
         *,
         order_items (
-          id,
-          menu_item_id,
-          dish_name,
-          quantity,
-          unit_price,
-          total_price,
-          size,
-          selected_add_ons,
-          allergy_notes
+          *
         )
       `)
       .neq('status', 'pending_payment')
@@ -433,15 +283,7 @@ export async function fetchAllOrdersForDateFromDb(targetDate: string): Promise<O
       .select(`
         *,
         order_items (
-          id,
-          menu_item_id,
-          dish_name,
-          quantity,
-          unit_price,
-          total_price,
-          size,
-          selected_add_ons,
-          allergy_notes
+          *
         )
       `)
       .eq('target_delivery_date', targetDate)
@@ -475,6 +317,7 @@ export interface CheckoutCartPayload {
       size: 'standard' | 'large';
       quantity: number;
       addOns: string[];
+      options?: string[];
       allergyNotes?: string;
     }[];
   }[];
@@ -484,7 +327,10 @@ export interface PayFastCheckout {
   intentId: string;
   amount: number;
   orderNumbers: string[];
-  redirectUrl: string;
+  /** Absent when discounts covered the whole checkout (v28): nothing to pay. */
+  redirectUrl?: string;
+  /** True when the server confirmed the orders itself because the total was R 0 (v28). */
+  covered?: boolean;
 }
 
 /** The server prices the cart, creates pending orders and signs the PayFast request. */
@@ -498,7 +344,70 @@ export async function createPayFastCheckout(cart: CheckoutCartPayload): Promise<
   return data as PayFastCheckout;
 }
 
-export type PaymentIntentStatus = 'pending' | 'paid' | 'failed' | 'cancelled' | 'amount_mismatch';
+/**
+ * Order status changes since a moment, newest first (v28 `order_status_log`). Staff only: the
+ * database returns nothing to anyone else. Null when it could not be loaded.
+ */
+export async function fetchOrderStatusLogFromDb(sinceIso: string, limit = 500): Promise<StatusLogEntry[] | null> {
+  if (!isSupabaseConfigured()) return null;
+  const { data, error } = await supabase
+    .from('order_status_log')
+    .select('id, order_id, from_status, to_status, changed_by, actor, changed_at, orders(order_number, target_delivery_date, company_name_snapshot)')
+    .gte('changed_at', sinceIso)
+    .order('changed_at', { ascending: false })
+    .order('id', { ascending: false })
+    .limit(limit);
+  if (error || !data) return null;
+
+  const ids = [...new Set(data.map((r: any) => r.changed_by).filter(Boolean))] as string[];
+  const names = new Map<string, string>();
+  if (ids.length > 0) {
+    const { data: people } = await supabase.from('profiles').select('id, full_name').in('id', ids);
+    (people || []).forEach((p: any) => names.set(p.id, p.full_name || ''));
+  }
+
+  return data.map((r: any) => {
+    const order = Array.isArray(r.orders) ? r.orders[0] : r.orders;
+    return {
+      id: Number(r.id),
+      orderId: r.order_id,
+      orderNumber: order?.order_number || '',
+      deliveryDate: order?.target_delivery_date || null,
+      companyName: order?.company_name_snapshot || '',
+      fromStatus: r.from_status ?? null,
+      toStatus: r.to_status,
+      actor: r.actor as StatusLogActor,
+      changedBy: r.changed_by ?? null,
+      changedByName: (r.changed_by && names.get(r.changed_by)) || '',
+      changedAt: r.changed_at,
+    };
+  });
+}
+
+/** The person's cart as saved on the server (v28 `saved_carts`). Only they can read it. */
+export async function fetchSavedCartFromDb(userId: string): Promise<ServerCart> {
+  if (!isSupabaseConfigured()) return { status: 'unavailable' };
+  try {
+    const { data, error } = await supabase.from('saved_carts').select('items').eq('user_id', userId).maybeSingle();
+    if (error) return { status: 'unavailable' };
+    return data ? { status: 'found', items: data.items } : { status: 'none' };
+  } catch {
+    return { status: 'unavailable' };
+  }
+}
+
+/** Replaces the person's server copy. An empty list is kept too, so other devices see it was emptied. */
+export async function saveCartToDb(userId: string, items: unknown[]): Promise<boolean> {
+  if (!isSupabaseConfigured()) return false;
+  try {
+    const { error } = await supabase.from('saved_carts').upsert({ user_id: userId, items }, { onConflict: 'user_id' });
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+export type PaymentIntentStatus = 'pending' | 'paid' | 'failed' | 'cancelled' | 'amount_mismatch' | 'covered';
 
 export async function fetchPaymentIntentStatus(intentId: string): Promise<PaymentIntentStatus | null> {
   const { data, error } = await supabase
@@ -735,13 +644,7 @@ export async function fetchCorporateAccountsFromDb(): Promise<CorporateAccount[]
     .select(`
       *,
       company_domains (domain),
-      delivery_locations (
-        id,
-        location_name,
-        building_name,
-        street_address,
-        dropoff_floors (floor_label)
-      ),
+      delivery_locations (*, dropoff_floors (*)),
       profiles (id, role)
     `)
     .order('created_at', { ascending: true });
@@ -761,16 +664,11 @@ export async function fetchCorporateAccountsFromDb(): Promise<CorporateAccount[]
 
   return rows.map((comp: any) => {
     const domains = (comp.company_domains || []).map((d: any) => d.domain).filter(Boolean);
+    const sites = mapDbSites(comp.delivery_locations);
     const locations: string[] = [];
-    (comp.delivery_locations || []).forEach((loc: any) => {
-      const hasDistinctBuilding =
-        loc.building_name &&
-        loc.building_name !== 'Main Campus' &&
-        !loc.location_name?.includes(loc.building_name);
-      const locLabel = loc.location_name + (hasDistinctBuilding ? ` • ${loc.building_name}` : '');
-      if (locLabel && !locations.includes(locLabel)) {
-        locations.push(locLabel);
-      }
+    sites.forEach((site) => {
+      const label = siteLabel(site);
+      if (label && !locations.includes(label)) locations.push(label);
     });
 
     const discountVal = parseFloat(comp.discount_value || '0');
@@ -785,6 +683,7 @@ export async function fetchCorporateAccountsFromDb(): Promise<CorporateAccount[]
       domains,
       activeUsersCount: realUserCount,
       locations: locations.length > 0 ? locations : comp.street_address ? [comp.street_address] : [],
+      sites,
       distanceKm: parseFloat(comp.distance_km || '8.0'),
       discountType: comp.discount_type || 'percentage',
       discountValue: discountVal,
@@ -804,18 +703,28 @@ export async function fetchCorporateAccountsFromDb(): Promise<CorporateAccount[]
 // ============================================================================
 
 export async function fetchPublicHolidaysFromDb(): Promise<string[]> {
+  const entries = await fetchPublicHolidayEntriesFromDb();
+  return entries.map((e) => e.date);
+}
+
+export async function fetchPublicHolidayEntriesFromDb(): Promise<{ date: string; name: string }[]> {
   if (!isSupabaseConfigured()) return [];
 
   const { data, error } = await supabase
     .from('public_holidays')
-    .select('holiday_date')
+    .select('holiday_date, name')
     .order('holiday_date', { ascending: true });
 
   if (error || !data) {
     return [];
   }
 
-  return data.map((r: any) => r.holiday_date);
+  return data
+    .filter((r: any) => Boolean(r?.holiday_date))
+    .map((r: any) => ({
+      date: String(r.holiday_date),
+      name: String(r.name || 'Public Holiday'),
+    }));
 }
 
 // ============================================================================
@@ -889,10 +798,15 @@ export interface DbManagedUser {
   id: string;
   fullName: string;
   email: string;
+  phoneNumber?: string;
   role: UserRole;
   companyName: string;
   /** False for a customer who confirmed their email but never chose a company. */
   hasCompany: boolean;
+  companyId?: string;
+  /** The delivery site (delivery_locations.id) the person is at. */
+  deliveryLocationId?: string;
+  locationName?: string;
   deliveryFloor: string;
   isActive: boolean;
   joinedDate: string;
@@ -919,15 +833,79 @@ export async function fetchAdminUsersFromDb(): Promise<DbManagedUser[]> {
     id: p.id,
     fullName: p.full_name || p.email.split('@')[0],
     email: p.email,
+    phoneNumber: p.phone_number || undefined,
     role: (p.role as UserRole) || 'user',
     companyName:
       p.companies?.name ||
       (p.role === 'admin' ? 'Kitchen Co Administration' : p.role === 'chef' ? 'Kitchen Co Culinary Hub' : 'Sign-up not finished'),
     hasCompany: Boolean(p.company_id),
+    companyId: p.company_id || undefined,
+    deliveryLocationId: p.delivery_location_id || undefined,
+    locationName: p.location_name || undefined,
     deliveryFloor: p.delivery_floor || '',
     isActive: !p.is_suspended,
     joinedDate: p.created_at || new Date().toISOString(),
   }));
+}
+
+export type CompanySite = Pick<DeliverySite, 'id' | 'locationName' | 'buildingName'>;
+
+/** A company's delivery sites, with their ids. For moving a customer. */
+export async function adminFetchCompanySitesFromDb(companyId: string): Promise<CompanySite[]> {
+  if (!isSupabaseConfigured() || !companyId) return [];
+  const { data, error } = await supabase
+    .from('delivery_locations')
+    .select('*')
+    .eq('company_id', companyId)
+    .order('location_name');
+  if (error || !data) return [];
+  return data
+    .filter((l: any) => l.is_active !== false)
+    .map((l: any) => ({ id: l.id, locationName: l.location_name || '', buildingName: l.building_name || '' }));
+}
+
+export interface MoveCustomerResult {
+  companyName: string;
+  locationName: string;
+  deliveryFloor: string;
+  /** Orders already placed, still to be delivered as booked (to the old site). */
+  ordersStillBooked: number;
+}
+
+/**
+ * Moves a customer to another company and one of its sites (migration v24). Their account,
+ * orders and history stay. The database checks it is an admin, a customer, an active company
+ * and that company's own site, and sends the customer a message.
+ */
+export async function adminMoveCustomerInDb(
+  userId: string,
+  companyId: string,
+  locationId: string
+): Promise<{ ok: true; result: MoveCustomerResult } | { ok: false; message: string }> {
+  if (!isSupabaseConfigured()) return { ok: false, message: 'Not connected to the database.' };
+  const { data, error } = await supabase.rpc('admin_move_customer', {
+    p_user: userId,
+    p_company: companyId,
+    p_location: locationId,
+  });
+  if (error || !data) {
+    const message = error?.message || 'The customer was not moved.';
+    return {
+      ok: false,
+      message: /admin_move_customer/.test(message) && /does not exist|schema cache/i.test(message)
+        ? 'Moving customers switches on once migration v24 has been run on the database.'
+        : message,
+    };
+  }
+  return {
+    ok: true,
+    result: {
+      companyName: data.companyName,
+      locationName: data.locationName,
+      deliveryFloor: data.deliveryFloor,
+      ordersStillBooked: Number(data.ordersStillBooked) || 0,
+    },
+  };
 }
 
 export async function adminUpdateUserRoleInDb(
@@ -1091,7 +1069,40 @@ export interface ManifestRun {
   to?: string;
 }
 
-/** Runs the 09:00 email immediately. Returns a message describing what happened. */
+const toAutomationJob = (row: any): AutomationJob => ({
+  key: row.job_key,
+  enabled: Boolean(row.enabled),
+  runAt: String(row.run_at || '').slice(0, 5),
+  lastRunOn: row.last_run_on || undefined,
+  lastResult: row.last_result || undefined,
+});
+
+/** The automatic jobs (migration v25). Null if they could not be read (v25 not run yet). */
+export async function fetchAutomationJobsFromDb(): Promise<AutomationJob[] | null> {
+  if (!isSupabaseConfigured()) return null;
+  const { data, error } = await supabase
+    .from('automation_jobs')
+    .select('job_key, enabled, run_at, last_run_on, last_result');
+  if (error || !data) return null;
+  return data.map(toAutomationJob);
+}
+
+export async function adminSetAutomationJobInDb(
+  key: AutomationJobKey,
+  enabled: boolean,
+  runAt: string
+): Promise<{ ok: true; job: AutomationJob } | { ok: false; message: string }> {
+  if (!isSupabaseConfigured()) return { ok: false, message: 'Not connected to the database.' };
+  const { data, error } = await supabase.rpc('admin_set_automation_job', {
+    p_job_key: key,
+    p_enabled: enabled,
+    p_run_at: runAt,
+  });
+  if (error || !data) return { ok: false, message: error?.message || 'The change was not saved.' };
+  return { ok: true, job: toAutomationJob(data) };
+}
+
+/** Runs the kitchen manifest email immediately. Returns a message describing what happened. */
 export async function sendManifestNowFromDb(): Promise<string> {
   const { data, error } = await supabase.functions.invoke('daily-kitchen-manifest', { body: {} });
   if (error) {
@@ -1180,67 +1191,55 @@ export async function adminAddCompanyToDb(
   return companyId;
 }
 
-export async function adminSyncCompanyLocationsInDb(
-  companyId: string,
-  locations: string[]
-): Promise<boolean> {
-  if (!isSupabaseConfigured() || !companyId) return false;
+/** One site as admin_save_company_sites takes it. No id: a new site. */
+export interface SiteInput {
+  id?: string;
+  locationName: string;
+  buildingName: string;
+  streetAddress: string;
+  city?: string;
+  floors: string[];
+}
 
-  const cleanLocations = locations.map((l) => l.trim()).filter(Boolean);
-  if (cleanLocations.length === 0) return false;
+export interface SaveSitesResult {
+  ok: boolean;
+  /** The database's reason when the save was refused. */
+  error?: string;
+  /** Customers moved because their site was removed. */
+  customersMoved?: number;
+}
 
-  // Sites are matched by the label admins see, so unchanged sites keep their building and floors.
-  const { data: existing, error: readErr } = await supabase
-    .from('delivery_locations')
-    .select('id, location_name, building_name')
-    .eq('company_id', companyId);
-  if (readErr) return false;
+/**
+ * Saves a company's whole set of sites and floors in one step (migration v29). Sites left out
+ * are removed and their customers move to the first site; customers on a removed floor move
+ * to the site's first floor. The database checks the caller is an admin.
+ */
+export async function adminSaveCompanySitesInDb(companyId: string, sites: SiteInput[]): Promise<SaveSitesResult> {
+  if (!isSupabaseConfigured() || !companyId) return { ok: false, error: 'The database is not connected.' };
+  const { data, error } = await supabase.rpc('admin_save_company_sites', {
+    p_company: companyId,
+    p_sites: sites.map((s) => ({
+      id: s.id || null,
+      locationName: s.locationName,
+      buildingName: s.buildingName,
+      streetAddress: s.streetAddress,
+      city: s.city || null,
+      floors: s.floors,
+    })),
+  });
+  if (error) return { ok: false, error: error.message || 'The sites could not be saved.' };
+  return { ok: true, customersMoved: Number((data as any)?.customersMoved ?? 0) };
+}
 
-  const labelsOf = (l: any) => [l.location_name, `${l.location_name} • ${l.building_name}`];
-  const kept = (existing || []).filter((l: any) => labelsOf(l).some((x) => cleanLocations.includes(x)));
-  const removed = (existing || []).filter((l: any) => !kept.includes(l));
-  const added = cleanLocations.filter((name) => !kept.some((l: any) => labelsOf(l).includes(name)));
-
-  if (added.length > 0) {
-    const { data: inserted, error } = await supabase
-      .from('delivery_locations')
-      .insert(
-        added.map((name) => ({
-          company_id: companyId,
-          location_name: name,
-          building_name: name,
-          street_address: name,
-          city: 'Johannesburg',
-          postal_code: '2196',
-        }))
-      )
-      .select('id, location_name');
-
-    if (error || !inserted) {
-      console.warn('Error adding company delivery locations in Supabase:', error);
-      return false;
-    }
-
-    const { error: floorErr } = await supabase.from('dropoff_floors').insert(
-      inserted.map((l: any) => ({
-        location_id: l.id,
-        floor_label: l.location_name,
-        description: 'Designated corporate delivery point',
-        is_default: true,
-      }))
-    );
-    if (floorErr) return false;
-  }
-
-  if (removed.length > 0) {
-    const { error } = await supabase
-      .from('delivery_locations')
-      .delete()
-      .in('id', removed.map((l: any) => l.id));
-    if (error) return false;
-  }
-
-  return true;
+/** First sites of a new company, from the addresses typed when adding it. */
+export async function adminSyncCompanyLocationsInDb(companyId: string, locations: string[]): Promise<boolean> {
+  const clean = locations.map((l) => l.trim()).filter(Boolean);
+  if (clean.length === 0) return false;
+  const result = await adminSaveCompanySitesInDb(
+    companyId,
+    clean.map((address) => ({ locationName: address, buildingName: address, streetAddress: address, floors: [] }))
+  );
+  return result.ok;
 }
 
 export async function adminUpdateCompanyInDb(
@@ -1254,21 +1253,15 @@ export async function adminUpdateCompanyInDb(
     mealSubsidyAmount?: number;
     deliveryFeeMode?: 'free' | 'flat' | 'distance';
     flatFeeAmount?: number;
-    locations?: string[];
   }
 ): Promise<boolean> {
   if (!isSupabaseConfigured() || !companyId) return false;
-
-  if (updates.locations && updates.locations.length > 0) {
-    if (!(await adminSyncCompanyLocationsInDb(companyId, updates.locations))) return false;
-  }
 
   const baseUpdates: Record<string, any> = { updated_at: new Date().toISOString() };
   if (updates.distanceKm !== undefined) baseUpdates.distance_km = updates.distanceKm;
   if (updates.discountType !== undefined) baseUpdates.discount_type = updates.discountType;
   if (updates.discountValue !== undefined) baseUpdates.discount_value = updates.discountValue;
   if (updates.isActive !== undefined) baseUpdates.is_active = updates.isActive;
-  if (updates.locations && updates.locations[0]) baseUpdates.street_address = updates.locations[0];
 
   const extendedUpdates: Record<string, any> = { ...baseUpdates };
   if (updates.billingEmail !== undefined) extendedUpdates.billing_email = updates.billingEmail;
@@ -1284,6 +1277,72 @@ export async function adminUpdateCompanyInDb(
     .eq('id', companyId)
     .select('id');
   return !error && Array.isArray(data) && data.length === 1;
+}
+
+// ============================================================================
+// Personal discounts (v23): one per person, on top of their company's. Admins only;
+// a customer can read only their own.
+// ============================================================================
+
+function toPersonalDiscount(row: any): PersonalDiscount {
+  return {
+    userId: row.user_id,
+    discountType: row.discount_type === 'fixed_zar' ? 'fixed_zar' : 'percentage',
+    discountValue: parseFloat(row.discount_value || '0'),
+    note: row.note || undefined,
+    updatedAt: row.updated_at || undefined,
+  };
+}
+
+/** The signed-in person's own discount, or null. Null too before v23 is run. */
+export async function fetchMyPersonalDiscountFromDb(userId: string): Promise<PersonalDiscount | null> {
+  if (!isSupabaseConfigured() || !userId) return null;
+  const { data, error } = await supabase
+    .from('personal_discounts')
+    .select('user_id, discount_type, discount_value, note, updated_at')
+    .eq('user_id', userId)
+    .maybeSingle();
+  if (error || !data) return null;
+  return toPersonalDiscount(data);
+}
+
+/** Every personal discount, keyed by person. Admins only (others get an empty list). */
+export async function adminFetchPersonalDiscountsFromDb(): Promise<Record<string, PersonalDiscount>> {
+  if (!isSupabaseConfigured()) return {};
+  const { data, error } = await supabase
+    .from('personal_discounts')
+    .select('user_id, discount_type, discount_value, note, updated_at');
+  if (error || !data) return {};
+  return Object.fromEntries(data.map((row: any) => [row.user_id, toPersonalDiscount(row)]));
+}
+
+/** Gives or changes a person's discount. Returns the database's message when refused. */
+export async function adminSetPersonalDiscountInDb(
+  userId: string,
+  discountType: 'percentage' | 'fixed_zar',
+  discountValue: number,
+  note?: string
+): Promise<{ ok: true; discount: PersonalDiscount } | { ok: false; message: string }> {
+  if (!isSupabaseConfigured() || !userId) return { ok: false, message: 'Not connected to the database.' };
+  const { data, error } = await supabase
+    .from('personal_discounts')
+    .upsert(
+      { user_id: userId, discount_type: discountType, discount_value: discountValue, note: note?.trim() || null },
+      { onConflict: 'user_id' }
+    )
+    .select('user_id, discount_type, discount_value, note, updated_at')
+    .maybeSingle();
+  if (error || !data) return { ok: false, message: error?.message || 'The discount was not saved.' };
+  return { ok: true, discount: toPersonalDiscount(data) };
+}
+
+/** Removes a person's discount. True only if the row is gone. */
+export async function adminRemovePersonalDiscountInDb(userId: string): Promise<boolean> {
+  if (!isSupabaseConfigured() || !userId) return false;
+  const { error } = await supabase.from('personal_discounts').delete().eq('user_id', userId);
+  if (error) return false;
+  const { data } = await supabase.from('personal_discounts').select('user_id').eq('user_id', userId);
+  return Array.isArray(data) && data.length === 0;
 }
 
 export async function adminAddDomainToCompanyInDb(

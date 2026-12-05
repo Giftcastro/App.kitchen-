@@ -13,6 +13,8 @@ import { installGlobalErrorReporting } from './src/services/errorReporting';
 import { installWebAlert } from './src/utils/webAlert';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { CartProvider, useCart } from './src/context/CartContext';
+import { CycleMenuProvider } from './src/context/CycleMenuContext';
+import { MenuOptionsProvider } from './src/context/MenuOptionsContext';
 import { AuthScreen } from './src/screens/AuthScreen';
 import { MenuBrowserScreen } from './src/screens/MenuBrowserScreen';
 import { CheckoutScreen } from './src/screens/CheckoutScreen';
@@ -26,6 +28,7 @@ import { subscribeToPushTaps, syncPushRegistration } from './src/services/pushNo
 import { AppLink } from './src/utils/kitchenMessages';
 import { BottomNavBar, TabScreen } from './src/components/BottomNavBar';
 import { Ionicons } from '@expo/vector-icons';
+import { splitCustomerOrders, todaySAST } from './src/utils/customerOrders';
 import {
   AppProtectedView,
   getAppEndpointPath,
@@ -36,7 +39,12 @@ import {
 type ActiveView = AppProtectedView;
 
 /** Pages opened from Profile; the bottom bar keeps Profile selected on them. */
-const PROFILE_PAGES: ActiveView[] = ['profile', 'messages', 'settings', 'help'];
+const PROFILE_PAGES: ReadonlySet<ActiveView> = new Set([
+  'profile',
+  'messages',
+  'settings',
+  'help',
+]);
 
 /**
  * @author jotshava@icloud.com
@@ -46,7 +54,7 @@ const PROFILE_PAGES: ActiveView[] = ['profile', 'messages', 'settings', 'help'];
 const MainNavigator: React.FC = () => {
   const { theme, isDark } = useTheme();
   const { currentUser, isLoading, isPasswordRecoveryMode, pendingOAuthUser } = useAuth();
-  const { unreadBroadcastCount, corporateAccounts } = useCart();
+  const { unreadBroadcastCount, corporateAccounts, orderHistory } = useCart();
   const [activeView, setActiveView] = useState<ActiveView>(() => {
     const isStaff = currentUser?.role === 'admin' || currentUser?.role === 'chef';
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
@@ -146,14 +154,15 @@ const MainNavigator: React.FC = () => {
     return <AuthScreen />;
   }
 
-  // Active tab mapping for customer 3-tab liquid glass bottom bar
-  const currentBottomTab: TabScreen =
-    activeView === 'orders'
-      ? 'orders'
-      : PROFILE_PAGES.includes(activeView)
-      ? 'profile'
-      : 'home';
-
+  let currentBottomTab: TabScreen;
+  if (activeView === 'orders') {
+    currentBottomTab = 'orders';
+  } else if (PROFILE_PAGES.has(activeView)) {
+    currentBottomTab = 'profile';
+  } else {
+    currentBottomTab = 'home';
+  }
+  const activeOrderCount = splitCustomerOrders(orderHistory, todaySAST()).activeOrders.length;
   const simulatedCompanyName =
     currentUser.companyName ||
     corporateAccounts.find((c) => c.id === currentUser.companyId)?.companyName ||
@@ -251,7 +260,6 @@ const MainNavigator: React.FC = () => {
         {/* Screen 5: User Profile & Workplace Settings */}
         {activeView === 'profile' && (
           <ProfileScreen
-            onNavigateToOrders={() => setActiveView('orders')}
             onNavigateToAdmin={() => setActiveView('admin')}
             onOpenMessages={() => {
               setMessageFocusId(undefined);
@@ -293,6 +301,7 @@ const MainNavigator: React.FC = () => {
             setActiveView(tab);
           }}
           unreadMessageCount={unreadBroadcastCount}
+          activeOrderCount={activeOrderCount}
         />
       )}
     </View>
@@ -307,9 +316,13 @@ export default function App() {
     <SafeAreaProvider>
       <ThemeProvider>
         <AuthProvider>
-          <CartProvider>
-            <MainNavigator />
-          </CartProvider>
+          <CycleMenuProvider>
+            <MenuOptionsProvider>
+            <CartProvider>
+              <MainNavigator />
+            </CartProvider>
+            </MenuOptionsProvider>
+          </CycleMenuProvider>
         </AuthProvider>
       </ThemeProvider>
     </SafeAreaProvider>

@@ -70,6 +70,9 @@ export const OrderConfirmationModal: React.FC<OrderConfirmationModalProps> = ({
                   <Text style={[styles.infoValue, { color: theme.textPrimary }]}>
                     {order.companyLocation}
                   </Text>
+                  {!!order.deliveryAddress && (
+                    <Text style={[styles.infoSubvalue, { color: theme.textSecondary }]}>{order.deliveryAddress}</Text>
+                  )}
                   <Text style={[styles.infoSubvalue, { color: theme.textSecondary }]}>
                     {order.deliveryFloor}
                   </Text>

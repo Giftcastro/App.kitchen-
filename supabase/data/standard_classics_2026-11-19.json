@@ -1,0 +1,322 @@
+{
+  "currency": "ZAR",
+  "menu": [
+    {
+      "category": "CIAO ITALY",
+      "has_sizes": true,
+      "options": [],
+      "items": [
+        { "name": "Chicken Aglio e Olio Penne", "prices": { "standard": 85, "large": 150 }, "description": "Fresh Garlic, Olive Oil and Parmesan Cheese with Chicken" },
+        { "name": "Chicken Napolitana Penne", "prices": { "standard": 85, "large": 140 }, "description": "Chicken cooked in a Tomato-based Sauce, featuring Herbs, Onions and Garlic" },
+        { "name": "Chicken Alfredo Linguini Pasta", "prices": { "standard": 85, "large": 150 }, "description": "Tender grilled chicken slices paired with long, silky linguine pasta coated in a velvety sauce of butter, heavy cream, parmesan cheese, and garlic" },
+        { "name": "Chicken Pesto Penne", "prices": { "standard": 85, "large": 150 }, "description": "Grilled Chicken tossed in Basil Pesto with a dash of Cream" },
+        { "name": "Spaghetti Meatballs", "prices": { "standard": 85, "large": 150 }, "description": "Spaghetti Pasta served with Meatballs in a Rich Tomato Gravy" },
+        { "name": "Spaghetti Bolognaise", "prices": { "standard": 85, "large": 150 }, "description": "A thick, rich Bolognese with great depth of flavour" },
+        { "name": "Beef Lasagne", "prices": { "standard": 85, "large": 150 }, "description": "Layers of Savoury Bolognese Sauce, Creamy Béchamel Sauce, Pasta Sheets and topped with Bubbling Melted Cheese" },
+        { "name": "Beef Tortellini Napolitana", "prices": { "standard": 85, "large": 170 }, "description": "A rich Italian pasta dish featuring tender, ring-shaped pasta pockets stuffed with seasoned minced beef, tossed in a Savory tomato, garlic, and herb sauce" },
+        { "name": "Beef Brisket Ragu with Parpardelle Pasta", "prices": { "standard": 130, "large": 250 }, "description": "A rich, comforting Italian-inspired pasta dish featuring slow-braised, fall-apart tender beef brisket tossed with wide, flat ribbons of pasta" },
+        { "name": "Macaroni, Cheese and Macon", "prices": { "standard": 85, "large": 130 }, "description": "A classic comfort food featuring cooked macaroni pasta covered in a rich, creamy cheese sauce baked until bubbly." },
+        { "name": "Creamy Lemon Prawn & Calamari Spaghetti", "prices": { "standard": 155, "large": 325 }, "description": "Spaghetti, Prawns and Calamari tossed in a Zesty Lemon Cream Sauce" },
+        { "name": "Traditional Spaghetti Carbonara", "prices": { "standard": 100, "large": 185 }, "description": "A Creamy Sauce made with Guanciale, Parmesan Cheese, Egg Yolk and Pepper" },
+        { "name": "Traditional Alfredo Linguini", "prices": { "standard": 85, "large": 150 }, "description": "Italian Ham paired with long, silky linguine pasta coated in a velvety sauce of butter, heavy cream, parmesan cheese, and garlic" },
+        { "name": "Mafia Gnocchi", "prices": { "standard": 85, "large": 150 }, "description": "Creamy Bolognaise with Mushroom and Chilli served with Handmade Gnocchi" },
+        { "name": "Deboned Oxtail Risotto", "prices": { "standard": 130, "large": 215 }, "description": "A rich, comforting dish combining slow-braised, gelatinous oxtail meat with silky risotto rice" },
+        { "name": "Porcini Mushroom Risotto (V)", "prices": { "standard": 85, "large": 130 }, "description": "A Traditional, luxurious Italian rice dish known for its intense, nutty, and earthy flavour" },
+        { "name": "Spaghetti ala Courgette (V)", "prices": { "standard": 85, "large": 130 }, "description": "Spaghetti aglio e olio Courgette and Parmesan sprinkled with Chilli Flakes" },
+        { "name": "Penne Arrabbiata (V)", "prices": { "standard": 85, "large": 130 }, "description": "A Spicy Italian pasta dish that packs a punch" },
+        { "name": "Roasted Vegetable Penne (V)", "prices": { "standard": 85, "large": 140 }, "description": "Penne Pasta with Roasted vegetables cooked in a Napolitana Sauce and topped with Ricotta" },
+        { "name": "Creamy Spinach and Feta Penne (V)", "prices": { "standard": 85, "large": 140 }, "description": "Penne Pasta tossed in creamy spinach and topped with Danish Feta Cheese" },
+        { "name": "Spinach & Ricotta Pasta Pockets with Sundried Tomato Sauce (V)", "prices": { "standard": 85, "large": 170 }, "description": "Spinach and Ricotta filled pasta pockets tossed in a light Sundried Tomato Sauce" },
+        { "name": "Butternut Napolitana Ravioli (V)", "prices": { "standard": 85, "large": 150 }, "description": "Butternut Ravioli with a Tomato-based Sauce, featuring Herbs, Onions and Garlic" },
+        { "name": "Aubergine & Courgette Lasagne (V)", "prices": { "standard": 85, "large": 150 }, "description": "Layers of Aubergine and Courgette, Creamy Béchamel Sauce, Pasta Sheets and topped with Bubbling Melted Cheese" },
+        { "name": "Spaghetti Cacio e Pepe Carbonara (V)", "prices": { "standard": 85, "large": 150 }, "description": "A Creamy Sauce made with Parmesan Cheese, Egg Yolk and Pepper" }
+      ],
+      "extras": [
+        { "name": "Extra Parmesan Cheese", "price": 25 },
+        { "name": "Extra Mozzarella", "price": 25 },
+        { "name": "Extra Bacon", "price": 15 },
+        { "name": "Extra Macon", "price": 30 }
+      ]
+    },
+    {
+      "category": "CHEFS MEAL OF THE DAY",
+      "has_sizes": false,
+      "options": [],
+      "items": [
+        { "name": "Curry of the Day", "prices": { "regular": 85 } },
+        { "name": "Gourmet Sandwich", "prices": { "regular": 85 } },
+        { "name": "Main Meal", "prices": { "regular": 85 } },
+        { "name": "Health Meal", "prices": { "regular": 85 } },
+        { "name": "Vegetarian Meal", "prices": { "regular": 85 } }
+      ],
+      "extras": []
+    },
+    {
+      "category": "STIR FRY",
+      "has_sizes": true,
+      "options": [],
+      "items": [
+        { "name": "Beef Stir-Fry (Noodles)", "prices": { "standard": 85, "large": 150 }, "description": "Asian Beef Stir-Fry tossed with Noodles", "options": [{ "group_name": "Base", "selected_variant": "Noodles", "choices": ["Rice", "Noodles"] }] },
+        { "name": "Beef Stir-Fry (Rice)", "prices": { "standard": 85, "large": 150 }, "description": "Asian Beef Stir-Fry tossed with Rice", "options": [{ "group_name": "Base", "selected_variant": "Rice", "choices": ["Rice", "Noodles"] }] },
+        { "name": "Chicken Stir-Fry (Noodles)", "prices": { "standard": 85, "large": 140 }, "description": "Asian Chicken Stir-Fry tossed with Noodles", "options": [{ "group_name": "Base", "selected_variant": "Noodles", "choices": ["Rice", "Noodles"] }] },
+        { "name": "Chicken Stir-Fry (Rice)", "prices": { "standard": 85, "large": 140 }, "description": "Asian Chicken Stir-Fry tossed with Rice", "options": [{ "group_name": "Base", "selected_variant": "Rice", "choices": ["Rice", "Noodles"] }] },
+        { "name": "Pork Stir-Fry (Noodles)", "prices": { "standard": 85, "large": 140 }, "description": "Asian Pork Stir-Fry tossed with Noodles", "options": [{ "group_name": "Base", "selected_variant": "Noodles", "choices": ["Rice", "Noodles"] }] },
+        { "name": "Pork Stir-Fry (Rice)", "prices": { "standard": 85, "large": 140 }, "description": "Asian Pork Stir-Fry tossed with Rice", "options": [{ "group_name": "Base", "selected_variant": "Rice", "choices": ["Rice", "Noodles"] }] },
+        { "name": "Vegetarian Stir-Fry (Noodles)", "prices": { "standard": 85, "large": 130 }, "description": "Vegetable and Tofu Stir-Fry tossed with Noodles", "options": [{ "group_name": "Base", "selected_variant": "Noodles", "choices": ["Rice", "Noodles"] }] },
+        { "name": "Vegetarian Stir-Fry (Rice)", "prices": { "standard": 85, "large": 130 }, "description": "Vegetable and Tofu Stir-Fry tossed with Rice", "options": [{ "group_name": "Base", "selected_variant": "Rice", "choices": ["Rice", "Noodles"] }] }
+      ],
+      "extras": [
+        { "name": "Extra Chicken", "price": 35 },
+        { "name": "Extra Beef", "price": 50 },
+        { "name": "Extra Pork", "price": 45 }
+      ]
+    },
+    {
+      "category": "POKE BOWL",
+      "has_sizes": true,
+      "options": [],
+      "items": [
+        { "name": "Salmon", "prices": { "standard": 150, "large": 300 }, "ingredients": ["Smoked Salmon", "Cream Cheese", "Onion", "Capers", "Herb Salad"] },
+        { "name": "Chicken Teriyaki", "prices": { "standard": 85, "large": 175 }, "ingredients": ["Japanese Rice", "Teriyaki Chicken", "Shredded Cabbage", "Cucumber", "Edamame Beans", "Julienne Carrots", "Cherry Tomatoes", "Boiled Egg", "Teriyaki Dressing"] },
+        { "name": "Tinned Tuna", "prices": { "standard": 85, "large": 140 }, "ingredients": ["Japanese Rice", "Tinned Tuna", "Edamame Beans", "Shredded Cabbage", "Julienne Carrots", "Cucumber", "Green Beans", "Cherry Tomatoes", "Spring Onion", "Creamy Soy Dressing"] },
+        { "name": "High Protein", "prices": { "standard": 85, "large": 170 }, "ingredients": ["Grilled Chicken Breast", "Boiled Egg", "Steamed Broccoli", "Green Salad", "Beans / Lentils", "Light Dressing"], "options": [{ "group_name": "Legume Choice", "choices": ["Beans", "Lentils"] }] },
+        { "name": "Mediterranean", "prices": { "standard": 85, "large": 140 }, "ingredients": ["Boiled Egg", "Humus", "Whole Chickpeas", "Cucumber", "Cherry Tomatoes", "Tahini", "Pita Bread", "Roasted Aubergine"] }
+      ],
+      "extras": [
+        { "name": "Grilled Chicken", "price": 35 },
+        { "name": "Grilled Halloumi", "price": 35 },
+        { "name": "Grilled Sirloin Steak 150g", "price": 105 },
+        { "name": "Danish Feta", "price": 25 }
+      ]
+    },
+    {
+      "category": "WRAPS",
+      "has_sizes": false,
+      "options": [{ "group_name": "Wrap Base", "required": true, "choices": ["Low-GI Wrap"] }],
+      "items": [
+        { "name": "Middle Eastern", "prices": { "regular": 85 }, "ingredients": ["Chicken", "Humus", "Herb salad", "Tahini", "Lentils"] },
+        { "name": "Mexican Grilled Chicken", "prices": { "regular": 85 }, "ingredients": ["Grilled Chicken", "Honey Mustard Aioli", "Lettuce", "Cucumber", "Spring onion", "Spicy Beans"] },
+        { "name": "BBQ Beef", "prices": { "regular": 85 }, "ingredients": ["BBQ Beef Strips", "Roasted Garlic Aioli", "Gherkins / Coleslaw", "Roasted Sweet Potato"], "options": [{ "group_name": "Side / Topping Choice", "choices": ["Gherkins", "Coleslaw"] }] },
+        { "name": "Salmon", "prices": { "regular": 85 }, "ingredients": ["Smoked Salmon", "Cream Cheese", "Onion", "Capers", "Herb Salad"] },
+        { "name": "Halloumi", "prices": { "regular": 85 }, "ingredients": ["Halloumi", "Roasted Vegetables", "Herbs", "Honey Mustard Aioli", "Spicy Beans"] },
+        { "name": "Japanese BBQ Roast Pork", "prices": { "regular": 85 }, "ingredients": ["Japanese BBQ Roast Pork", "Asian Slaw", "Roasted Garlic Aioli", "Roasted Sweet Potato", "Gherkins"] },
+        { "name": "Sweet Chilli Chicken Wrap", "prices": { "regular": 85 }, "ingredients": ["Sweet Chilli Chicken", "Aioli", "Tomato", "Cucumber", "Coleslaw"] },
+        { "name": "Grilled Chicken Salad Wrap", "prices": { "regular": 85 }, "ingredients": ["Grilled Chicken", "Aioli", "Cheddar Cheese", "Salad Greens"] },
+        { "name": "Roasted Vegetable & Feta Wrap", "prices": { "regular": 85 }, "ingredients": ["Roasted Vegetables", "Roasted Mixed Peppers", "Feta", "Hummus"] }
+      ],
+      "extras": [
+        { "name": "Potato Wedges", "price": 40 },
+        { "name": "Sweet Potato Wedges", "price": 40 },
+        { "name": "Asian Slaw", "price": 25 },
+        { "name": "Coleslaw", "price": 25 },
+        { "name": "Village Greek Salad", "price": 30 },
+        { "name": "Green Salad", "price": 25 },
+        { "name": "Potato Salad", "price": 30 },
+        { "name": "Grilled Chicken", "price": 35 },
+        { "name": "Grilled Halloumi", "price": 35 },
+        { "name": "Beef", "price": 50 }
+      ]
+    },
+    {
+      "category": "HOT DOGS",
+      "has_sizes": false,
+      "options": [],
+      "items": [
+        { "name": "Mexican Beef", "prices": { "regular": 85 }, "ingredients": ["Chorizo Beef Hot Dog", "Mexican Salsa", "Chimichurri Sauce", "Cheese"] },
+        { "name": "Classic Beef", "prices": { "regular": 85 }, "ingredients": ["Beef Hot Dog", "Honey Mustard Aioli", "Fried Onion", "Tomato Sauce"] },
+        { "name": "French Beef", "prices": { "regular": 85 }, "ingredients": ["Beef Hot Dog", "Aioli", "Mustard", "Homemade pickled Gherkins in a Baguette"] }
+      ],
+      "extras": [
+        { "name": "Potato Wedges", "price": 40 },
+        { "name": "Sweet Potato Wedges", "price": 40 },
+        { "name": "Asian Slaw", "price": 25 },
+        { "name": "Coleslaw", "price": 25 },
+        { "name": "Village Greek Salad", "price": 30 },
+        { "name": "Green Salad", "price": 25 },
+        { "name": "Potato Salad", "price": 30 }
+      ]
+    },
+    {
+      "category": "BURGER BAR",
+      "has_sizes": false,
+      "options": [],
+      "items": [
+        { "name": "Classic Burger - Beef", "prices": { "regular": 85 }, "description": "150g Beef Patty", "ingredients": ["Aioli Special Sauce", "Sliced Tomato", "Gherkins", "Lettuce"], "options": [{ "group_name": "Patty / Protein", "selected_variant": "Beef", "choices": ["Beef", "Chicken", "Halloumi"] }] },
+        { "name": "Classic Burger - Chicken", "prices": { "regular": 85 }, "description": "150g Grilled Chicken Fillet Burger", "ingredients": ["Aioli Special Sauce", "Sliced Tomato", "Gherkins", "Lettuce"], "options": [{ "group_name": "Patty / Protein", "selected_variant": "Chicken", "choices": ["Beef", "Chicken", "Halloumi"] }] },
+        { "name": "Classic Burger - Halloumi", "prices": { "regular": 85 }, "description": "Halloumi", "ingredients": ["Aioli Special Sauce", "Sliced Tomato", "Gherkins", "Lettuce"], "options": [{ "group_name": "Patty / Protein", "selected_variant": "Halloumi", "choices": ["Beef", "Chicken", "Halloumi"] }] },
+        { "name": "Cheese Burger - Beef", "prices": { "regular": 85 }, "description": "150g Beef Patty", "ingredients": ["Cheese", "Aioli Special Sauce", "Sliced Tomato", "Gherkins", "Lettuce"], "options": [{ "group_name": "Patty / Protein", "selected_variant": "Beef", "choices": ["Beef", "Chicken", "Halloumi"] }] },
+        { "name": "Cheese Burger - Chicken", "prices": { "regular": 85 }, "description": "150g Grilled Chicken Fillet Burger", "ingredients": ["Cheese", "Aioli Special Sauce", "Sliced Tomato", "Gherkins", "Lettuce"], "options": [{ "group_name": "Patty / Protein", "selected_variant": "Chicken", "choices": ["Beef", "Chicken", "Halloumi"] }] },
+        { "name": "Cheese Burger - Halloumi", "prices": { "regular": 85 }, "description": "Halloumi", "ingredients": ["Cheese", "Aioli Special Sauce", "Sliced Tomato", "Gherkins", "Lettuce"], "options": [{ "group_name": "Patty / Protein", "selected_variant": "Halloumi", "choices": ["Beef", "Chicken", "Halloumi"] }] }
+      ],
+      "extras": [
+        { "name": "Cheese Sauce", "price": 40 },
+        { "name": "Cheesy Jalapeno Sauce", "price": 40 },
+        { "name": "Mushroom Sauce", "price": 40 },
+        { "name": "Potato Wedges", "price": 40 },
+        { "name": "Sweet Potato Wedges", "price": 40 },
+        { "name": "Asian Slaw", "price": 25 },
+        { "name": "Coleslaw", "price": 25 },
+        { "name": "Village Greek Salad", "price": 30 },
+        { "name": "Green Salad", "price": 25 },
+        { "name": "Potato Salad", "price": 30 },
+        { "name": "Extra Beef Patty", "price": 50 },
+        { "name": "Extra Chicken Fillet", "price": 40 },
+        { "name": "Extra Halloumi", "price": 50 },
+        { "name": "Extra Cheese", "price": 30 },
+        { "name": "Extra Bacon", "price": 20 },
+        { "name": "Extra Macon", "price": 35 }
+      ]
+    },
+    {
+      "category": "SALAD BAR",
+      "has_sizes": true,
+      "options": [],
+      "items": [
+        { "name": "Tuna Salad", "prices": { "standard": 85, "large": 150 }, "ingredients": ["Lettuce", "Green Beans", "Tomato", "Cucumber", "Boiled Baby Potato", "Olives", "Boiled egg", "French dressing"] },
+        { "name": "Roasted Butternut Salad", "prices": { "standard": 85, "large": 130 }, "ingredients": ["Roasted Butternut", "Danish Feta Cheese", "Sundry Tomato", "Roasted Cashew Nuts", "Rocket", "Quinoa Sprinkles", "Basil", "Maple Dressing"] },
+        { "name": "Grilled Chicken Salad", "prices": { "standard": 85, "large": 140 }, "ingredients": ["Green and Red Cabbage", "Roasted Cherry Tomato", "Cucumber", "Green Beans", "Sweet Corn", "Danish Feta Cheese", "Chickpeas", "Creamy Dressing"] },
+        { "name": "Grilled Haloumi Salad", "prices": { "standard": 85, "large": 140 }, "ingredients": ["Green and Red Cabbage", "Roasted Cherry Tomato", "Cucumber", "Green Beans", "Sweet Corn", "Danish Feta Cheese", "Chickpeas", "Creamy Dressing"] },
+        { "name": "Thai Beef Noodle Salad", "prices": { "standard": 85, "large": 150 }, "ingredients": ["Marinated Pan-Fried Beef", "Rice Noodles", "Stir-fried Vegetables", "Basil", "Coriander", "Sweet Soy Ginger Dressing"] },
+        { "name": "Cajun Chicken & Brown Rice Salad", "prices": { "standard": 85, "large": 140 }, "ingredients": ["Cherry tomatoes", "Cucumber", "Lettuce", "Chopped Herbs", "White Beans", "Parsley Lemon Dressing"] },
+        { "name": "Roasted Vegetable and Couscous Salad", "prices": { "standard": 85, "large": 130 }, "ingredients": ["Roasted Seasonal Vegetables", "Wholewheat Couscous", "Robiola Cheese", "Orange Honey Balsamic Dressing"] },
+        { "name": "Chicken Greek Village Salad", "prices": { "standard": 85, "large": 130 }, "ingredients": ["Grilled Chicken", "Tomato", "Cucumber", "Mixed Peppers", "Boiled Egg", "Red Onion", "Crispy Pita Bread", "Lemon & Olive Oil Dressing"] },
+        { "name": "Quinoa and Roasted Vegetable Salad", "prices": { "standard": 85, "large": 130 }, "ingredients": ["White & Black Quinoa", "Carrot", "Onion", "Mixed Peppers", "Roasted Vegetables", "French Dressing"] },
+        { "name": "Fruit Salad", "prices": { "standard": 85, "large": 130 }, "ingredients": ["Fresh Seasonal Cut Fruit"] }
+      ],
+      "extras": [
+        { "name": "Grilled Chicken", "price": 35 },
+        { "name": "Grilled Halloumi", "price": 35 },
+        { "name": "Grilled Sirloin Steak 150g", "price": 105 },
+        { "name": "Danish Feta", "price": 25 }
+      ]
+    },
+    {
+      "category": "SANDWICHES",
+      "has_sizes": true,
+      "options": [{ "group_name": "Bread Selection", "required": true, "choices": ["Seeded", "Sour Dough", "Panini", "Mini Baguette", "Focaccia", "Pita"] }],
+      "items": [
+        { "name": "Grilled Chicken", "prices": { "standard": 85 }, "ingredients": ["Grilled Chicken", "Honey Mustard Aioli", "Lettuce", "Cucumber", "Spring onion"] },
+        { "name": "Egg Mayonnaise", "prices": { "standard": 85 }, "ingredients": ["Egg Mayonnaise", "Lettuce", "Gherkins", "Roasted Peppers"] },
+        { "name": "Roast Beef", "prices": { "standard": 85 }, "ingredients": ["Roast Beef", "Roasted Garlic Aioli", "Tomato Jam", "Rocket"] },
+        { "name": "Napoli", "prices": { "standard": 85 }, "ingredients": ["Napoli Salami", "Sweet Provolone", "Grilled Marinaded Vegetables"] },
+        { "name": "Water Thin Chicken Roll", "prices": { "standard": 85 }, "ingredients": ["Wafer thin Chicken Roll", "Aioli / Cheddar Cheese", "Sundried Tomato", "Salad"], "options": [{ "group_name": "Filling Choice", "choices": ["Aioli", "Cheddar Cheese"] }] },
+        { "name": "Goat Cheese", "prices": { "standard": 85 }, "ingredients": ["Goat Cheese", "Tomato", "Parsley Pesto", "Cucumber"] },
+        { "name": "Middle Eastern", "prices": { "standard": 85 }, "ingredients": ["Chicken", "Tahini butter", "Humus", "Grilled Vegetables", "Herb salad"] },
+        { "name": "Ham & Cheese", "prices": { "standard": 85 }, "ingredients": ["Country Ham", "Cheddar Cheese", "Mustard Aioli", "Cucumber"] },
+        { "name": "Ham & Cheese Omelette", "prices": { "standard": 85 }, "ingredients": ["Ham & Cheese Omelette", "Aioli", "Tomato"] },
+        { "name": "Chicken Mayonnaise", "prices": { "standard": 85 } },
+        { "name": "Macon, Egg, Cheese & Tomato", "prices": { "standard": 85 } },
+        { "name": "Macon, Cheese & Tomato", "prices": { "standard": 85 } },
+        { "name": "Cheese & Tomato", "prices": { "standard": 85 } },
+        { "name": "Bacon, Egg, Cheese & Tomato", "prices": { "standard": 85 } },
+        { "name": "Bacon, Cheese & Tomato", "prices": { "standard": 85 } }
+      ],
+      "extras": [
+        { "name": "Potato Wedges", "price": 40 },
+        { "name": "Sweet Potato Wedges", "price": 40 },
+        { "name": "Asian Slaw", "price": 25 },
+        { "name": "Coleslaw", "price": 25 },
+        { "name": "Village Greek Salad", "price": 30 },
+        { "name": "Green Salad", "price": 25 },
+        { "name": "Potato Salad", "price": 30 }
+      ]
+    },
+    {
+      "category": "FITNESS MEALS",
+      "has_sizes": false,
+      "options": [],
+      "items": [
+        { "name": "Grilled Chicken Fillet | Sweet Potato | Broccoli", "prices": { "regular": 85 } },
+        { "name": "Grilled Chicken Fillet | Brown Rice| Broccoli", "prices": { "regular": 85 } },
+        { "name": "Grilled Chicken Fillet | Seasonal Vegetables | Broccoli", "prices": { "regular": 85 } },
+        { "name": "Grilled Beef Fillet | Sweet Potato | Broccoli", "prices": { "regular": 140 } },
+        { "name": "Grilled Beef Fillet | Brown Rice| Broccoli", "prices": { "regular": 140 } },
+        { "name": "Grilled Beef Fillet | Seasonal Vegetables | Broccoli", "prices": { "regular": 140 } }
+      ],
+      "extras": []
+    },
+    {
+      "category": "VEGAN MEALS",
+      "has_sizes": true,
+      "options": [],
+      "items": [
+        { "name": "SALAD - Roasted Butternut", "prices": { "standard": 85, "large": 130 }, "ingredients": ["Roasted Butternut", "Sundry Tomato", "Roasted Cashew Nuts", "Rocket", "Quinoa Sprinkles", "Basil", "Maple Dressing"] },
+        { "name": "SALAD - Vegetable and Couscous Salad", "prices": { "standard": 85, "large": 130 }, "ingredients": ["Roasted Seasonal Vegetables", "Wholewheat Couscous", "Orange Honey Balsamic Dressing"] },
+        { "name": "SALAD - Green Salad", "prices": { "standard": 85, "large": 130 } },
+        { "name": "SALAD - Potato Salad tossed in a Vinaigrette dressing", "prices": { "standard": 85, "large": 130 }, "description": "Potato Salad tossed in a Vinaigrette Dressing" },
+        { "name": "PASTA - Spaghetti ala Courgette", "prices": { "standard": 85, "large": 130 }, "description": "Spaghetti aglio e olio Courgette sprinkled with Chilli Flakes" },
+        { "name": "PASTA - Penne Arrabiata", "prices": { "standard": 85, "large": 130 }, "description": "A Spicy Italian pasta dish that packs a punch" },
+        { "name": "PASTA - Roasted Vegetable Penne", "prices": { "standard": 85, "large": 140 }, "description": "Penne Pasta with Roasted vegetables cooked in a Napolitana Sauce" },
+        { "name": "PASTA - Butternut Napolitana Ravioli", "prices": { "standard": 85, "large": 150 }, "description": "Butternut Ravioli with a Tomato-based Sauce featuring Herbs, Onions and Garlic" },
+        { "name": "PASTA - Aubergine and Courgette Lasagne", "prices": { "standard": 85, "large": 150 }, "description": "Layers of Aubergine, Courgette, Tomato-based sauce and Pasta Sheets" },
+        { "name": "STIR-FRY - Vegetarian Stir-Fry", "prices": { "standard": 85, "large": 130 }, "description": "Vegetable and Tofu Stir-Fry tossed with Rice Noodles" },
+        { "name": "POKE BOWL - Mediterranean", "prices": { "standard": 85, "large": 140 }, "ingredients": ["Humus", "Whole Chickpeas", "Cucumber", "Cherry Tomatoes", "Tahini", "Pita Bread"] },
+        { "name": "SANDWICH - Mediterranean", "prices": { "standard": 85 }, "ingredients": ["Tomato", "Basil", "Cucumber", "Roasted Peppers"] },
+        { "name": "SANDWICH - Humus & Roasted Vegetable", "prices": { "standard": 85 }, "ingredients": ["Humus", "Roasted Vegetables", "Cherry Tomato"] }
+      ],
+      "extras": []
+    },
+    {
+      "category": "SOUPS",
+      "has_sizes": true,
+      "options": [],
+      "items": [
+        { "name": "Ginger & Honey Butternut Soup", "prices": { "standard": 85, "large": 130 } },
+        { "name": "Pea, Tomato & Lentil Soup", "prices": { "standard": 85, "large": 130 } },
+        { "name": "Barley and Vegetable Soup", "prices": { "standard": 85, "large": 130 } }
+      ],
+      "extras": []
+    },
+    {
+      "category": "RAMEN BOWLS",
+      "has_sizes": true,
+      "options": [],
+      "items": [
+        { "name": "Pulled Chicken", "prices": { "standard": 85, "large": 170 }, "ingredients": ["Pulled Chicken", "Noodles", "Vegetables", "Chicken Broth", "Chilli Oil on the side"] },
+        { "name": "Slow Cooked Brisket", "prices": { "standard": 85, "large": 170 }, "ingredients": ["Slow Cooked Brisket", "Noodles", "Vegetables", "Marrow Bone Broth", "Chilli Oil on the side"] },
+        { "name": "Tofu and Vegetable", "prices": { "standard": 85, "large": 170 }, "ingredients": ["Tofu", "Noodles", "Vegetables", "Vegetable Broth", "Chilli Oil on the side"] },
+        { "name": "Roasted Pork Belly", "prices": { "standard": 85, "large": 170 }, "ingredients": ["Roasted Pork Belly", "Noodles", "Vegetables", "Broth", "Chilli Oil on the side"] }
+      ],
+      "extras": []
+    },
+    {
+      "category": "PORK SPECIALITIES",
+      "has_sizes": true,
+      "options": [],
+      "items": [
+        { "name": "Slow Cooked Pork Belly", "prices": { "standard": 120, "large": 220 }, "ingredients": ["Slow Cooked Pork Belly", "Sweet Potato Mash", "Light Asian Sauce", "Vegetable of the day"] },
+        { "name": "Pork Bangers & Mash", "prices": { "standard": 85, "large": 150 }, "ingredients": ["3 Pork Sausages", "Wholegrain Mustard Potato Mash", "Onion Gravy", "Vegetable of the day"] },
+        { "name": "Sweet & Sour Pork", "prices": { "standard": 85, "large": 150 }, "ingredients": ["Sweet & Sour Crispy Pork", "Vegetables", "Jasmine Rice"] },
+        { "name": "Flame Grilled Pork Rashers", "prices": { "standard": 85, "large": 150 }, "ingredients": ["Cajun Rubbed Flame Grilled Pork Rashers", "Roasted Potato Wedges", "Vegetable of the day"] }
+      ],
+      "extras": [
+        { "name": "Potato Wedges", "price": 40 },
+        { "name": "Sweet Potato Wedges", "price": 40 },
+        { "name": "Asian Slaw", "price": 25 },
+        { "name": "Coleslaw", "price": 25 },
+        { "name": "Village Greek Salad", "price": 30 },
+        { "name": "Green Salad", "price": 25 },
+        { "name": "Potato Salad", "price": 30 }
+      ]
+    },
+    {
+      "category": "CHEF'S SPECIALITIES",
+      "has_sizes": true,
+      "options": [],
+      "items": [
+        { "name": "Slow Cooked Beef Brisket Bourguignon", "prices": { "standard": 110, "large": 200 }, "description": "A French-inspired stew that replaces traditional chuck roast or stewing beef with tender, melt-in-your-mouth beef brisket served with Rice" },
+        { "name": "Sweet Basil Chicken & Sweet Potato Mash", "prices": { "standard": 85, "large": 150 }, "ingredients": ["Chicken Strips marinated in Sweet Basil, Garlic, a touch of Chilli and Soy", "Sweet Potato Mash"] }
+      ],
+      "extras": []
+    },
+    {
+      "category": "FROM THE OCEAN",
+      "has_sizes": true,
+      "options": [],
+      "items": [
+        { "name": "Menu to follow", "prices": { "standard": 85, "large": 160 } }
+      ],
+      "extras": []
+    }
+  ]
+}

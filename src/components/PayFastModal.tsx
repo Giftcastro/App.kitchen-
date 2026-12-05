@@ -22,20 +22,33 @@ import {
   PaymentIntentStatus,
 } from '../services/supabaseDataService';
 import { reportError } from '../services/errorReporting';
+import { checkoutNextStep, isFullyCovered } from '../utils/checkoutOutcome';
 
 interface PayFastModalProps {
   visible: boolean;
   onClose: () => void;
   totalZarFormatted: string;
+  /** The amount the screen expects. R 0 means discounts cover everything (v28): no PayFast. */
+  amountDue: number;
   itemCount: number;
   selectedDateOption?: DeliveryDateOption;
+  deliveryDatesSummary?: string;
   userLocation?: string;
   userEmail?: string;
   checkoutPayload: CheckoutCartPayload;
   onPaymentConfirmed: () => void | Promise<void>;
 }
 
-type PaymentMethodKey = 'eft' | 'card' | 'masterpass';
+const SHORT_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function formatShortIsoDate(isoDate: string): string {
+  const parts = isoDate.split('-').map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return isoDate;
+  const dt = new Date(parts[0], parts[1] - 1, parts[2]);
+  if (Number.isNaN(dt.getTime())) return isoDate;
+  return `${SHORT_DAYS[dt.getDay()]}, ${dt.getDate()} ${SHORT_MONTHS[dt.getMonth()]}`;
+}
 
 const POLL_INTERVAL_MS = 3000;
 const MAX_WAIT_MS = 15 * 60 * 1000;
@@ -63,36 +76,61 @@ export const PayFastModal: React.FC<PayFastModalProps> = ({
   visible,
   onClose,
   totalZarFormatted,
+  amountDue,
   itemCount,
   selectedDateOption,
+  deliveryDatesSummary,
   userLocation: customUserLocation,
   userEmail,
   checkoutPayload,
   onPaymentConfirmed,
 }) => {
-  const { theme, isDark } = useTheme();
+  const { theme } = useTheme();
   const { currentUser } = useAuth();
 
-  const [selectedMethod, setSelectedMethod] = useState<PaymentMethodKey>('eft');
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
 
   const userLocation = customUserLocation || (currentUser
-    ? `${currentUser.companyName} • ${currentUser.deliveryFloor}`
-    : 'Corporate Partner • Main Drop-off Floor');
+    ? `${currentUser.companyName}${currentUser.deliveryFloor ? ` • ${currentUser.deliveryFloor}` : ''}`
+    : 'Corporate Partner');
+
+  const payloadDates = checkoutPayload?.dates || [];
+  const scheduledDeliveryText =
+    deliveryDatesSummary ||
+    (payloadDates.length > 1
+      ? `${payloadDates.length} delivery days`
+      : payloadDates.length === 1
+      ? formatShortIsoDate(payloadDates[0].date)
+      : selectedDateOption
+      ? `${selectedDateOption.dayName}, ${selectedDateOption.dayNumber} ${selectedDateOption.monthName}`
+      : 'Next available day');
+
+  const covered = isFullyCovered(amountDue, itemCount);
 
   const handlePayFastLaunch = async () => {
     setIsProcessing(true);
 
     try {
       const checkout = await createPayFastCheckout(checkoutPayload);
+      const next = checkoutNextStep(checkout);
+      if (next === 'confirmed') {
+        // The server confirmed the orders itself. Read it back before telling the customer.
+        const status = await fetchPaymentIntentStatus(checkout.intentId);
+        if (status !== 'covered') {
+          throw new Error('Your order could not be confirmed. Please check Orders before trying again.');
+        }
+        await onPaymentConfirmed();
+        return;
+      }
       // Refuse to open anything except PayFast, whatever the response says.
-      if (!/^https:\/\/(www|sandbox)\.payfast\.co\.za\/eng\/process\?/.test(checkout.redirectUrl)) {
+      if (next !== 'payfast' || !checkout.redirectUrl) {
         throw new Error('Secure checkout could not be verified. Please try again.');
       }
+      const redirectUrl = checkout.redirectUrl;
       const returnUrl = 'kitchenco://payment-success';
 
       let closedAt: number | null = null;
-      WebBrowser.openAuthSessionAsync(checkout.redirectUrl, returnUrl)
+      WebBrowser.openAuthSessionAsync(redirectUrl, returnUrl)
         .catch((err) => reportError('payfast_browser', err))
         .finally(() => {
           closedAt = Date.now();
@@ -134,8 +172,10 @@ export const PayFastModal: React.FC<PayFastModalProps> = ({
           <View style={styles.headerRow}>
             <View style={styles.headerTitleContainer}>
               <View style={styles.payfastBadge}>
-                <Ionicons name="card" size={16} color={theme.textPrimary} />
-                <Text style={[styles.payfastBadgeText, { color: theme.textPrimary }]}>PayFast Secure Checkout</Text>
+                <Ionicons name={covered ? 'gift' : 'card'} size={16} color={theme.textPrimary} />
+                <Text style={[styles.payfastBadgeText, { color: theme.textPrimary }]}>
+                  {covered ? 'Covered by your company' : 'PayFast Secure Checkout'}
+                </Text>
               </View>
               <Text style={[styles.amountDueText, { color: theme.textPrimary }]}>
                 {totalZarFormatted}
@@ -159,64 +199,52 @@ export const PayFastModal: React.FC<PayFastModalProps> = ({
                   {userLocation}
                 </Text>
               </View>
-              <Text style={[styles.destSubtitle, { color: theme.textSecondary }]}>
-                Scheduled Delivery: {selectedDateOption ? `${selectedDateOption.dayName}, ${selectedDateOption.dayNumber} ${selectedDateOption.monthName}` : '12:00 PM'} • 12:00 PM Drop
+              <Text testID="payfast-delivery-summary" style={[styles.destSubtitle, { color: theme.textSecondary }]}>
+                Scheduled Delivery: {scheduledDeliveryText} • Lunchtime delivery
               </Text>
             </View>
 
-            {/* Payment Methods */}
-            <Text style={[styles.sectionHeading, { color: theme.textSecondary }]}>
-              SELECT PAYMENT METHOD
-            </Text>
-
-            {/* 1. Instant PayFast Gateway */}
-            <TouchableOpacity
-              activeOpacity={0.8}
-              onPress={() => setSelectedMethod('eft')}
-              style={[
-                styles.methodCard,
-                { backgroundColor: theme.surface, borderColor: theme.surfaceBorder },
-                selectedMethod === 'eft' && { borderColor: theme.textPrimary, backgroundColor: theme.primaryMuted },
-              ]}
-            >
-              <View style={styles.methodLeft}>
-                <View style={[styles.iconCircle, { backgroundColor: theme.surfaceHighlight }]}>
-                  <Ionicons name="shield-checkmark" size={18} color={theme.textPrimary} />
-                </View>
-                <View>
-                  <Text style={[styles.methodTitle, { color: theme.textPrimary }]}>PayFast Secure Gateway</Text>
-                  <Text style={[styles.methodDesc, { color: theme.textSecondary }]}>
-                    Instant EFT (Capitec Pay / Ozow), Card & Masterpass
-                  </Text>
+            {covered ? (
+              <View
+                testID="covered-notice"
+                style={[styles.methodCard, { backgroundColor: theme.primaryMuted, borderColor: theme.primary }]}
+              >
+                <View style={styles.methodLeft}>
+                  <View style={[styles.iconCircle, { backgroundColor: theme.surfaceHighlight }]}>
+                    <Ionicons name="checkmark-done" size={18} color={theme.textPrimary} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.methodTitle, { color: theme.textPrimary }]}>Nothing to pay</Text>
+                    <Text style={[styles.methodDesc, { color: theme.textSecondary }]}>
+                      Your company's discounts cover these meals in full. Confirm and your order is placed; no payment page opens.
+                    </Text>
+                  </View>
                 </View>
               </View>
-              <Ionicons
-                name="checkmark-circle"
-                size={20}
-                color={theme.primary}
-              />
-            </TouchableOpacity>
-
-            {/* Note: Debit / Credit Card and Masterpass QR options commented out for sandbox simplicity */}
-            {/*
-            <TouchableOpacity onPress={() => setSelectedMethod('card')} style={styles.methodCard}>
-              <Text>Debit / Credit Card</Text>
-            </TouchableOpacity>
-            <TouchableOpacity onPress={() => setSelectedMethod('masterpass')} style={styles.methodCard}>
-              <Text>Masterpass / SnapScan QR</Text>
-            </TouchableOpacity>
-            */}
-
-            {/* Security Guarantee Pill */}
-            {/*<View style={[styles.securityBadge, { backgroundColor: theme.surfaceHighlight }]}>*/}
-            {/*  <Ionicons name="lock-closed" size={14} color={theme.textPrimary} />*/}
-            {/*  <Text style={[styles.securityText, { color: theme.textSecondary }]}>*/}
-            {/*    256-Bit SSL Encrypted • PCI DSS Level 1 Certified*/}
-            {/*  </Text>*/}
-            {/*</View>*/}
+            ) : (
+              <View
+                style={[
+                  styles.methodCard,
+                  { backgroundColor: theme.surface, borderColor: theme.surfaceBorder },
+                ]}
+              >
+                <View style={styles.methodLeft}>
+                  <View style={[styles.iconCircle, { backgroundColor: theme.surfaceHighlight }]}>
+                    <Ionicons name="shield-checkmark" size={18} color={theme.textPrimary} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.methodTitle, { color: theme.textPrimary }]}>PayFast Secure Gateway</Text>
+                    <Text style={[styles.methodDesc, { color: theme.textSecondary }]}>
+                      Instant EFT (Capitec Pay / Ozow), Card &amp; Masterpass
+                    </Text>
+                  </View>
+                </View>
+              </View>
+            )}
 
             {/* Pay Button CTA */}
             <TouchableOpacity
+              testID="checkout-submit"
               activeOpacity={0.85}
               disabled={isProcessing}
               onPress={handlePayFastLaunch}
@@ -225,11 +253,13 @@ export const PayFastModal: React.FC<PayFastModalProps> = ({
               {isProcessing ? (
                 <View style={styles.loadingRow}>
                   <ActivityIndicator size="small" color={theme.onPrimary} />
-                  <Text style={[styles.payBtnText, { color:theme.onPrimary}]}>Redirecting to PayFast...</Text>
+                  <Text style={[styles.payBtnText, { color:theme.onPrimary}]}>
+                    {covered ? 'Confirming your order...' : 'Redirecting to PayFast...'}
+                  </Text>
                 </View>
               ) : (
                 <Text style={[styles.payBtnText, { color:theme.onPrimary}]}>
-                  Pay {totalZarFormatted} with PayFast →
+                  {covered ? 'Confirm Order →' : `Pay ${totalZarFormatted} with PayFast →`}
                 </Text>
               )}
             </TouchableOpacity>

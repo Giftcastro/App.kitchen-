@@ -1,6 +1,9 @@
 import { OrderHistoryItem, OrderStatus } from '../../types';
 import {
   addDaysIso,
+  customRangeProblem,
+  isInDateRange,
+  isValidIsoDate,
   belongsInActiveOrders,
   belongsInPastOrders,
   endOfMonthIso,
@@ -169,5 +172,35 @@ describe('Orders tab: Active vs Past', () => {
       const o = order(s, '2026-11-02', [1], 80);
       expect(belongsInActiveOrders(o) || belongsInPastOrders(o)).toBe(false);
     }
+  });
+});
+
+describe('custom delivery date range', () => {
+  const today = '2026-11-18';
+
+  it('accepts real dates only', () => {
+    expect(isValidIsoDate('2026-11-02')).toBe(true);
+    expect(isValidIsoDate('2028-02-29')).toBe(true);
+    expect(isValidIsoDate('2026-02-30')).toBe(false);
+    expect(isValidIsoDate('2026-13-01')).toBe(false);
+    expect(isValidIsoDate('2026-1-2')).toBe(false);
+    expect(isValidIsoDate('')).toBe(false);
+  });
+
+  it('explains what is wrong with a range', () => {
+    expect(customRangeProblem('', '2026-11-10', today)).toMatch(/both/);
+    expect(customRangeProblem('2026-11-31', '2026-12-01', today)).toMatch(/Start date/);
+    expect(customRangeProblem('2026-11-01', 'abc', today)).toMatch(/End date/);
+    expect(customRangeProblem('2026-11-10', '2026-11-01', today)).toMatch(/on or before/);
+    expect(customRangeProblem('2026-11-20', '2026-11-25', today)).toMatch(/future/);
+    expect(customRangeProblem(' 2026-11-01 ', '2026-11-18', today)).toBeNull();
+    expect(customRangeProblem('2026-11-18', '2026-11-18', today)).toBeNull();
+  });
+
+  it('includes both ends of the range', () => {
+    expect(isInDateRange('2026-11-01', '2026-11-01', '2026-11-05')).toBe(true);
+    expect(isInDateRange('2026-11-05', '2026-11-01', '2026-11-05')).toBe(true);
+    expect(isInDateRange('2026-11-06', '2026-11-01', '2026-11-05')).toBe(false);
+    expect(isInDateRange('', '2026-11-01', '2026-11-05')).toBe(false);
   });
 });

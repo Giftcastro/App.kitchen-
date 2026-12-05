@@ -6,7 +6,6 @@ import {
   TouchableOpacity,
   StyleSheet,
   Alert,
-  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -15,11 +14,18 @@ import { typography } from '../theme';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { useDeliveryCalendar } from '../hooks/useDeliveryCalendar';
+import { floatingBarStyles } from '../components/FloatingCartBar';
 import { PayFastModal } from '../components/PayFastModal';
 import { OrderConfirmationModal } from '../components/OrderConfirmationModal';
 import { TaxInvoiceModal } from '../components/TaxInvoiceModal';
-import { FloorPickerModal } from '../components/FloorPickerModal';
+import { DeliveryPointPickerModal } from '../components/DeliveryPointPickerModal';
+import { customerSite, hasDeliveryChoice, siteDefaultDropoff, siteLabel } from '../utils/deliverySites';
 import { OrderHistoryItem, CartItem } from '../types';
+import { useMenuOptions } from '../context/MenuOptionsContext';
+import { cartLineOptionProblem, describeOptions } from '../utils/menuOptions';
+import { isFullyCovered } from '../utils/checkoutOutcome';
+import { minutesUntilCutoff } from '../utils/sastTime';
+import { getSouthAfricanHoliday } from '../data/holidays';
 
 interface CheckoutScreenProps {
   onNavigateToMenu: () => void;
@@ -33,7 +39,7 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
   onNavigateToTracker,
 }) => {
   const { theme, isDark } = useTheme();
-  const { currentUser, updateDropoffFloor } = useAuth();
+  const { currentUser, updateDeliveryPoint } = useAuth();
   const {
     cartItems,
     corporateAccounts,
@@ -72,11 +78,11 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
     (c) => c.id === currentUser?.companyId || c.domains.includes(currentUser?.email?.split('@')[1] || '')
   ) || corporateAccounts[0];
 
-  const availableFloors = userCompany?.locations || [];
-  const canChangeFloor = availableFloors.length > 1;
-  const [selectedOrderFloor, setSelectedOrderFloor] = useState<string>(
-    currentUser?.deliveryFloor || 'Floor 3 (Reception Pantry)'
-  );
+  // The order goes to the customer's saved site and floor; the database checks both again
+  // when the order is created and records the site's street address on it.
+  const mySite = customerSite(userCompany, currentUser?.locationName);
+  const canChangeFloor = hasDeliveryChoice(userCompany);
+  const selectedOrderFloor = currentUser?.deliveryFloor || (mySite ? siteDefaultDropoff(mySite) : '');
   const [isFloorPickerOpen, setIsFloorPickerOpen] = useState<boolean>(false);
 
   // Support multi-date cart items grouping
@@ -92,7 +98,15 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
     return map;
   }, [displayItems, selectedDate]);
 
-  const distinctDates = Object.keys(groupedCartByDate);
+  const distinctDates = Object.keys(groupedCartByDate).sort();
+
+  const expiredDates = useMemo(
+    () =>
+      distinctDates.filter(
+        (d) => minutesUntilCutoff(d) <= 0 || Boolean(getSouthAfricanHoliday(d))
+      ),
+    [distinctDates, deliveryDates]
+  );
 
   const subtotalDisplay = useMemo(() => {
     return displayItems.reduce((sum: number, item: CartItem) => sum + item.totalPrice, 0);
@@ -125,13 +139,30 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
           size: (item.size || 'standard') as 'standard' | 'large',
           quantity: item.quantity,
           addOns: (item.selectedAddOns || []).map((a) => a.name),
+          // Choice ids only: the server looks up names and prices itself.
+          options: (item.selectedOptions || []).map((o) => o.choiceId),
           allergyNotes: item.allergyNotes,
         })),
       })),
     }),
     [groupedCartByDate, selectedOrderFloor]
   );
+  // Lines whose choices (such as the bread) no longer match the menu. Checkout would refuse them.
+  const { catalog: optionsCatalog, isLoaded: optionsLoaded } = useMenuOptions();
+  const optionProblems = useMemo(() => {
+    const map: Record<string, string> = {};
+    if (!optionsLoaded) return map;
+    for (const item of displayItems as CartItem[]) {
+      const problem = cartLineOptionProblem(item, optionsCatalog);
+      if (problem) map[item.id] = problem;
+    }
+    return map;
+  }, [displayItems, optionsCatalog, optionsLoaded]);
+  const optionProblemCount = Object.keys(optionProblems).length;
+
   const totalItemCount = displayItems.reduce((sum: number, item: CartItem) => sum + item.quantity, 0);
+  // Discounts cover everything: no PayFast, the server confirms the orders itself (v28).
+  const fullyCovered = isFullyCovered(cartTotals.totalZar, totalItemCount);
 
   const formattedDateLabel = selectedDateOption
     ? `${selectedDateOption.fullFormattedDate}`
@@ -140,6 +171,20 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
   const handlePayPress = () => {
     if (displayItems.length === 0) {
       Alert.alert('Cart is Empty', 'Please add meals from the menu before checking out.');
+      return;
+    }
+    if (expiredDates.length > 0) {
+      Alert.alert(
+        'Delivery Cutoff Passed',
+        'One or more dates in your basket have passed the 9:00 AM SAST cutoff or fall on a public holiday. Clear the marked day before checking out.'
+      );
+      return;
+    }
+    if (optionProblemCount > 0) {
+      Alert.alert(
+        'Choose Again',
+        'The choices for a meal in your basket have changed on the menu. Remove the marked meal and add it again with your choices.'
+      );
       return;
     }
 
@@ -174,7 +219,7 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
         <View style={{ flex: 1, minWidth: 0, marginRight: 12 }}>
           <Text numberOfLines={1} style={[styles.headerTitle, { color: theme.textPrimary }]}>Review & Checkout</Text>
           <Text numberOfLines={1} style={[styles.headerSubtitle, { color: theme.primary }]}>
-            Scheduled Delivery: {scheduledDeliveryLabel} • 12:00 PM
+            Scheduled Delivery: {scheduledDeliveryLabel} • Lunchtime delivery
           </Text>
         </View>
         <TouchableOpacity
@@ -191,8 +236,8 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
       >
         {/* 2. Delivery Site Verification Card with Floor Selection */}
         <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
-          <View style={styles.cardHeaderRow}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <View style={styles.cardHeaderRowBetween}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <Ionicons name="business" size={18} color={theme.textPrimary} />
               <Text style={[styles.cardTitle, { color: theme.textPrimary }]}>Delivery Destination</Text>
             </View>
@@ -200,10 +245,13 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
               <TouchableOpacity
                 activeOpacity={0.7}
                 onPress={() => setIsFloorPickerOpen(true)}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                accessibilityRole="button"
+                accessibilityLabel="Change delivery destination"
                 style={[styles.changeFloorPill, { backgroundColor: theme.surfaceHighlight, borderColor: theme.surfaceBorder }]}
               >
                 <Ionicons name="swap-vertical" size={13} color={theme.textPrimary} />
-                <Text style={[styles.changeFloorPillText, { color: theme.textPrimary }]}>Change Floor</Text>
+                <Text style={[styles.changeFloorPillText, { color: theme.textPrimary }]}>Change</Text>
               </TouchableOpacity>
             )}
           </View>
@@ -215,18 +263,13 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
                 {userCompany?.companyName || currentUser?.companyName || 'Corporate Partner'}
               </Text>
               <Text style={[styles.siteAddress, { color: theme.textSecondary }]}>
-                {currentUser?.locationName || userCompany?.locations[0] || currentUser?.buildingName || 'Corporate Campus'} (Designated Drop-off)
+                {mySite ? `${siteLabel(mySite)}\n${mySite.streetAddress}` : currentUser?.locationName || currentUser?.buildingName || 'Your company site'}
               </Text>
-              <View style={styles.floorRow}>
-                <Text style={[styles.siteFloor, { color: theme.textPrimary, fontWeight: '700' }]}>
+              {!!selectedOrderFloor && (
+                <Text style={[styles.siteFloor, { color: theme.textPrimary }]}>
                   {selectedOrderFloor}
                 </Text>
-                {canChangeFloor && (
-                  <TouchableOpacity onPress={() => setIsFloorPickerOpen(true)}>
-                    <Text style={[styles.editFloorLink, { color: theme.textSecondary }]}>• Edit Floor</Text>
-                  </TouchableOpacity>
-                )}
-              </View>
+              )}
             </View>
           </View>
         </View>
@@ -256,17 +299,56 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
             </View>
           ) : (
             <View style={styles.itemsList}>
-              {(Object.entries(groupedCartByDate) as [string, CartItem[]][]).map(([dKey, dItems]) => (
+              {distinctDates.map((dKey) => {
+                const dItems = groupedCartByDate[dKey] || [];
+                const isExpired = expiredDates.includes(dKey);
+                return (
                 <View key={dKey} style={styles.dateGroupContainer}>
-                  <View style={[styles.dateGroupHeader, { backgroundColor: theme.surfaceHighlight, borderColor: theme.surfaceBorder }]}>
-                    <Ionicons name="calendar-outline" size={13} color={theme.textPrimary} />
-                    <Text style={[styles.dateGroupHeaderTitle, { color: theme.textPrimary }]}>
-                      Scheduled: {formatIsoDateLabel(dKey)}
-                    </Text>
-                    <Text style={[styles.dateGroupHeaderCount, { color: theme.textSecondary }]}>
-                      ({dItems.reduce((s: number, i: CartItem) => s + i.quantity, 0)} meals)
-                    </Text>
+                  <View
+                    style={[
+                      styles.dateGroupHeader,
+                      {
+                        backgroundColor: isExpired ? theme.errorSurface : theme.surfaceHighlight,
+                        borderColor: isExpired ? theme.errorBorder : theme.surfaceBorder,
+                      },
+                    ]}
+                  >
+                    <View style={styles.dateGroupHeaderLeft}>
+                      <Ionicons
+                        name={isExpired ? 'alert-circle-outline' : 'calendar-outline'}
+                        size={14}
+                        color={isExpired ? theme.error : theme.textPrimary}
+                      />
+                      <Text
+                        numberOfLines={1}
+                        style={[styles.dateGroupHeaderTitle, { color: isExpired ? theme.error : theme.textPrimary }]}
+                      >
+                        {formatIsoDateLabel(dKey)}
+                      </Text>
+                      <Text style={[styles.dateGroupHeaderCount, { color: isExpired ? theme.error : theme.textSecondary }]}>
+                        ({dItems.reduce((s: number, i: CartItem) => s + i.quantity, 0)})
+                      </Text>
+                    </View>
+                    <TouchableOpacity
+                      testID={`clear-date-${dKey}`}
+                      onPress={() => clearCartForDate(dKey)}
+                      hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Clear items for ${formatIsoDateLabel(dKey)}`}
+                      style={styles.clearDayBtn}
+                    >
+                      <Ionicons name="trash-outline" size={14} color={isExpired ? theme.error : theme.textMuted} />
+                      <Text style={[styles.clearDayText, { color: isExpired ? theme.error : theme.textMuted }]}>
+                        Clear
+                      </Text>
+                    </TouchableOpacity>
                   </View>
+
+                  {isExpired && (
+                    <Text testID={`expired-date-notice-${dKey}`} style={[styles.expiredDateNotice, { color: theme.error }]}>
+                      Ordering for this day has closed. Clear this day to continue checking out.
+                    </Text>
+                  )}
 
                   {dItems.map((cartItem) => (
                     <View
@@ -285,11 +367,23 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
                           )}
                         </View>
 
+                        {cartItem.selectedOptions && cartItem.selectedOptions.length > 0 && (
+                          <Text style={[styles.itemAddOnsText, { color: theme.textSecondary }]}>
+                            {describeOptions(cartItem.selectedOptions)}
+                          </Text>
+                        )}
+
                         {cartItem.selectedAddOns && cartItem.selectedAddOns.length > 0 && (
                           <Text style={[styles.itemAddOnsText, { color: theme.textSecondary }]}>
                             + {cartItem.selectedAddOns.map((a: { name: string; price: number }) => `${a.name} (+R${a.price.toFixed(0)})`).join(', ')}
                           </Text>
                         )}
+
+                        {optionProblems[cartItem.id] ? (
+                          <Text testID={`option-problem-${cartItem.id}`} style={[styles.itemAddOnsText, { color: theme.error, fontWeight: '700' }]}>
+                            {optionProblems[cartItem.id]} Remove this meal and add it again.
+                          </Text>
+                        ) : null}
 
                         <Text style={[styles.itemPrice, { color: theme.textPrimary }]}>
                           R {cartItem.totalPrice.toFixed(2)} ({cartItem.quantity} x R {cartItem.unitPrice.toFixed(2)})
@@ -309,6 +403,9 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
                       <View style={styles.qtyBox}>
                         <TouchableOpacity
                           onPress={() => updateQuantity(cartItem.id, cartItem.quantity - 1)}
+                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                          accessibilityRole="button"
+                          accessibilityLabel={cartItem.quantity === 1 ? `Remove ${cartItem.menuItem.name}` : `Decrease quantity of ${cartItem.menuItem.name}`}
                           style={[styles.qtyBtn, { backgroundColor: theme.surfaceHighlight, borderColor: theme.surfaceBorderLight }]}
                         >
                           <Ionicons
@@ -320,6 +417,9 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
                         <Text style={[styles.qtyNumber, { color: theme.textPrimary }]}>{cartItem.quantity}</Text>
                         <TouchableOpacity
                           onPress={() => updateQuantity(cartItem.id, cartItem.quantity + 1)}
+                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Increase quantity of ${cartItem.menuItem.name}`}
                           style={[styles.qtyBtn, { backgroundColor: theme.surfaceHighlight, borderColor: theme.surfaceBorderLight }]}
                         >
                           <Ionicons name="add" size={15} color={theme.textPrimary} />
@@ -328,17 +428,8 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
                     </View>
                   ))}
                 </View>
-              ))}
-
-              <TouchableOpacity
-                onPress={() => clearCartForDate(selectedDate)}
-                style={styles.clearDateBtn}
-              >
-                <Ionicons name="trash-outline" size={14} color={theme.textMuted} />
-                <Text style={[styles.clearDateText, { color: theme.textMuted }]}>
-                  Clear items for active date
-                </Text>
-              </TouchableOpacity>
+                );
+              })}
             </View>
           )}
         </View>
@@ -360,14 +451,21 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
               </Text>
             </View>
 
-            {cartTotals.discountZar > 0 && (
-              <View style={styles.summaryRow}>
-                <Text style={[styles.summaryLabel, { color: theme.textSecondary }]}>Corporate Discount</Text>
-                <Text style={[styles.summaryValue, { color: theme.textPrimary }]}>
-                  -R {cartTotals.discountZar.toFixed(2)}
-                </Text>
-              </View>
-            )}
+            {/* Each reduction on its own line, only when it applies. Worked out per delivery day. */}
+            {(
+              [
+                ['Company Discount', cartTotals.companyDiscountZar],
+                ['Company Meal Subsidy', cartTotals.mealSubsidyZar],
+                ['Your Personal Discount', cartTotals.personalDiscountZar],
+              ] as const
+            )
+              .filter(([, amount]) => amount > 0)
+              .map(([label, amount]) => (
+                <View key={label} style={styles.summaryRow}>
+                  <Text style={[styles.summaryLabel, { color: theme.textSecondary }]}>{label}</Text>
+                  <Text style={[styles.summaryValue, { color: theme.textPrimary }]}>-R {amount.toFixed(2)}</Text>
+                </View>
+              ))}
 
             <View style={[styles.divider, { backgroundColor: theme.surfaceBorder }]} />
 
@@ -394,17 +492,26 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
 
       {/* 6. Checkout CTA Button */}
       {displayItems.length > 0 && (
-        <View style={[styles.bottomBar, { backgroundColor: theme.surfaceElevated, borderTopColor: theme.surfaceBorder }]}>
+        <View style={floatingBarStyles.container}>
           <TouchableOpacity
-            activeOpacity={0.85}
+            testID="checkout-pay-button"
+            activeOpacity={0.9}
             onPress={handlePayPress}
-            style={[styles.payBtn, { backgroundColor: theme.primary }]}
+            style={[
+              floatingBarStyles.innerBar,
+              styles.payBtn,
+              {
+                backgroundColor: theme.primary,
+                borderColor: theme.primaryGlow,
+                shadowColor: isDark ? '#000000' : '#09090B',
+              },
+            ]}
           >
-            <Text style={[styles.payBtnText, { color:theme.onPrimary}]}>
-              Pay {formattedAmountDue} with PayFast →
+            <Text style={[floatingBarStyles.totalPrice, { color: theme.onPrimary }]}>
+              {fullyCovered ? 'Confirm Order (R 0.00) →' : `Pay ${formattedAmountDue} with PayFast →`}
             </Text>
-            <Text style={[styles.payBtnSublabel, { color:theme.onPrimary, opacity: 0.9 }]}>
-              PayFast Sandbox • Instant EFT & Card
+            <Text style={[floatingBarStyles.dateLabel, { color: theme.onPrimary, opacity: 0.65 }]}>
+              {fullyCovered ? 'Covered in full by your company' : 'Secured by PayFast • Instant EFT & Card'}
             </Text>
           </TouchableOpacity>
         </View>
@@ -414,10 +521,12 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
       <PayFastModal
         visible={isPayFastOpen}
         totalZarFormatted={formattedAmountDue}
+        amountDue={cartTotals.totalZar}
         checkoutPayload={checkoutPayload}
         itemCount={totalItemCount}
         selectedDateOption={selectedDateOption}
-        userLocation={`${currentUser?.companyName || 'Corporate Partner'} • ${currentUser?.deliveryFloor || 'Drop-off Floor'}`}
+        deliveryDatesSummary={scheduledDeliveryLabel}
+        userLocation={`${userCompany?.companyName || currentUser?.companyName || 'Corporate Partner'}${selectedOrderFloor ? ` • ${selectedOrderFloor}` : ''}`}
         userEmail={currentUser?.email || ''}
         onClose={() => setIsPayFastOpen(false)}
         onPaymentConfirmed={handlePaymentConfirmed}
@@ -442,16 +551,13 @@ export const CheckoutScreen: React.FC<CheckoutScreenProps> = ({
         onClose={() => setIsInvoiceOpen(false)}
       />
 
-      {/* Dynamic Floor Picker Modal */}
-      <FloorPickerModal
+      {/* Site and floor picker: choices come from the company's record only */}
+      <DeliveryPointPickerModal
         visible={isFloorPickerOpen}
-        selectedFloor={selectedOrderFloor}
-        availableFloors={availableFloors}
-        companyName={userCompany?.companyName}
-        onSelectFloor={(floor) => {
-          setSelectedOrderFloor(floor);
-          updateDropoffFloor(floor);
-        }}
+        company={userCompany}
+        currentLocationName={currentUser?.locationName}
+        currentFloor={currentUser?.deliveryFloor}
+        onSave={updateDeliveryPoint}
         onClose={() => setIsFloorPickerOpen(false)}
       />
     </SafeAreaView>
@@ -471,8 +577,9 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
   },
   headerTitle: {
-    fontSize: 20,
-    fontWeight: '800',
+    fontSize: 22,
+    fontWeight: '700',
+    fontFamily: typography.heading,
   },
   headerSubtitle: {
     fontSize: 12,
@@ -502,6 +609,12 @@ const styles = StyleSheet.create({
   cardHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 10,
+  },
+  cardHeaderRowBetween: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     gap: 10,
   },
   cardIconWrapper: {
@@ -632,20 +745,46 @@ const styles = StyleSheet.create({
   dateGroupHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    justifyContent: 'space-between',
+    gap: 8,
     paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
+    paddingVertical: 8,
+    borderRadius: 10,
     borderWidth: 1,
     marginBottom: 4,
+  },
+  dateGroupHeaderLeft: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   dateGroupHeaderTitle: {
     fontSize: 12,
     fontWeight: '700',
+    flexShrink: 1,
   },
   dateGroupHeaderCount: {
     fontSize: 11,
-    fontWeight: '500',
+    fontWeight: '600',
+  },
+  clearDayBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  clearDayText: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  expiredDateNotice: {
+    fontSize: 12,
+    fontWeight: '600',
+    marginTop: 4,
+    marginBottom: 6,
   },
   itemRow: {
     flexDirection: 'row',
@@ -671,8 +810,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   sizeTagText: {
-    fontSize: 9,
-    fontWeight: '800',
+    fontSize: 11,
+    fontWeight: '700',
     letterSpacing: 0.2,
   },
   itemAddOnsText: {
@@ -701,7 +840,7 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
   },
   noteText: {
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '600',
   },
   qtyBox: {
@@ -710,9 +849,9 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   qtyBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -793,35 +932,9 @@ const styles = StyleSheet.create({
   bottomSpacer: {
     height: 140,
   },
-  bottomBar: {
-    position: 'absolute',
-    // Sits fully above the floating tab bar (16/24 offset + ~62 tall) instead of under its top edge.
-    bottom: Platform.OS === 'ios' ? 96 : 88,
-    left: 0,
-    right: 0,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderTopWidth: 1,
-  },
+  // The Home bar lays out a row; the pay button stacks its two lines in the centre.
   payBtn: {
-    borderRadius: 14,
-    paddingVertical: 14,
-    alignItems: 'center',
+    flexDirection: 'column',
     justifyContent: 'center',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
-    shadowRadius: 8,
-    elevation: 6,
-  },
-  payBtnText: {
-    fontSize: 16,
-    fontWeight: '800',
-  },
-  payBtnSublabel: {
-    fontSize: 10,
-    fontWeight: '600',
-    color: 'rgba(255,255,255,0.85)',
-    marginTop: 2,
   },
 });

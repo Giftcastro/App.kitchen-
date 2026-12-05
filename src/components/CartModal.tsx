@@ -11,6 +11,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { CartItem, DeliveryDateOption } from '../types';
 import { useTheme } from '../theme/ThemeContext';
+import { describeOptions } from '../utils/menuOptions';
 
 interface CartModalProps {
   visible: boolean;
@@ -111,7 +112,7 @@ export const CartModal: React.FC<CartModalProps> = ({
             </View>
             <View style={styles.metaRow}>
               <Ionicons name="time-outline" size={16} color={theme.primary} />
-              <Text style={[styles.metaText, { color: theme.textPrimary }]}>Batch Drop: 12:00 PM Sharp</Text>
+              <Text style={[styles.metaText, { color: theme.textPrimary }]}>Lunchtime delivery</Text>
             </View>
           </View>
 
@@ -149,6 +150,12 @@ export const CartModal: React.FC<CartModalProps> = ({
                           </View>
                         )}
                       </View>
+
+                      {cartItem.selectedOptions && cartItem.selectedOptions.length > 0 && (
+                        <Text style={[styles.itemAddOnsText, { color: theme.textSecondary }]}>
+                          {describeOptions(cartItem.selectedOptions)}
+                        </Text>
+                      )}
 
                       {cartItem.selectedAddOns && cartItem.selectedAddOns.length > 0 && (
                         <Text style={[styles.itemAddOnsText, { color: theme.textSecondary }]}>
@@ -239,7 +246,7 @@ export const CartModal: React.FC<CartModalProps> = ({
                 style={[styles.checkoutBtn, { backgroundColor: theme.primary }]}
               >
                 <Text style={[styles.checkoutBtnText, { color: theme.onPrimary }]}>
-                  Proceed to Checkout (12:00 PM Drop)
+                  Proceed to Checkout
                 </Text>
                 <Ionicons name="arrow-forward" size={18} color={theme.onPrimary} />
               </TouchableOpacity>

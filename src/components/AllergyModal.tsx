@@ -13,10 +13,13 @@ import {
   Image,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { MenuItem, DeliveryDateOption, MenuAddOn } from '../types';
+import { MenuItem, DeliveryDateOption, MenuAddOn, SelectedOption } from '../types';
+import { useMenuOptions } from '../context/MenuOptionsContext';
+import { checkChoices, groupRuleText, optionsPrice, selectedOptionsFor, canBeOrderedWithOptions } from '../utils/menuOptions';
 import { useTheme } from '../theme/ThemeContext';
 import { typography } from '../theme';
 import {
+  CUSTOMER_VISIBLE_OPEN_DAYS,
   generateWeekdayOptions,
   groupWeekdaysByWeek,
   minutesUntilCutoff,
@@ -42,7 +45,8 @@ interface AllergyModalProps {
     notes: string,
     size?: 'standard' | 'large',
     selectedAddOns?: MenuAddOn[],
-    dateAllocations?: { dateString: string; quantity: number }[]
+    dateAllocations?: { dateString: string; quantity: number }[],
+    selectedOptions?: SelectedOption[]
   ) => void;
   onNavigateToCheckout?: () => void;
   onOpenDateSelector?: () => void;
@@ -79,30 +83,39 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
   // Post-add 3-choice bottom modal state
   const [showPostAddChoice, setShowPostAddChoice] = useState<boolean>(false);
   const [addedDeliveryDayName, setAddedDeliveryDayName] = useState<string>('Wednesday');
+  const [addedDaysCount, setAddedDaysCount] = useState<number>(1);
+  const [addedTotalPortions, setAddedTotalPortions] = useState<number>(1);
 
-  // Filter between "Current Week" (week index 0) and "In 2 Weeks" (week index 1)
+  // Index into dateWeekGroups
   const [activeWeekTab, setActiveWeekTab] = useState<number>(0);
 
-  // Orderable dates
+  // The same open days the delivery calendar offers, so every date there can be picked here
   const orderableWeekdays = useMemo(() => {
     const source =
       availableDates && availableDates.length > 0
         ? availableDates
         : generateWeekdayOptions(undefined, 14);
-    return source.filter((d) => d.isAvailable && !d.isLocked);
+    return source.filter((d) => d.isAvailable && !d.isLocked).slice(0, CUSTOMER_VISIBLE_OPEN_DAYS);
   }, [availableDates]);
 
-  // Grouped by week (up to 2 weeks)
-  const dateWeekGroups = useMemo(() => {
-    return groupWeekdaysByWeek(orderableWeekdays, undefined, 2);
-  }, [orderableWeekdays]);
+  const dateWeekGroups = useMemo(() => groupWeekdaysByWeek(orderableWeekdays), [orderableWeekdays]);
 
   const [quantity, setQuantity] = useState<number>(1);
   const [notes, setNotes] = useState<string>('');
   const [selectedSize, setSelectedSize] = useState<'standard' | 'large'>('standard');
   const [selectedAddOns, setSelectedAddOns] = useState<MenuAddOn[]>([]);
+  // Options such as the type of bread. Required groups must be answered before adding.
+  const { groupsFor } = useMenuOptions();
+  const optionGroups = useMemo(() => groupsFor(activeDish), [groupsFor, activeDish]);
+  const [chosenOptionIds, setChosenOptionIds] = useState<string[]>([]);
+  const [showOptionErrors, setShowOptionErrors] = useState<boolean>(false);
+  const optionCheck = useMemo(
+    () => checkChoices(optionGroups, chosenOptionIds, activeDish?.name),
+    [optionGroups, chosenOptionIds, activeDish?.name]
+  );
+  const optionsOrderable = canBeOrderedWithOptions(optionGroups);
+  const chosenOptions = useMemo(() => selectedOptionsFor(optionGroups, chosenOptionIds), [optionGroups, chosenOptionIds]);
   const [selectedDates, setSelectedDates] = useState<string[]>([]);
-  const [dateQuantities, setDateQuantities] = useState<Record<string, number>>({});
 
   useEffect(() => {
     if (visible && activeDish) {
@@ -110,6 +123,8 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
       setNotes('');
       setSelectedSize('standard');
       setSelectedAddOns([]);
+      setChosenOptionIds([]);
+      setShowOptionErrors(false);
       setShowPostAddChoice(false);
 
       const activeOrderableDate =
@@ -131,17 +146,11 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
         setShowCutoffNotice(false);
       }
       setSelectedDates(activeOrderableDate ? [activeOrderableDate] : []);
-      setDateQuantities(activeOrderableDate ? { [activeOrderableDate]: 1 } : {});
 
-      // Determine initial active week tab based on selected date
-      if (dateWeekGroups.length > 1 && activeOrderableDate) {
-        const inSecondWeek = dateWeekGroups[1]?.days.some((d: DeliveryDateOption) => d.dateString === activeOrderableDate);
-        if (inSecondWeek) {
-          setActiveWeekTab(1);
-        } else {
-          setActiveWeekTab(0);
-        }
-      }
+      const selectedWeek = dateWeekGroups.findIndex((g) =>
+        g.days.some((d) => d.dateString === activeOrderableDate)
+      );
+      setActiveWeekTab(Math.max(selectedWeek, 0));
     }
     // Runs when the modal opens or the dish changes. The calendar refreshes every minute, and
     // re-running on that would wipe the customer's notes, quantity and chosen days mid-order.
@@ -180,6 +189,21 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
     });
   };
 
+  // One-choice groups behave like radio buttons; others toggle up to their maximum.
+  const handleToggleChoice = (groupId: string, choiceId: string) => {
+    const group = optionGroups.find((g) => g.id === groupId);
+    if (!group) return;
+    const choice = group.choices.find((c) => c.id === choiceId);
+    if (!choice || !choice.isAvailable) return;
+    setChosenOptionIds((prev) => {
+      const inGroup = new Set(group.choices.map((c) => c.id));
+      if (prev.includes(choiceId)) return prev.filter((id) => id !== choiceId);
+      if (group.maxChoices === 1) return [...prev.filter((id) => !inGroup.has(id)), choiceId];
+      const pickedInGroup = prev.filter((id) => inGroup.has(id)).length;
+      return pickedInGroup >= group.maxChoices ? prev : [...prev, choiceId];
+    });
+  };
+
   const handleToggleDate = (dateStr: string) => {
     const isOrderable = orderableWeekdays.some((d) => d.dateString === dateStr);
     if (!isOrderable) return;
@@ -187,38 +211,23 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
     setSelectedDates((prev) => {
       if (prev.includes(dateStr)) {
         if (prev.length === 1) return prev; // Keep at least 1 date selected
-        const next = prev.filter((d) => d !== dateStr);
-        setDateQuantities((prevQ) => {
-          const nextQ = { ...prevQ };
-          delete nextQ[dateStr];
-          return nextQ;
-        });
-        return next;
-      } else {
-        setDateQuantities((prevQ) => ({ ...prevQ, [dateStr]: 1 }));
-        return [...prev, dateStr];
+        return prev.filter((d) => d !== dateStr);
       }
+      return [...prev, dateStr];
     });
   };
 
   const handleClearDates = () => {
     if (orderableWeekdays[0]?.dateString) {
       setSelectedDates([orderableWeekdays[0].dateString]);
-      setDateQuantities({ [orderableWeekdays[0].dateString]: 1 });
     }
   };
 
-  const handleDateQtyChange = (dateStr: string, newQty: number) => {
-    if (newQty < 1 || newQty > 20) return;
-    setDateQuantities((prev) => ({ ...prev, [dateStr]: newQty }));
-  };
-
-  const totalPortions = (!isStandardMenu || selectedDates.length <= 1)
-    ? quantity
-    : selectedDates.reduce((sum, d) => sum + (dateQuantities[d] || 1), 0);
+  const activeDayCount = isStandardMenu && selectedDates.length > 0 ? selectedDates.length : 1;
+  const totalPortions = quantity * activeDayCount;
 
   const addOnsTotal = selectedAddOns.reduce((sum, a) => sum + a.price, 0);
-  const singlePortionTotal = basePrice + addOnsTotal;
+  const singlePortionTotal = basePrice + addOnsTotal + optionsPrice(chosenOptions);
   const totalCalculated = (totalPortions * singlePortionTotal).toFixed(2);
 
   const handleIncrement = () => setQuantity((q) => Math.min(20, q + 1));
@@ -226,21 +235,27 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
 
   const handleAdd = () => {
     if (!activeDish) return;
+    if (!optionCheck.ok) {
+      setShowOptionErrors(true);
+      return;
+    }
 
-    // Record delivery day name for the choice popup
+    // Record delivery day summary for the post-add confirmation sheet
     const targetDateStr = selectedDates[0] || selectedDateOption?.dateString || '';
     const matchedDate = orderableWeekdays.find((d) => d.dateString === targetDateStr);
-    const dayName = matchedDate ? matchedDate.dayName : 'Wednesday';
+    const dayName = matchedDate ? matchedDate.dayName : 'selected day';
     setAddedDeliveryDayName(dayName);
+    setAddedDaysCount(activeDayCount);
+    setAddedTotalPortions(totalPortions);
 
     if (isStandardMenu && selectedDates.length > 0) {
       const dateAllocations = selectedDates.map((d) => ({
         dateString: d,
-        quantity: selectedDates.length >= 2 ? (dateQuantities[d] || 1) : quantity,
+        quantity,
       }));
-      onConfirm(activeDish, totalPortions, notes, selectedSize, selectedAddOns, dateAllocations);
+      onConfirm(activeDish, totalPortions, notes, selectedSize, selectedAddOns, dateAllocations, chosenOptions);
     } else {
-      onConfirm(activeDish, quantity, notes, selectedSize, selectedAddOns);
+      onConfirm(activeDish, quantity, notes, selectedSize, selectedAddOns, undefined, chosenOptions);
     }
 
     // Present the 3 choices modal
@@ -324,7 +339,7 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
               <View style={styles.sectionContainer}>
                 <View style={styles.sectionHeaderRow}>
                   <Text style={[styles.sectionHeading, { color: theme.textSecondary }]}>
-                    CHOOSING A DELIVERY DAY
+                    DELIVERY DAY
                   </Text>
                   {selectedDates.length > 1 && (
                     <TouchableOpacity onPress={handleClearDates}>
@@ -336,39 +351,29 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
                 {/* Week Switcher Pills */}
                 {dateWeekGroups.length > 1 && (
                   <View style={[styles.weekSwitcherRow, { backgroundColor: theme.chipBg, borderColor: theme.surfaceBorder }]}>
-                    <TouchableOpacity
-                      onPress={() => setActiveWeekTab(0)}
-                      style={[
-                        styles.weekSwitcherBtn,
-                        activeWeekTab === 0 && [styles.weekSwitcherBtnActive, { backgroundColor: theme.primary }],
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.weekSwitcherText,
-                          { color: activeWeekTab === 0 ? theme.textInverse : theme.textSecondary },
-                        ]}
-                      >
-                        Current Week
-                      </Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      onPress={() => setActiveWeekTab(1)}
-                      style={[
-                        styles.weekSwitcherBtn,
-                        activeWeekTab === 1 && [styles.weekSwitcherBtnActive, { backgroundColor: theme.primary }],
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.weekSwitcherText,
-                          { color: activeWeekTab === 1 ? theme.textInverse : theme.textSecondary },
-                        ]}
-                      >
-                        In 2 Weeks
-                      </Text>
-                    </TouchableOpacity>
+                    {dateWeekGroups.map((group, index) => {
+                      const isActive = index === activeWeekTab;
+                      return (
+                        <TouchableOpacity
+                          key={group.weekOffset}
+                          testID={`week-tab-${group.weekOffset}`}
+                          onPress={() => setActiveWeekTab(index)}
+                          style={[
+                            styles.weekSwitcherBtn,
+                            isActive && [styles.weekSwitcherBtnActive, { backgroundColor: theme.primary }],
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.weekSwitcherText,
+                              { color: isActive ? theme.textInverse : theme.textSecondary },
+                            ]}
+                          >
+                            {group.label}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
                   </View>
                 )}
 
@@ -455,9 +460,11 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
             {/* 4. Portion Size Selection */}
             {hasLargeOption && (
               <View style={styles.sectionContainer}>
-                <Text style={[styles.sectionHeading, { color: theme.textSecondary }]}>
-                  SELECT PORTION SIZE
-                </Text>
+                <View style={styles.sectionHeaderRow}>
+                  <Text style={[styles.sectionHeading, { color: theme.textSecondary }]}>
+                    PORTION SIZE
+                  </Text>
+                </View>
                 <View style={styles.sizeRow}>
                   <TouchableOpacity
                     activeOpacity={0.8}
@@ -520,7 +527,75 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
               </View>
             )}
 
-            {/* 5. Add-Ons Checklist */}
+            {/* 5a. Options, such as the type of bread. Required ones must be chosen. */}
+            {optionGroups.map((group) => {
+              const required = group.minChoices > 0;
+              const single = group.maxChoices === 1;
+              const problem = showOptionErrors ? optionCheck.byGroup[group.id] : undefined;
+              return (
+                <View key={group.id} style={styles.sectionContainer} testID={`option-group-${group.id}`}>
+                  <View style={styles.sectionHeaderRow}>
+                    <Text style={[styles.sectionHeading, { color: problem ? theme.error : theme.textSecondary }]}>
+                      {group.name.toUpperCase()}
+                    </Text>
+                    <Text style={[styles.optionalTag, { color: required ? theme.primary : theme.textMuted }]}>
+                      {groupRuleText(group)}
+                    </Text>
+                  </View>
+                  <View style={styles.addOnsGrid}>
+                    {group.choices.map((choice) => {
+                      const isChecked = chosenOptionIds.includes(choice.id);
+                      const disabled = !choice.isAvailable;
+                      return (
+                        <TouchableOpacity
+                          key={choice.id}
+                          testID={`option-choice-${choice.id}`}
+                          activeOpacity={disabled ? 1 : 0.75}
+                          disabled={disabled}
+                          onPress={() => handleToggleChoice(group.id, choice.id)}
+                          accessibilityRole={single ? 'radio' : 'checkbox'}
+                          accessibilityState={{ checked: isChecked, disabled }}
+                          style={[
+                            styles.addOnItem,
+                            {
+                              backgroundColor: isChecked ? theme.primaryMuted : theme.surface,
+                              borderColor: isChecked ? theme.primary : problem ? theme.error : theme.surfaceBorder,
+                              opacity: disabled ? 0.45 : 1,
+                            },
+                          ]}
+                        >
+                          <View style={styles.addOnLeft}>
+                            <Ionicons
+                              name={
+                                single
+                                  ? isChecked ? 'radio-button-on' : 'radio-button-off'
+                                  : isChecked ? 'checkbox' : 'square-outline'
+                              }
+                              size={18}
+                              color={isChecked ? theme.primary : theme.textMuted}
+                            />
+                            <Text style={[styles.addOnName, { color: theme.textPrimary }]}>
+                              {choice.name}
+                              {disabled ? ' (sold out)' : ''}
+                            </Text>
+                          </View>
+                          {choice.priceDelta > 0 ? (
+                            <Text style={[styles.addOnPrice, { color: theme.primary }]}>+ R {choice.priceDelta.toFixed(2)}</Text>
+                          ) : null}
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                  {problem ? (
+                    <Text testID={`option-error-${group.id}`} style={{ color: theme.error, fontSize: 12, marginTop: 6, fontWeight: '600' }}>
+                      {problem}
+                    </Text>
+                  ) : null}
+                </View>
+              );
+            })}
+
+            {/* 5b. Add-Ons Checklist */}
             {availableAddOns.length > 0 && (
               <View style={styles.sectionContainer}>
                 <View style={styles.sectionHeaderRow}>
@@ -566,9 +641,12 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
 
             {/* 6. Special Instructions & Allergies */}
             <View style={styles.sectionContainer}>
-              <Text style={[styles.sectionHeading, { color: theme.textSecondary }]}>
-                SPECIAL INSTRUCTIONS &amp; ALLERGIES
-              </Text>
+              <View style={styles.sectionHeaderRow}>
+                <Text style={[styles.sectionHeading, { color: theme.textSecondary }]}>
+                  SPECIAL INSTRUCTIONS &amp; ALLERGIES
+                </Text>
+                <Text style={[styles.optionalTag, { color: theme.textMuted }]}>Optional</Text>
+              </View>
               <TextInput
                 value={notes}
                 onChangeText={setNotes}
@@ -586,45 +664,72 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
                 ]}
               />
             </View>
+          </ScrollView>
 
-            {/* 7. Quantity Stepper */}
-            <View style={[styles.stepperSection, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder }]}>
-              <View>
-                <Text style={[styles.stepperLabel, { color: theme.textPrimary }]}>Quantity</Text>
-                <Text style={[styles.stepperSublabel, { color: theme.textSecondary }]}>
-                  {selectedDates.length > 1 ? `${selectedDates.length} days selected` : 'Per drop-off'}
+          {/* Sticky Footer: Quantity Stepper + Add to Basket CTA */}
+          <View style={[styles.stickyFooter, { backgroundColor: theme.surfaceElevated, borderTopColor: theme.surfaceBorder }]}>
+            <View style={styles.stepperRow}>
+              <View style={{ flex: 1, paddingRight: 12 }}>
+                <Text style={[styles.stepperLabel, { color: theme.textPrimary }]}>
+                  {activeDayCount > 1 ? 'Quantity per day' : 'Quantity'}
+                </Text>
+                <Text testID="quantity-sublabel" style={[styles.stepperSublabel, { color: theme.textSecondary }]}>
+                  {activeDayCount > 1
+                    ? `${totalPortions} ${totalPortions === 1 ? 'portion' : 'portions'} across ${activeDayCount} days`
+                    : 'Per drop-off'}
                 </Text>
               </View>
               <View style={styles.stepperControls}>
                 <TouchableOpacity
+                  testID="qty-decrement"
                   onPress={handleDecrement}
                   disabled={quantity <= 1}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Decrease quantity"
                   style={[styles.stepButton, { borderColor: theme.surfaceBorder }, quantity <= 1 && styles.stepButtonDisabled]}
                 >
-                  <Ionicons name="remove" size={16} color={theme.textPrimary} />
+                  <Ionicons name="remove" size={18} color={theme.textPrimary} />
                 </TouchableOpacity>
-                <Text style={[styles.quantityValue, { color: theme.textPrimary }]}>{quantity}</Text>
+                <Text testID="qty-value" style={[styles.quantityValue, { color: theme.textPrimary }]}>{quantity}</Text>
                 <TouchableOpacity
+                  testID="qty-increment"
                   onPress={handleIncrement}
                   disabled={quantity >= 20}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Increase quantity"
                   style={[styles.stepButton, { borderColor: theme.surfaceBorder }]}
                 >
-                  <Ionicons name="add" size={16} color={theme.textPrimary} />
+                  <Ionicons name="add" size={18} color={theme.textPrimary} />
                 </TouchableOpacity>
               </View>
             </View>
 
-            {/* 8. Add to Basket Button */}
+            {!optionsOrderable && (
+              <Text style={{ color: theme.error, fontSize: 12, textAlign: 'center', marginBottom: 8, fontWeight: '600' }}>
+                This meal cannot be ordered right now: one of its required choices is sold out.
+              </Text>
+            )}
+            {showOptionErrors && !optionCheck.ok && optionsOrderable && (
+              <Text testID="option-errors-summary" style={{ color: theme.error, fontSize: 12, textAlign: 'center', marginBottom: 8, fontWeight: '600' }}>
+                {optionCheck.problems[0]}
+              </Text>
+            )}
             <TouchableOpacity
+              testID="add-to-basket-button"
               activeOpacity={0.85}
               onPress={handleAdd}
-              style={[styles.confirmButton, { backgroundColor: theme.primary }]}
+              disabled={!optionsOrderable}
+              style={[styles.confirmButton, { backgroundColor: optionsOrderable ? theme.primary : theme.buttonDisabled }]}
             >
               <Text style={[styles.confirmButtonText, { color: theme.textInverse }]}>
-                ADD TO BASKET — R {totalCalculated}
+                {optionGroups.some((g) => g.minChoices > 0) && !optionCheck.ok
+                  ? 'Make Your Choices Above'
+                  : `Add to Basket · R ${totalCalculated}`}
               </Text>
             </TouchableOpacity>
-          </ScrollView>
+          </View>
         </KeyboardAvoidingView>
       </View>
 
@@ -714,8 +819,10 @@ export const AllergyModal: React.FC<AllergyModalProps> = ({
             <View style={styles.postAddHeaderRow}>
               <View style={{ flex: 1 }}>
                 <Text style={[styles.postAddTitle, { color: theme.textPrimary }]}>{activeDish.name}</Text>
-                <Text style={[styles.postAddSubtitle, { color: theme.textSecondary }]}>
-                  {quantity}x portion · Scheduled for {addedDeliveryDayName}
+                <Text testID="post-add-subtitle" style={[styles.postAddSubtitle, { color: theme.textSecondary }]}>
+                  {addedDaysCount > 1
+                    ? `${addedTotalPortions} portions (${quantity} per day) · ${addedDaysCount} delivery days`
+                    : `${addedTotalPortions}x ${addedTotalPortions === 1 ? 'portion' : 'portions'} · Scheduled for ${addedDeliveryDayName}`}
                 </Text>
               </View>
             </View>
@@ -824,20 +931,20 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 12,
     right: 12,
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
   },
   titleSection: {
-    marginBottom: 14,
+    marginBottom: 16,
   },
   categoryRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 6,
-    marginBottom: 6,
+    marginBottom: 8,
   },
   categoryBadge: {
     paddingHorizontal: 8,
@@ -846,9 +953,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   categoryBadgeText: {
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '700',
-    letterSpacing: 0.5,
+    letterSpacing: 0.4,
   },
   tagBadge: {
     paddingHorizontal: 8,
@@ -857,7 +964,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   tagBadgeText: {
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '600',
   },
   dishTitle: {
@@ -873,31 +980,31 @@ const styles = StyleSheet.create({
   },
   dishDescription: {
     fontSize: 13,
-    lineHeight: 18,
+    lineHeight: 19,
     marginTop: 8,
   },
   dishIngredients: {
-    fontSize: 11,
-    lineHeight: 16,
+    fontSize: 12,
+    lineHeight: 17,
     marginTop: 6,
   },
   divider: {
     height: 1,
-    marginBottom: 16,
+    marginBottom: 20,
   },
   sectionContainer: {
-    marginBottom: 16,
+    marginBottom: 22,
   },
   sectionHeaderRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 8,
+    marginBottom: 10,
   },
   sectionHeading: {
     fontSize: 11,
     fontWeight: '700',
-    letterSpacing: 0.5,
+    letterSpacing: 0.6,
   },
   optionalTag: {
     fontSize: 11,
@@ -1017,21 +1124,23 @@ const styles = StyleSheet.create({
     minHeight: 64,
     textAlignVertical: 'top',
   },
-  stepperSection: {
+  stickyFooter: {
+    borderTopWidth: 1,
+    paddingTop: 12,
+    paddingBottom: 4,
+  },
+  stepperRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    padding: 14,
-    borderRadius: 14,
-    borderWidth: 1,
-    marginBottom: 16,
+    marginBottom: 12,
   },
   stepperLabel: {
     fontSize: 14,
     fontWeight: '700',
   },
   stepperSublabel: {
-    fontSize: 11,
+    fontSize: 12,
     marginTop: 2,
   },
   stepperControls: {
@@ -1040,9 +1149,9 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   stepButton: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,

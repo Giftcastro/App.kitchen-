@@ -16,6 +16,7 @@ import { SubPageHeader } from '../components/SubPageHeader';
 import {
   AppLink,
   MessageScope,
+  bodyIsClipped,
   formatDeliveryDay,
   formatMessageTime,
   messageLink,
@@ -38,8 +39,8 @@ const SCOPE_ICON: Record<MessageScope, keyof typeof Ionicons.glyphMap> = {
 };
 
 /**
- * Kitchen Messages: every message from the kitchen in one list, newest first. Each says
- * who it was sent to. A message about an order opens that order; any other message
+ * Kitchen Messages: every message from the kitchen in one list, newest first. A tag says
+ * why the reader got it (Everyone, Your company, Your order, Just you). A message about an order opens that order; any other message
  * opens in place to show all of its text.
  */
 export const KitchenMessagesScreen: React.FC<KitchenMessagesScreenProps> = ({
@@ -48,7 +49,7 @@ export const KitchenMessagesScreen: React.FC<KitchenMessagesScreenProps> = ({
   focusMessageId,
 }) => {
   const { theme } = useTheme();
-  const { currentUser, updateUserProfile } = useAuth();
+  const { currentUser } = useAuth();
   const {
     broadcastMessages,
     readBroadcastIds,
@@ -56,6 +57,8 @@ export const KitchenMessagesScreen: React.FC<KitchenMessagesScreenProps> = ({
     refreshBroadcasts,
     orderHistory,
     corporateAccounts,
+    previewCompanyId,
+    setPreviewCompanyId,
   } = useCart();
 
   const isStaff = currentUser?.role === 'admin' || currentUser?.role === 'chef';
@@ -89,11 +92,6 @@ export const KitchenMessagesScreen: React.FC<KitchenMessagesScreenProps> = ({
     }
   };
 
-  const userCompany =
-    corporateAccounts.find(
-      (c) => c.id === currentUser?.companyId || (currentUser?.companyName && c.companyName === currentUser.companyName)
-    ) || corporateAccounts[0];
-
   const messages = useMemo(
     () =>
       [...broadcastMessages]
@@ -116,25 +114,11 @@ export const KitchenMessagesScreen: React.FC<KitchenMessagesScreenProps> = ({
     setIsRefreshing(false);
   };
 
-  const handleSimulateCompany = async (companyId: string) => {
-    const target = corporateAccounts.find((c) => c.id === companyId);
-    if (!target) return;
-    const defaultLoc = target.locations[0] || 'Head Office Reception';
-    await updateUserProfile({
-      companyId: target.id,
-      companyName: target.companyName,
-      locationName: defaultLoc,
-      buildingName: defaultLoc,
-      deliveryFloor: defaultLoc,
-    });
-    await refreshBroadcasts();
-  };
-
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.background }]} edges={['top', 'left', 'right']}>
       <SubPageHeader
         title="Kitchen Messages"
-        subtitle="One-way operational updates from head kitchen"
+        subtitle="Delivery updates and kitchen announcements"
         onBack={onBack}
       />
 
@@ -148,16 +132,16 @@ export const KitchenMessagesScreen: React.FC<KitchenMessagesScreenProps> = ({
           <View style={[styles.staffNote, { backgroundColor: theme.chipBg, borderColor: theme.surfaceBorder }]}>
             <Text style={[styles.staffNoteTitle, { color: theme.brandGold }]}>ADMIN PREVIEW: COMPANY INBOX</Text>
             <Text style={[styles.staffNoteText, { color: theme.textMuted }]}>
-              Shows KitchenCo messages and those for the company you pick. Messages to one customer stay private; see
-              them in Admin › Notifications.
+              Shows KitchenCo messages and those for the company you pick. A preview only: your own account stays at
+              Your Kitchen Co. Messages to one customer stay private; see them in Admin › Notifications.
             </Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.companyChips}>
               {corporateAccounts.map((comp) => {
-                const active = userCompany?.id === comp.id;
+                const active = previewCompanyId === comp.id;
                 return (
                   <TouchableOpacity
                     key={comp.id}
-                    onPress={() => handleSimulateCompany(comp.id)}
+                    onPress={() => setPreviewCompanyId(active ? null : comp.id)}
                     style={[
                       styles.companyChip,
                       {
@@ -215,28 +199,21 @@ export const KitchenMessagesScreen: React.FC<KitchenMessagesScreenProps> = ({
                   },
                 ]}
               >
-                <View style={styles.headerRow}>
-                  <View style={[styles.scopeIcon, { backgroundColor: theme.primaryMuted }]}>
-                    <Ionicons name={SCOPE_ICON[recipient.scope]} size={16} color={theme.primary} />
-                  </View>
-                  <View style={styles.headerText}>
-                    <View style={styles.titleRow}>
-                      <Text style={[styles.title, { color: theme.textPrimary }]} numberOfLines={isOpen ? undefined : 2}>
-                        {msg.title}
-                      </Text>
-                      {isNew && (
-                        <View style={[styles.newPill, { backgroundColor: theme.error }]}>
-                          <Text style={styles.newPillText}>New</Text>
-                        </View>
-                      )}
+                <View style={styles.titleRow}>
+                  <Text style={[styles.title, { color: theme.textPrimary }]} numberOfLines={isOpen ? undefined : 2}>
+                    {msg.title}
+                  </Text>
+                  {isNew && (
+                    <View style={[styles.newPill, { backgroundColor: theme.error }]}>
+                      <Text style={styles.newPillText}>New</Text>
                     </View>
-                    <Text style={[styles.time, { color: theme.textMuted }]}>{formatMessageTime(msg.sentAt)}</Text>
-                  </View>
+                  )}
+                  <Text style={[styles.time, { color: theme.textMuted }]}>{formatMessageTime(msg.sentAt)}</Text>
                 </View>
 
-                <View style={[styles.toRow, { backgroundColor: theme.chipBg }]}>
-                  <Text style={[styles.toLabel, { color: theme.textMuted }]}>To:</Text>
-                  <Text style={[styles.toValue, { color: theme.textPrimary }]} numberOfLines={2}>
+                <View testID={`message-tag-${msg.id}`} style={[styles.tag, { backgroundColor: theme.primaryMuted }]}>
+                  <Ionicons name={SCOPE_ICON[recipient.scope]} size={12} color={theme.primary} />
+                  <Text style={[styles.tagText, { color: theme.primary }]} numberOfLines={1}>
                     {recipient.label}
                   </Text>
                 </View>
@@ -254,7 +231,7 @@ export const KitchenMessagesScreen: React.FC<KitchenMessagesScreenProps> = ({
                     <Text style={[styles.linkText, { color: theme.primary }]}>{linkLabel}</Text>
                     <Ionicons name="chevron-forward" size={14} color={theme.primary} />
                   </View>
-                ) : msg.body.length > 140 ? (
+                ) : bodyIsClipped(msg.body) ? (
                   <Text style={[styles.moreText, { color: theme.textMuted }]}>{isOpen ? 'Show less' : 'Show more'}</Text>
                 ) : null}
               </TouchableOpacity>
@@ -267,6 +244,9 @@ export const KitchenMessagesScreen: React.FC<KitchenMessagesScreenProps> = ({
 };
 
 const styles = StyleSheet.create({
+  companyChips: { gap: 6, paddingTop: 2 },
+  companyChip: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12, borderWidth: 1 },
+  companyChipText: { fontSize: 11, fontWeight: '700' },
   safeArea: { flex: 1 },
   scrollContent: {
     paddingHorizontal: 16,
@@ -282,28 +262,11 @@ const styles = StyleSheet.create({
   },
   staffNoteTitle: { fontSize: 10, fontWeight: '700', letterSpacing: 0.4 },
   staffNoteText: { fontSize: 11, lineHeight: 15 },
-  companyChips: { gap: 6, paddingTop: 2 },
-  companyChip: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12, borderWidth: 1 },
-  companyChipText: { fontSize: 11, fontWeight: '700' },
   card: {
     borderRadius: 14,
     padding: 14,
     gap: 8,
   },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-  },
-  scopeIcon: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexShrink: 0,
-  },
-  headerText: { flex: 1, minWidth: 0 },
   titleRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -312,19 +275,18 @@ const styles = StyleSheet.create({
   title: { flex: 1, minWidth: 0, fontSize: 14, fontWeight: '700' },
   newPill: { paddingHorizontal: 6, paddingVertical: 1, borderRadius: 8, flexShrink: 0, marginTop: 1 },
   newPillText: { color: '#FFFFFF', fontSize: 10, fontWeight: '700' },
-  time: { fontSize: 11, marginTop: 2 },
-  toRow: {
+  time: { flexShrink: 0, fontSize: 11, marginTop: 2 },
+  tag: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     alignSelf: 'flex-start',
     maxWidth: '100%',
     borderRadius: 8,
     paddingHorizontal: 8,
-    paddingVertical: 4,
+    paddingVertical: 3,
     gap: 4,
   },
-  toLabel: { fontSize: 11, fontWeight: '700' },
-  toValue: { flexShrink: 1, fontSize: 11, fontWeight: '600' },
+  tagText: { flexShrink: 1, fontSize: 11, fontWeight: '700' },
   body: { fontSize: 13, lineHeight: 18 },
   linkRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
   linkText: { fontSize: 12, fontWeight: '700' },

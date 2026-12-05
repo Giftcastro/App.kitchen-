@@ -16,7 +16,8 @@ import { BlurView } from 'expo-blur';
 import { useTheme } from '../../theme/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
-import { UserRole } from '../../types';
+import { PersonalDiscount, UserRole } from '../../types';
+import { describeDiscount, shortDiscount } from '../../utils/mealDiscounts';
 import { buildInviteLink, staffInviteState, StaffInvite } from '../../utils/staffInvite';
 import { copyToClipboard } from '../../utils/authSecurity';
 import {
@@ -27,18 +28,32 @@ import {
   adminUpdateUserRoleInDb,
   adminToggleUserSuspendInDb,
   adminDeleteUserFromDb,
+  adminFetchPersonalDiscountsFromDb,
+  adminSetPersonalDiscountInDb,
+  adminRemovePersonalDiscountInDb,
+  adminFetchCompanySitesFromDb,
+  adminMoveCustomerInDb,
+  CompanySite,
 } from '../../services/supabaseDataService';
+import { exportCompanyUsers } from '../../services/userExport';
 
 interface ManagedUser {
   id: string;
   fullName: string;
   email: string;
+  phoneNumber?: string;
+  hasCompany?: boolean;
   role: UserRole | 'customer';
   companyName: string;
   deliveryFloor: string;
   isActive: boolean;
   joinedDate: string;
+  companyId?: string;
+  deliveryLocationId?: string;
+  locationName?: string;
 }
+
+const isCustomerRole = (role: ManagedUser['role']) => role === 'user' || role === 'customer';
 
 export const AdminUsersTab: React.FC = () => {
   const { theme, isDark } = useTheme();
@@ -63,6 +78,163 @@ export const AdminUsersTab: React.FC = () => {
     });
   };
 
+  // Personal discounts, keyed by person. Admins only; added on top of the company's.
+  const [personalDiscounts, setPersonalDiscounts] = useState<Record<string, PersonalDiscount>>({});
+  const [discountUser, setDiscountUser] = useState<ManagedUser | null>(null);
+  const [discountTypeInput, setDiscountTypeInput] = useState<'percentage' | 'fixed_zar' | 'none'>('percentage');
+  const [discountValueInput, setDiscountValueInput] = useState('');
+  const [discountNoteInput, setDiscountNoteInput] = useState('');
+  const [discountError, setDiscountError] = useState('');
+  const [isSavingDiscount, setIsSavingDiscount] = useState(false);
+
+  useEffect(() => {
+    adminFetchPersonalDiscountsFromDb().then(setPersonalDiscounts);
+  }, []);
+
+  // Moving a customer to another company and site (wrong pick at sign-up, or a new employer).
+  // The account, orders and history stay; new orders go to the new company's address.
+  const [moveUser, setMoveUser] = useState<ManagedUser | null>(null);
+  const [moveCompanyId, setMoveCompanyId] = useState<string | null>(null);
+  const [moveSites, setMoveSites] = useState<CompanySite[]>([]);
+  const [moveSiteId, setMoveSiteId] = useState<string | null>(null);
+  const [isLoadingSites, setIsLoadingSites] = useState(false);
+  const [moveError, setMoveError] = useState('');
+  const [isMoving, setIsMoving] = useState(false);
+  const activeCompanies = useMemo(
+    () => corporateAccounts.filter((c) => c.isActive !== false).sort((a, b) => a.companyName.localeCompare(b.companyName)),
+    [corporateAccounts]
+  );
+
+  const openMoveEditor = (user: ManagedUser) => {
+    setMoveUser(user);
+    setMoveCompanyId(null);
+    setMoveSites([]);
+    setMoveSiteId(null);
+    setMoveError('');
+  };
+
+  const chooseMoveCompany = async (companyId: string) => {
+    setMoveCompanyId(companyId);
+    setMoveSiteId(null);
+    setMoveError('');
+    setIsLoadingSites(true);
+    const sites = await adminFetchCompanySitesFromDb(companyId);
+    setIsLoadingSites(false);
+    setMoveSites(sites);
+    if (sites.length === 1) setMoveSiteId(sites[0].id);
+    if (sites.length === 0) setMoveError('This company has no delivery sites yet. Add one under Companies first.');
+  };
+
+  const handleMoveCustomer = async () => {
+    if (!moveUser || !moveCompanyId || !moveSiteId || isMoving) return;
+    if (moveUser.companyId === moveCompanyId && moveUser.deliveryLocationId === moveSiteId) {
+      setMoveError('They are already at that company and site.');
+      return;
+    }
+    setIsMoving(true);
+    const outcome = await adminMoveCustomerInDb(moveUser.id, moveCompanyId, moveSiteId);
+    setIsMoving(false);
+    if (!outcome.ok) {
+      setMoveError(outcome.message);
+      return;
+    }
+    const { result } = outcome;
+    setUsers((prev) =>
+      prev.map((u) =>
+        u.id === moveUser.id
+          ? {
+              ...u,
+              companyId: moveCompanyId,
+              companyName: result.companyName,
+              deliveryLocationId: moveSiteId,
+              locationName: result.locationName,
+              deliveryFloor: result.deliveryFloor,
+            }
+          : u
+      )
+    );
+    setMoveUser(null);
+    Alert.alert(
+      'Customer Moved',
+      `${moveUser.fullName} is now at ${result.companyName}, ${result.locationName} (${result.deliveryFloor}). ` +
+        `New orders use this company's address, discount and delivery fee.` +
+        (result.ordersStillBooked > 0
+          ? ` ${result.ordersStillBooked} order(s) already placed are still delivered as booked, to the old site.`
+          : '') +
+        (personalDiscounts[moveUser.id] ? ' Their personal discount stays with them.' : '') +
+        ' They have been sent a message in the app.'
+    );
+  };
+
+  const openDiscountEditor = (user: ManagedUser) => {
+    const existing = personalDiscounts[user.id];
+    setDiscountUser(user);
+    setDiscountTypeInput(existing ? existing.discountType : 'percentage');
+    setDiscountValueInput(existing ? String(existing.discountValue) : '');
+    setDiscountNoteInput(existing?.note || '');
+    setDiscountError('');
+  };
+
+  const handleSaveDiscount = async () => {
+    if (!discountUser || isSavingDiscount) return;
+    const existing = personalDiscounts[discountUser.id];
+
+    if (discountTypeInput === 'none') {
+      if (!existing) {
+        setDiscountUser(null);
+        return;
+      }
+      setIsSavingDiscount(true);
+      const removed = await adminRemovePersonalDiscountInDb(discountUser.id);
+      setIsSavingDiscount(false);
+      if (!removed) {
+        setDiscountError('The discount was not removed. Check your connection and try again.');
+        return;
+      }
+      setPersonalDiscounts((prev) => {
+        const next = { ...prev };
+        delete next[discountUser.id];
+        return next;
+      });
+      setDiscountUser(null);
+      Alert.alert(
+        'Personal Discount Removed',
+        `${discountUser.fullName} now gets their company's benefits only, from their next order. They have been sent a message in the app.`
+      );
+      return;
+    }
+
+    const text = discountValueInput.trim().replace(/^R\s*/i, '').replace(/%$/, '');
+    const value = Number(text);
+    const max = discountTypeInput === 'percentage' ? 100 : 1000;
+    if (!/^\d+(\.\d{1,2})?$/.test(text) || !Number.isFinite(value) || value <= 0 || value > max) {
+      setDiscountError(
+        discountTypeInput === 'percentage'
+          ? 'Enter a percentage above 0 and up to 100, for example 5.'
+          : 'Enter a Rand amount above 0 and up to 1000, for example 15 or 15.50.'
+      );
+      return;
+    }
+
+    setIsSavingDiscount(true);
+    const result = await adminSetPersonalDiscountInDb(discountUser.id, discountTypeInput, value, discountNoteInput);
+    setIsSavingDiscount(false);
+    if (!result.ok) {
+      setDiscountError(
+        /personal_discounts/.test(result.message) && /does not exist|schema cache/i.test(result.message)
+          ? 'Personal discounts are not switched on yet: migration v23 must be run on the database first.'
+          : `Not saved: ${result.message}`
+      );
+      return;
+    }
+    setPersonalDiscounts((prev) => ({ ...prev, [discountUser.id]: result.discount }));
+    setDiscountUser(null);
+    Alert.alert(
+      'Personal Discount Saved',
+      `${discountUser.fullName}: an extra ${describeDiscount(result.discount.discountType, result.discount.discountValue)}, on top of ${discountUser.companyName}'s benefits. It applies from their next order and shows on their profile. They have been sent a message in the app.`
+    );
+  };
+
   useEffect(() => {
     const loadUsers = async () => {
       const dbUsers = await fetchAdminUsersFromDb();
@@ -72,11 +244,16 @@ export const AdminUsersTab: React.FC = () => {
             id: u.id,
             fullName: u.fullName,
             email: u.email,
+            phoneNumber: u.phoneNumber,
+            hasCompany: u.hasCompany,
             role: u.role,
             companyName: u.companyName,
             deliveryFloor: u.deliveryFloor,
             isActive: u.isActive,
             joinedDate: u.joinedDate || new Date().toISOString().slice(0, 10),
+            companyId: u.companyId,
+            deliveryLocationId: u.deliveryLocationId,
+            locationName: u.locationName,
           }))
         );
       }
@@ -275,6 +452,30 @@ export const AdminUsersTab: React.FC = () => {
     loadInvites();
   };
 
+  const [exportingUsers, setExportingUsers] = useState(false);
+  const runExportUsers = async () => {
+    setExportingUsers(true);
+    try {
+      const count = await exportCompanyUsers(users, companyFilter);
+      if (count === 0) Alert.alert('Nothing to Export', 'There are no registered customers for this company yet.');
+    } catch {
+      Alert.alert('Export Failed', 'The user list could not be created. Please try again.');
+    } finally {
+      setExportingUsers(false);
+    }
+  };
+  const handleExportUsers = () => {
+    const scope = companyFilter === 'All' ? 'every company (one sheet per company)' : companyFilter;
+    Alert.alert(
+      'Export Registered Users',
+      `Names, surnames, telephone numbers and emails of the customers at ${scope}. This is personal information: share it only with the company's authorised contact, and delete your copy once the list is checked.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Export', onPress: runExportUsers },
+      ]
+    );
+  };
+
   return (
     <View style={[styles.container, { backgroundColor: theme.background }]}>
       {/* Search Bar */}
@@ -322,6 +523,20 @@ export const AdminUsersTab: React.FC = () => {
             {companyFilter === 'All' ? 'All Companies' : companyFilter}
           </Text>
           <Ionicons name="chevron-down" size={12} color={theme.textMuted} />
+        </TouchableOpacity>
+
+        {/* Export the customers of the selected company (or all companies, one sheet each) */}
+        <TouchableOpacity
+          activeOpacity={0.8}
+          onPress={handleExportUsers}
+          disabled={exportingUsers}
+          accessibilityLabel="Export registered users"
+          style={[styles.filterDropdownChip, { backgroundColor: theme.surface, borderColor: theme.surfaceBorder, flex: 0 }]}
+        >
+          <Ionicons name="download-outline" size={13} color={theme.brandGold} />
+          <Text style={[styles.filterDropdownChipText, { color: theme.textPrimary }]} numberOfLines={1}>
+            {exportingUsers ? 'Exporting...' : 'Export'}
+          </Text>
         </TouchableOpacity>
 
         {/* Add User Action Button */}
@@ -375,6 +590,11 @@ export const AdminUsersTab: React.FC = () => {
                       <Text style={{ color: user.isActive ? '#43A047' : '#EF4444', fontWeight: '700' }}>
                         {user.isActive ? 'Active' : 'Suspended'}
                       </Text>
+                      {personalDiscounts[user.id] ? (
+                        <Text style={{ color: theme.brandGold, fontWeight: '700' }}>
+                          {' '}• +{shortDiscount(personalDiscounts[user.id].discountType, personalDiscounts[user.id].discountValue)} personal
+                        </Text>
+                      ) : null}
                     </Text>
                   </View>
 
@@ -425,8 +645,47 @@ export const AdminUsersTab: React.FC = () => {
                     </Text>
                   ) : null}
 
+                  {isCustomerRole(user.role) && (
+                    <Text
+                      testID={`personal-discount-${user.id}`}
+                      style={{ fontSize: 11, color: personalDiscounts[user.id] ? theme.brandGold : theme.textMuted }}
+                    >
+                      💸 Personal discount:{' '}
+                      {personalDiscounts[user.id]
+                        ? `an extra ${describeDiscount(personalDiscounts[user.id].discountType, personalDiscounts[user.id].discountValue)}` +
+                          (personalDiscounts[user.id].note ? ` (${personalDiscounts[user.id].note})` : '')
+                        : 'none (company benefits only)'}
+                    </Text>
+                  )}
+
                   {/* Action Buttons */}
                   <View style={styles.actionButtonsRow}>
+                    {isCustomerRole(user.role) && (
+                      <TouchableOpacity
+                        testID={`personal-discount-btn-${user.id}`}
+                        activeOpacity={0.8}
+                        onPress={() => openDiscountEditor(user)}
+                        style={[styles.actionBtn, { backgroundColor: theme.surfaceElevated, borderColor: theme.brandGold }]}
+                      >
+                        <Ionicons name="pricetag-outline" size={13} color={theme.brandGold} />
+                        <Text style={[styles.actionBtnText, { color: theme.brandGold }]} numberOfLines={1}>
+                          Personal Discount
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+                    {isCustomerRole(user.role) && (
+                      <TouchableOpacity
+                        testID={`change-company-btn-${user.id}`}
+                        activeOpacity={0.8}
+                        onPress={() => openMoveEditor(user)}
+                        style={[styles.actionBtn, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder }]}
+                      >
+                        <Ionicons name="swap-horizontal-outline" size={13} color={theme.primary} />
+                        <Text style={[styles.actionBtnText, { color: theme.primary }]} numberOfLines={1}>
+                          Change Company
+                        </Text>
+                      </TouchableOpacity>
+                    )}
                     <TouchableOpacity
                       activeOpacity={0.8}
                       onPress={() => setEditingRoleUser(user)}
@@ -479,6 +738,221 @@ export const AdminUsersTab: React.FC = () => {
       />
 
       {/* --- Change Role Modal --- */}
+      {/* --- Change Company Modal --- */}
+      <Modal visible={!!moveUser} transparent animationType="fade" onRequestClose={() => setMoveUser(null)}>
+        <View style={styles.modalBackdrop}>
+          <BlurView intensity={Platform.OS === 'ios' ? 60 : 95} tint={isDark ? 'dark' : 'light'} style={StyleSheet.absoluteFill} />
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: theme.overlay }]} />
+          <View style={[styles.modalCard, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder }]}>
+            <ScrollView style={{ maxHeight: 560, alignSelf: 'stretch' }} contentContainerStyle={{ gap: 12 }} showsVerticalScrollIndicator={false}>
+              <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>Change Company</Text>
+              <Text style={[styles.modalSub, { color: theme.textSecondary }]}>
+                {moveUser?.fullName} · now at {moveUser?.companyName}
+                {moveUser?.locationName ? `, ${moveUser.locationName}` : ''}
+              </Text>
+              <Text style={{ fontSize: 12, color: theme.textSecondary, lineHeight: 17 }}>
+                For a wrong pick at sign-up, or a move to another client company. Their account, order history and
+                any personal discount stay. New orders go to the new company&apos;s site with its discount and delivery
+                fee. Orders already placed are delivered as booked. They are told in the app.
+              </Text>
+
+              <Text style={[styles.inputLabel, { color: theme.brandGold }]}>1. New company</Text>
+              <View style={{ gap: 6 }}>
+                {activeCompanies.map((c) => {
+                  const selected = moveCompanyId === c.id;
+                  return (
+                    <TouchableOpacity
+                      key={c.id}
+                      testID={`move-company-${c.id}`}
+                      onPress={() => chooseMoveCompany(c.id)}
+                      style={[
+                        styles.roleSelectRow,
+                        { backgroundColor: selected ? theme.primaryMuted : theme.surface, borderColor: selected ? theme.primary : theme.surfaceBorder },
+                      ]}
+                    >
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.roleSelectTitle, { color: theme.textPrimary }]}>
+                          {c.companyName}
+                          {c.id === moveUser?.companyId ? ' (current)' : ''}
+                        </Text>
+                      </View>
+                      {selected && <Ionicons name="checkmark-circle" size={18} color={theme.primary} />}
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
+              {moveCompanyId && (
+                <>
+                  <Text style={[styles.inputLabel, { color: theme.brandGold }]}>2. Delivery site</Text>
+                  {isLoadingSites ? (
+                    <Text style={{ fontSize: 12, color: theme.textMuted }}>Loading sites…</Text>
+                  ) : (
+                    <View style={{ gap: 6 }}>
+                      {moveSites.map((site) => {
+                        const selected = moveSiteId === site.id;
+                        return (
+                          <TouchableOpacity
+                            key={site.id}
+                            testID={`move-site-${site.id}`}
+                            onPress={() => {
+                              setMoveSiteId(site.id);
+                              setMoveError('');
+                            }}
+                            style={[
+                              styles.roleSelectRow,
+                              { backgroundColor: selected ? theme.primaryMuted : theme.surface, borderColor: selected ? theme.primary : theme.surfaceBorder },
+                            ]}
+                          >
+                            <View style={{ flex: 1 }}>
+                              <Text style={[styles.roleSelectTitle, { color: theme.textPrimary }]}>
+                                {site.locationName}
+                                {site.id === moveUser?.deliveryLocationId ? ' (current)' : ''}
+                              </Text>
+                              {site.buildingName ? (
+                                <Text style={[styles.roleSelectDesc, { color: theme.textSecondary }]}>{site.buildingName}</Text>
+                              ) : null}
+                            </View>
+                            {selected && <Ionicons name="checkmark-circle" size={18} color={theme.primary} />}
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  )}
+                </>
+              )}
+
+              {moveError ? (
+                <Text testID="move-error" style={{ fontSize: 12, color: theme.error }}>
+                  {moveError}
+                </Text>
+              ) : null}
+
+              <View style={styles.modalBtnRow}>
+                <TouchableOpacity onPress={() => setMoveUser(null)} style={[styles.modalCancelBtn, { borderColor: theme.surfaceBorder, flex: 1 }]}>
+                  <Text style={{ color: theme.textSecondary, fontWeight: '700' }}>Cancel</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  testID="move-save"
+                  disabled={!moveSiteId || isMoving}
+                  onPress={handleMoveCustomer}
+                  style={[
+                    styles.modalSaveBtn,
+                    { backgroundColor: !moveSiteId || isMoving ? theme.buttonDisabled : theme.primary, flex: 1 },
+                  ]}
+                >
+                  <Text style={{ color: theme.textInverse, fontWeight: '800', fontSize: 12 }}>
+                    {isMoving ? 'Moving…' : 'Move Customer'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      {/* --- Personal Discount Modal --- */}
+      <Modal visible={!!discountUser} transparent animationType="fade" onRequestClose={() => setDiscountUser(null)}>
+        <View style={styles.modalBackdrop}>
+          <BlurView intensity={Platform.OS === 'ios' ? 60 : 95} tint={isDark ? 'dark' : 'light'} style={StyleSheet.absoluteFill} />
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: theme.overlay }]} />
+          <View style={[styles.modalCard, { backgroundColor: theme.surfaceElevated, borderColor: theme.surfaceBorder }]}>
+            <ScrollView style={{ maxHeight: 560, alignSelf: 'stretch' }} contentContainerStyle={{ gap: 12 }} showsVerticalScrollIndicator={false}>
+              <Text style={[styles.modalTitle, { color: theme.textPrimary }]}>Personal Discount</Text>
+              <Text style={[styles.modalSub, { color: theme.textSecondary }]}>
+                {discountUser?.fullName} · {discountUser?.companyName}
+              </Text>
+              <Text style={{ fontSize: 12, color: theme.textSecondary, lineHeight: 17 }}>
+                Added on top of the company discount and meal subsidy, never instead of them. It comes off the meals in
+                each day&apos;s order (not the delivery fee) and never takes the meals below R0. A percentage is of the full
+                meal price. Orders already paid keep their price.
+              </Text>
+
+              <View style={styles.inputGroup}>
+                <Text style={[styles.inputLabel, { color: theme.brandGold }]}>Discount:</Text>
+                <View style={{ flexDirection: 'row', gap: 6 }}>
+                  {(['percentage', 'fixed_zar', 'none'] as const).map((t) => (
+                    <TouchableOpacity
+                      key={t}
+                      testID={`personal-discount-type-${t}`}
+                      onPress={() => {
+                        setDiscountTypeInput(t);
+                        setDiscountError('');
+                      }}
+                      style={[styles.rolePillBtn, discountTypeInput === t && { backgroundColor: theme.primary }]}
+                    >
+                      <Text style={{ fontSize: 11, fontWeight: '700', color: discountTypeInput === t ? theme.textInverse : theme.textSecondary }}>
+                        {t === 'percentage' ? '% Off' : t === 'fixed_zar' ? 'Fixed R' : 'None'}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+
+              {discountTypeInput !== 'none' && (
+                <>
+                  <View style={styles.inputGroup}>
+                    <Text style={[styles.inputLabel, { color: theme.brandGold }]}>
+                      {discountTypeInput === 'percentage'
+                        ? 'Extra percentage off the meals (e.g. 5):'
+                        : 'Extra Rands off the meals per order (e.g. 15):'}
+                    </Text>
+                    <TextInput
+                      testID="personal-discount-value"
+                      value={discountValueInput}
+                      onChangeText={(v) => {
+                        setDiscountValueInput(v);
+                        setDiscountError('');
+                      }}
+                      keyboardType="decimal-pad"
+                      placeholder={discountTypeInput === 'percentage' ? '5' : '15.00'}
+                      placeholderTextColor={theme.textMuted}
+                      style={[styles.inputField, { backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.surfaceBorder }]}
+                    />
+                  </View>
+                  <View style={styles.inputGroup}>
+                    <Text style={[styles.inputLabel, { color: theme.brandGold }]}>Reason (optional, seen by admins only):</Text>
+                    <TextInput
+                      value={discountNoteInput}
+                      onChangeText={setDiscountNoteInput}
+                      maxLength={200}
+                      placeholder="e.g. Senior manager"
+                      placeholderTextColor={theme.textMuted}
+                      style={[styles.inputField, { backgroundColor: theme.surface, color: theme.textPrimary, borderColor: theme.surfaceBorder }]}
+                    />
+                  </View>
+                </>
+              )}
+
+              {discountError ? (
+                <Text testID="personal-discount-error" style={{ fontSize: 12, color: theme.error }}>
+                  {discountError}
+                </Text>
+              ) : null}
+
+              <View style={styles.modalBtnRow}>
+                <TouchableOpacity
+                  onPress={() => setDiscountUser(null)}
+                  style={[styles.modalCancelBtn, { borderColor: theme.surfaceBorder, flex: 1 }]}
+                >
+                  <Text style={{ color: theme.textSecondary, fontWeight: '700' }}>Cancel</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  testID="personal-discount-save"
+                  disabled={isSavingDiscount}
+                  onPress={handleSaveDiscount}
+                  style={[styles.modalSaveBtn, { backgroundColor: isSavingDiscount ? theme.buttonDisabled : theme.primary, flex: 1 }]}
+                >
+                  <Text style={{ color: theme.textInverse, fontWeight: '800', fontSize: 12 }}>
+                    {isSavingDiscount ? 'Saving…' : discountTypeInput === 'none' ? 'Remove' : 'Save'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
       <Modal visible={!!editingRoleUser} transparent animationType="fade">
         <View style={styles.modalBackdrop}>
           <BlurView

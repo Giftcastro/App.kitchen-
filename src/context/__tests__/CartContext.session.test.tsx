@@ -4,6 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { CartProvider, useCart } from '../CartContext';
 import { useDeliveryCalendar } from '../../hooks/useDeliveryCalendar';
 import { MenuItem, CorporateAccount } from '../../types';
+import { fetchSavedCartFromDb, saveCartToDb } from '../../services/supabaseDataService';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock')
@@ -72,6 +73,9 @@ describe('cart totals and session scoping', () => {
   let tree: renderer.ReactTestRenderer;
 
   beforeEach(async () => {
+    // Unless a test says otherwise, the server copy of the cart (v28) cannot be reached.
+    (fetchSavedCartFromDb as jest.Mock).mockResolvedValue({ status: 'unavailable' });
+    (saveCartToDb as jest.Mock).mockResolvedValue(false);
     await AsyncStorage.clear();
     await AsyncStorage.setItem('@kitchen_co_corporate_accounts_v3', JSON.stringify([COMPANY]));
     mockUser = { id: 'user-a', role: 'user', companyId: 'company-1', companyName: 'Test Co' };
@@ -190,6 +194,103 @@ describe('cart totals and session scoping', () => {
       await signInAs(tree, null);
       await signInAs(tree, 'user-a');
       expect(cart.cartItems).toHaveLength(0);
+    });
+  });
+
+  describe('cart saved on the server, following the person between devices (v28)', () => {
+    const openDay = () => calendar.deliveryDates.find((d) => d.isAvailable && !d.isLocked)!.dateString;
+    const server = new Map<string, unknown[]>();
+    // Changes reach the server shortly after the last one (800 ms).
+    const waitForSync = () => act(() => new Promise((resolve) => setTimeout(resolve, 900)));
+    /** A different phone or browser: nothing on the device except the company list. */
+    const openOnAnotherDevice = async () => {
+      act(() => tree.unmount());
+      await AsyncStorage.clear();
+      await AsyncStorage.setItem('@kitchen_co_corporate_accounts_v3', JSON.stringify([COMPANY]));
+      await act(async () => {
+        tree = renderer.create(<App />);
+      });
+    };
+
+    beforeEach(() => {
+      server.clear();
+      (fetchSavedCartFromDb as jest.Mock).mockImplementation(async (id: string) =>
+        server.has(id) ? { status: 'found', items: server.get(id) } : { status: 'none' }
+      );
+      (saveCartToDb as jest.Mock).mockImplementation(async (id: string, items: unknown[]) => {
+        server.set(id, items);
+        return true;
+      });
+    });
+
+    it('is there on another device', async () => {
+      const day = openDay();
+      await act(async () => cart.addItem(MEAL, 2, 'No nuts', day));
+      await waitForSync();
+      expect(server.get('user-a')).toHaveLength(1);
+
+      await openOnAnotherDevice();
+      expect(cart.cartItems).toHaveLength(1);
+      expect(cart.cartItems[0]).toMatchObject({ quantity: 2, allergyNotes: 'No nuts', targetDeliveryDate: day });
+    });
+
+    it('sends several quick changes once', async () => {
+      const day = openDay();
+      (saveCartToDb as jest.Mock).mockClear();
+      await act(async () => {
+        cart.addItem(MEAL, 1, undefined, day);
+      });
+      await act(async () => {
+        cart.addItem(MEAL, 1, undefined, day);
+      });
+      await waitForSync();
+      expect(saveCartToDb).toHaveBeenCalledTimes(1);
+      expect((server.get('user-a') as { quantity: number }[])[0].quantity).toBe(2);
+    });
+
+    it('is empty here once the order was placed on another device', async () => {
+      await act(async () => cart.addItem(MEAL, 1, undefined, openDay()));
+      await waitForSync();
+      server.set('user-a', []); // paid for on the other device
+      await signInAs(tree, null);
+      await signInAs(tree, 'user-a');
+      expect(cart.cartItems).toHaveLength(0);
+    });
+
+    it('a change that never reached the server wins next time, and is sent then', async () => {
+      server.set('user-a', []);
+      (saveCartToDb as jest.Mock).mockResolvedValueOnce(false); // offline for the first save
+      await act(async () => cart.addItem(MEAL, 1, undefined, openDay()));
+      await waitForSync();
+      expect(server.get('user-a')).toEqual([]);
+
+      await signInAs(tree, null);
+      await signInAs(tree, 'user-a');
+      expect(cart.getCartTotals().itemCount).toBe(1);
+      await waitForSync();
+      expect(server.get('user-a')).toHaveLength(1);
+    });
+
+    it('first time after the update, the cart this device kept is moved to the server', async () => {
+      act(() => tree.unmount());
+      const day = openDay();
+      const kept = [{ id: 'line-1', menuItem: MEAL, quantity: 1, size: 'standard', targetDeliveryDate: day, unitPrice: 50, totalPrice: 50 }];
+      await AsyncStorage.setItem('@kitchen_co_cart_v1:user-a', JSON.stringify(kept));
+      await act(async () => {
+        tree = renderer.create(<App />);
+      });
+      expect(cart.getCartTotals().itemCount).toBe(1);
+      await waitForSync();
+      expect(server.get('user-a')).toHaveLength(1);
+    });
+
+    it("never shows one person's server cart to another", async () => {
+      server.set('user-b', [{ id: 'x', menuItem: MEAL, quantity: 4, targetDeliveryDate: openDay() }]);
+      (fetchSavedCartFromDb as jest.Mock).mockClear();
+      await signInAs(tree, null);
+      await signInAs(tree, 'user-a');
+      expect(cart.cartItems).toHaveLength(0);
+      expect((fetchSavedCartFromDb as jest.Mock).mock.calls).toEqual([['user-a']]);
     });
   });
 });

@@ -13,7 +13,7 @@
  *      1. `YKC_Production_Sheet.pdf` (1. COOK + 2. PACK)
  *      2. `YKC_Delivery_Notes.pdf` (3. DELIVERY NOTE per company)
  *      3. `YKC_Delivery_Report.pdf` (4. DELIVERY REPORT per company, one line per sticker)
- *      4. `YKC_Meal_Stickers.pdf` (5. MEAL STICKERS — 3x7 A4 label sheets, 21 per page)
+ *      4. `YKC_Meal_Stickers.pdf` (5. MEAL STICKERS — 3x8 A4 label sheets, 24 per page, 64 x 33.9 mm)
  *      5. `YKC_Individual_Delivery_Notes.pdf` (2 individual slips per A4 page with cut line)
  *      6. `YKC_Invoices.pdf` (Tax Invoices matching YKC Invoice template)
  */
@@ -30,7 +30,11 @@ import {
   shareXlsx,
 } from './export';
 import { getContactEmails } from './contactEmails';
+import { COMPANY, COMPANY_ADDRESS_ONE_LINE, VAT_RATE, vatIncluded } from '../config/business';
+import { orderDiscountLines } from '../utils/mealDiscounts';
 import { OrderHistoryItem, CartItem } from '../types';
+import { describeOptions } from '../utils/menuOptions';
+import { eatByIso, isMadeAhead, productionIso } from '../utils/shelfLife';
 
 export interface AdminActiveOrderRow {
   order: OrderHistoryItem;
@@ -53,6 +57,8 @@ export interface PrepSummaryItem {
   totalQuantity: number;
   allergyCount: number;
   specialNotes: PrepSummarySpecialNote[];
+  /** When to make it and its EAT BY, e.g. "MAKE DAY BEFORE Mon 30 Nov  ·  EAT BY 06/12/2026". */
+  productionNote: string;
 }
 
 export interface FlatMealRecord {
@@ -121,6 +127,33 @@ const CATEGORY_ORDER: string[] = [
   'SIDES & SAUCES',
 ];
 
+const MM = 72 / 25.4;
+
+/**
+ * The A4 label sheet: 3 across, 8 down, 24 labels of 64 x 33.9 mm. Columns have a 2.5 mm
+ * gap and rows touch; the grid is centred on the page. If a test print sits off the
+ * die-cut labels, change the margins and gaps here to match the sheet's packaging.
+ */
+export const STICKER_SHEET = (() => {
+  const COLS = 3;
+  const ROWS = 8;
+  const LABEL_W = 64 * MM;
+  const LABEL_H = 33.9 * MM;
+  const GAP_X = 2.5 * MM;
+  const GAP_Y = 0;
+  return {
+    COLS,
+    ROWS,
+    PER_PAGE: COLS * ROWS,
+    LABEL_W,
+    LABEL_H,
+    GAP_X,
+    GAP_Y,
+    MARGIN_X: (PAGE_W - COLS * LABEL_W - (COLS - 1) * GAP_X) / 2,
+    MARGIN_Y: (PAGE_H - ROWS * LABEL_H - (ROWS - 1) * GAP_Y) / 2,
+  };
+})();
+
 function categoryRank(catUpper: string): number {
   const idx = CATEGORY_ORDER.findIndex((c) => catUpper.includes(c) || c.includes(catUpper));
   return idx === -1 ? 999 : idx;
@@ -174,10 +207,24 @@ export function formatSlashDate(iso?: string): string {
   return `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}`;
 }
 
-export function formatEatBySlashDate(iso?: string): string {
-  const d = parseIsoDate(iso);
-  d.setDate(d.getDate() + 1);
-  return `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}`;
+function localIso(d: Date): string {
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+/** The EAT BY date: the delivery day plus the category's shelf life (see utils/shelfLife). */
+export function formatEatBySlashDate(iso: string | undefined, category?: string, menuType?: string): string {
+  return formatSlashDate(eatByIso(localIso(parseIsoDate(iso)), category, menuType));
+}
+
+/**
+ * When to make a category for a delivery day, and its EAT BY, for the cook sheet. Made-ahead
+ * categories (hot meals, vegan) are produced the working day before delivery.
+ */
+export function categoryProductionNote(deliveryIso: string | undefined, category?: string, menuType?: string): string {
+  const delivery = localIso(parseIsoDate(deliveryIso));
+  const made = productionIso(delivery, category, menuType);
+  const when = isMadeAhead(category, menuType) ? `MAKE DAY BEFORE ${formatShortDayDate(made).slice(0, 10)}` : 'MAKE ON DELIVERY DAY';
+  return `${when}  ·  EAT BY ${formatEatBySlashDate(delivery, category, menuType)}`;
 }
 
 export function formatShortDayDate(iso?: string): string {
@@ -223,21 +270,31 @@ function normalizeCategoryDisplay(rawCat?: string, menuType?: string): { title: 
   return { title, upper };
 }
 
-function normalizeAddress(companyName: string, locationName?: string, deliveryFloor?: string): string {
+/**
+ * The street address a meal goes to. Orders placed from v29 carry the address the database
+ * recorded for their site. Older orders fall back to the client's known addresses
+ * (client list, 28 Nov 2026), matched by company and site name.
+ */
+export function deliveryAddressFor(
+  companyName: string,
+  locationName?: string,
+  deliveryFloor?: string,
+  recordedAddress?: string
+): string {
+  if (recordedAddress && recordedAddress.trim()) return recordedAddress.trim();
   const loc = (locationName || '').trim();
-  if (loc && !loc.toLowerCase().startsWith(companyName.toLowerCase())) {
-    return loc;
+  const lower = `${companyName} ${loc}`.toLowerCase();
+  if (lower.includes('betway')) {
+    return /\b(pta|pretoria)\b|garsfontein|raging river/.test(lower)
+      ? 'Raging River Office Park, Block 3 Summit Place, 221 Garsfontein Road, Pretoria'
+      : '34 Melrose Boulevard, Melrose Arch';
   }
-  if (loc.includes('•')) {
-    return loc.split('•').slice(1).join('•').trim();
-  }
-  const lower = companyName.toLowerCase();
-  if (lower.includes('ecogra')) return '160 Jan Smuts Ave, Rosebank, Johannesburg';
-  if (lower.includes('rcl')) return '15 Railey Road, Bedfordview, Johannesburg';
-  if (lower.includes('tata')) return '39 Ferguson Road, Illovo, Johannesburg';
-  if (lower.includes('betway')) return '34 Melrose Blvd, Melrose Arch, Johannesburg';
-  if (lower.includes('intellect')) return '11 Alice Lane, Sandhurst, Building 1';
-  return loc || deliveryFloor || 'Corporate Office Park, Johannesburg';
+  if (lower.includes('ecogra')) return 'North Tower, 160 Jan Smuts Avenue, Rosebank';
+  if (lower.includes('tata')) return 'TATA House, 39 Ferguson Road, Illovo';
+  if (lower.includes('rcl')) return '15E Riley Road, Riley Road Office Park, Bedfordview';
+  if (loc && !loc.toLowerCase().startsWith(companyName.toLowerCase())) return loc;
+  if (loc.includes('•')) return loc.split('•').slice(1).join('•').trim();
+  return loc || deliveryFloor || 'Address on file';
 }
 
 function normalizeOrderInvNumber(order: OrderHistoryItem, seqIdx: number): string {
@@ -253,17 +310,17 @@ function normalizeOrderInvNumber(order: OrderHistoryItem, seqIdx: number): strin
   return `INV-${dateCompact}-${seq}`;
 }
 
+// The meal as the kitchen must make it: name, size, choices (such as the bread) and add-ons.
+// Meals with different choices are separate rows on the prep summary.
 function formatMealTitle(item: CartItem): string {
-  let name = item.menuItem.name.trim();
+  const parts = [item.menuItem.name.trim()];
+  if (item.size === 'large' && !/large/i.test(parts[0])) parts.push('Large');
+  const options = describeOptions(item.selectedOptions);
+  if (options) parts.push(options);
   if (item.selectedAddOns && item.selectedAddOns.length > 0) {
-    const addOnText = item.selectedAddOns.map((a) => a.name).join(', ');
-    if (!name.includes(addOnText)) {
-      name = `${name} | ${addOnText}`;
-    }
-  } else if (item.size === 'large' && !/large/i.test(name)) {
-    name = `${name} | Large`;
+    parts.push(item.selectedAddOns.map((a) => a.name).join(', '));
   }
-  return name;
+  return parts.join(' | ');
 }
 
 /**
@@ -276,7 +333,7 @@ export function buildFlatMealRecords(rows: AdminActiveOrderRow[]): FlatMealRecor
   rows.forEach((r, orderIdx) => {
     const company = (r.companyName || r.order.companyName || 'Corporate Partner').trim();
     const companyUpper = company.toUpperCase();
-    const companyAddress = normalizeAddress(company, r.locationName || r.order.companyLocation, r.order.deliveryFloor);
+    const companyAddress = deliveryAddressFor(company, r.locationName || r.order.companyLocation, r.order.deliveryFloor, r.order.deliveryAddress);
     const dropoffPoint = r.order.deliveryFloor || 'Reception desk';
     const recipientName = cleanPersonName(r.order.customerName || r.customerName);
     const customerEmail = extractEmail(r.customerName, r.order.customerEmail);
@@ -285,7 +342,6 @@ export function buildFlatMealRecords(rows: AdminActiveOrderRow[]): FlatMealRecor
     const deliveryDateSlash = formatSlashDate(deliveryDateIso);
     const deliveryDateShort = formatShortDayDate(deliveryDateIso);
     const invoiceDateShort = formatShortDate(r.order.createdAt || deliveryDateIso);
-    const eatByDateSlash = formatEatBySlashDate(deliveryDateIso);
 
     for (const item of r.order.items) {
       const qty = Math.max(1, item.quantity || 1);
@@ -294,6 +350,8 @@ export function buildFlatMealRecords(rows: AdminActiveOrderRow[]): FlatMealRecor
         item.menuItem.menuType
       );
       const meal = formatMealTitle(item);
+      // EAT BY counts from the delivery day, whichever day the meal is produced (utils/shelfLife).
+      const eatByDateSlash = formatEatBySlashDate(deliveryDateIso, item.menuItem.categoryName, item.menuItem.menuType);
       const rawNote = item.allergyNotes?.trim() || null;
       const allergyFlag = isAllergyNote(rawNote);
       const allergyDisplay = rawNote ? formatNoteDisplay(rawNote, allergyFlag) : '';
@@ -326,10 +384,11 @@ export function buildFlatMealRecords(rows: AdminActiveOrderRow[]): FlatMealRecor
     }
   });
 
-  // Group by company (preserving first-seen company order)
+  // Group by company and site address (first-seen order): each site is its own drop, so a
+  // company with two sites (Betway JHB and PTA) gets separate notes and sticker counts.
   const companyMap = new Map<string, typeof rawList>();
   for (const item of rawList) {
-    const key = item.companyUpper;
+    const key = `${item.companyUpper}|${item.companyAddress}`;
     const list = companyMap.get(key) || [];
     list.push(item);
     companyMap.set(key, list);
@@ -378,6 +437,11 @@ export function buildPrepSummary(orders: AdminActiveOrderRow[]): PrepSummaryItem
         totalQuantity: 0,
         allergyCount: 0,
         specialNotes: [],
+        productionNote: categoryProductionNote(
+          rec.deliveryDateIso,
+          rec.cartItem.menuItem.categoryName,
+          rec.cartItem.menuItem.menuType
+        ),
       };
       map.set(key, entry);
     }
@@ -403,16 +467,17 @@ export function buildPrepSummary(orders: AdminActiveOrderRow[]): PrepSummaryItem
   });
 }
 
-// ── Shared Invoice Page Renderer (Used by Admin & Customer TaxInvoiceModal) ──
+// ── Shared Tax Invoice Page Renderer (Used by Admin & Customer TaxInvoiceModal) ──
+// Supplier details come from src/config/business.ts. Prices include VAT at 15%.
 
 export function renderInvoicePageToPdf(pdf: PdfWriter, row: AdminActiveOrderRow, pageNum = 1) {
   const o = row.order;
   const invNo = normalizeOrderInvNumber(o, pageNum - 1);
   const invDate = formatFullDate(o.createdAt || o.targetDeliveryDate);
   const customerName = cleanPersonName(o.customerName || row.customerName);
-  const customerEmail = extractEmail(row.customerName, o.customerEmail) || 'client@corporate.co.za';
+  const customerEmail = extractEmail(row.customerName, o.customerEmail) || '';
   const companyName = row.companyName || o.companyName || 'Corporate Partner';
-  const address = normalizeAddress(companyName, row.locationName || o.companyLocation, o.deliveryFloor);
+  const address = deliveryAddressFor(companyName, row.locationName || o.companyLocation, o.deliveryFloor, o.deliveryAddress);
   const dropoff = o.deliveryFloor || 'Corporate Reception Pantry';
   const statusText = o.status === 'cancelled' ? 'CANCELLED' : 'PAID';
 
@@ -423,21 +488,25 @@ export function renderInvoicePageToPdf(pdf: PdfWriter, row: AdminActiveOrderRow,
   // 1. Top Brand Wordmark & INVOICE Title
   pdf.textAt(leftX, 56, 'your kitchen co.', 24, 'Normal', PDF_COLORS.darkGrey);
   pdf.drawLine(leftX + 42, 60, leftX + 135, 60, PDF_COLORS.borderLight, 0.8);
-  pdf.rightTextAt(rightX, 58, 'INVOICE', 20, 'Bold', PDF_COLORS.black);
+  pdf.rightTextAt(rightX, 58, 'TAX INVOICE', 20, 'Bold', PDF_COLORS.black);
 
-  pdf.textAt(leftX, 78, 'Your KitchenCO (Pty) Ltd \xB7 Reg. 2024/104928/07', 8.5, 'Normal', PDF_COLORS.midGrey);
-  pdf.rightTextAt(rightX, 78, 'Corporate Culinary Hub, Sandton, Johannesburg', 8.5, 'Normal', PDF_COLORS.midGrey);
+  // Supplier details required on a South African tax invoice.
+  pdf.textAt(leftX, 76, `${COMPANY.legalName} \xB7 Reg. No. ${COMPANY.registrationNumber}`, 8.5, 'Bold', PDF_COLORS.darkGrey);
+  pdf.rightTextAt(rightX, 76, `VAT No. ${COMPANY.vatNumber}`, 8.5, 'Bold', PDF_COLORS.darkGrey);
+  pdf.textAt(leftX, 88, COMPANY_ADDRESS_ONE_LINE, 8.5, 'Normal', PDF_COLORS.midGrey);
+  pdf.rightTextAt(rightX, 88, COMPANY.website, 8.5, 'Normal', PDF_COLORS.midGrey);
 
-  pdf.drawLine(leftX, 88, rightX, 88, PDF_COLORS.black, 1.5);
+  const shift = 10; // room for the supplier address line
+  pdf.drawLine(leftX, 88 + shift, rightX, 88 + shift, PDF_COLORS.black, 1.5);
 
   // 2. Metadata Bar (INVOICE NO. | INVOICE DATE | ORDER REF. | STATUS)
-  const metaTop = 98;
+  const metaTop = 98 + shift;
   const metaH = 44;
   const statusBoxW = 104;
   pdf.fillRect(leftX, metaTop, contentW - statusBoxW, metaH, PDF_COLORS.greyFill);
   pdf.fillRect(rightX - statusBoxW, metaTop, statusBoxW, metaH, PDF_COLORS.greenFill);
 
-  pdf.textAt(leftX + 10, metaTop + 15, 'INVOICE NO.', 7.5, 'Bold', PDF_COLORS.midGrey);
+  pdf.textAt(leftX + 10, metaTop + 15, 'TAX INVOICE NO.', 7.5, 'Bold', PDF_COLORS.midGrey);
   pdf.textAt(leftX + 10, metaTop + 32, invNo, 11, 'Bold', PDF_COLORS.black);
 
   pdf.textAt(leftX + 150, metaTop + 15, 'INVOICE DATE', 7.5, 'Bold', PDF_COLORS.midGrey);
@@ -450,7 +519,7 @@ export function renderInvoicePageToPdf(pdf: PdfWriter, row: AdminActiveOrderRow,
   pdf.textAt(rightX - statusBoxW + 10, metaTop + 33, statusText, 12, 'Bold', PDF_COLORS.greenText);
 
   // 3. BILLED TO & DELIVERED TO Boxes
-  const boxTop = 152;
+  const boxTop = 152 + shift;
   const boxH = 74;
   const halfW = contentW / 2;
   pdf.strokeRect(leftX, boxTop, halfW, boxH, PDF_COLORS.borderLight, 0.75);
@@ -467,7 +536,7 @@ export function renderInvoicePageToPdf(pdf: PdfWriter, row: AdminActiveOrderRow,
   pdf.textAt(delivX, boxTop + 63, dropoff.slice(0, 48), 9.5, 'Normal', PDF_COLORS.darkGrey);
 
   // 4. Line Items Table Header
-  let curY = 242;
+  let curY = 242 + shift;
   pdf.fillRect(leftX, curY, contentW, 22, PDF_COLORS.black);
   pdf.textAt(leftX + 8, curY + 14, 'DELIVERY', 8, 'Bold', PDF_COLORS.white);
   pdf.textAt(leftX + 86, curY + 14, 'DESCRIPTION', 8, 'Bold', PDF_COLORS.white);
@@ -508,9 +577,10 @@ export function renderInvoicePageToPdf(pdf: PdfWriter, row: AdminActiveOrderRow,
   pdf.drawLine(totalsLeftX, curY, rightX, curY, PDF_COLORS.black, 1.4);
   curY += 18;
 
-  if (o.discountZar && o.discountZar > 0) {
-    pdf.rightTextAt(leftX + 415, curY, 'Corporate Subsidy / Discount', 9, 'Normal', PDF_COLORS.midGrey);
-    pdf.rightTextAt(rightX - 8, curY, `- R ${o.discountZar.toFixed(2)}`, 9.5, 'Normal', PDF_COLORS.greenText);
+  // Each discount on its own line (company discount, meal subsidy, personal discount).
+  for (const line of orderDiscountLines(o)) {
+    pdf.rightTextAt(leftX + 415, curY, line.label, 9, 'Normal', PDF_COLORS.midGrey);
+    pdf.rightTextAt(rightX - 8, curY, `- R ${line.amount.toFixed(2)}`, 9.5, 'Normal', PDF_COLORS.greenText);
     curY += 18;
   }
 
@@ -520,7 +590,16 @@ export function renderInvoicePageToPdf(pdf: PdfWriter, row: AdminActiveOrderRow,
     curY += 18;
   }
 
-  pdf.rightTextAt(leftX + 415, curY, 'TOTAL', 10, 'Bold', PDF_COLORS.black);
+  // Selling prices include VAT: show the amount before VAT and the VAT within the total.
+  const { vat, exclVat } = vatIncluded(o.totalPaid);
+  pdf.rightTextAt(leftX + 415, curY, 'Total excluding VAT', 9, 'Normal', PDF_COLORS.midGrey);
+  pdf.rightTextAt(rightX - 8, curY, `R ${exclVat.toFixed(2)}`, 9.5, 'Normal', PDF_COLORS.black);
+  curY += 18;
+  pdf.rightTextAt(leftX + 415, curY, `VAT @ ${Math.round(VAT_RATE * 100)}%`, 9, 'Normal', PDF_COLORS.midGrey);
+  pdf.rightTextAt(rightX - 8, curY, `R ${vat.toFixed(2)}`, 9.5, 'Normal', PDF_COLORS.black);
+  curY += 18;
+
+  pdf.rightTextAt(leftX + 415, curY, 'TOTAL (VAT INCLUSIVE)', 10, 'Bold', PDF_COLORS.black);
   pdf.rightTextAt(rightX - 8, curY, `R ${o.totalPaid.toFixed(2)}`, 12, 'Bold', PDF_COLORS.black);
   curY += 20;
 
@@ -552,14 +631,14 @@ export function renderInvoicePageToPdf(pdf: PdfWriter, row: AdminActiveOrderRow,
   pdf.textAt(
     leftX,
     curY,
-    'This is a computer-generated invoice and is valid without a signature.',
+    'All prices include VAT at 15%. This is a computer-generated tax invoice and is valid without a signature.',
     8,
     'Normal',
     PDF_COLORS.midGrey
   );
 
   // Page bottom footer
-  pdf.textAt(leftX, PAGE_H - 30, `Your KitchenCO (Pty) Ltd \xB7 Invoice ${invNo}`, 8, 'Normal', PDF_COLORS.midGrey);
+  pdf.textAt(leftX, PAGE_H - 30, `${COMPANY.legalName} \xB7 VAT No. ${COMPANY.vatNumber} \xB7 Tax Invoice ${invNo}`, 8, 'Normal', PDF_COLORS.midGrey);
   pdf.rightTextAt(rightX, PAGE_H - 30, `Page ${pageNum}`, 8, 'Normal', PDF_COLORS.midGrey);
 }
 
@@ -594,10 +673,12 @@ export class KitchenExports {
     return `${date}_${company}`;
   }
 
+  /** One group per company site. A company with several sites in the batch is named with its site. */
   private groupByCompany(): { company: string; companyUpper: string; address: string; records: FlatMealRecord[] }[] {
     const map = new Map<string, { company: string; companyUpper: string; address: string; records: FlatMealRecord[] }>();
     for (const r of this.flatRecords) {
-      let group = map.get(r.companyUpper);
+      const key = `${r.companyUpper}|${r.companyAddress}`;
+      let group = map.get(key);
       if (!group) {
         group = {
           company: r.company,
@@ -605,11 +686,19 @@ export class KitchenExports {
           address: r.companyAddress,
           records: [],
         };
-        map.set(r.companyUpper, group);
+        map.set(key, group);
       }
       group.records.push(r);
     }
-    return [...map.values()];
+    const groups = [...map.values()];
+    for (const g of groups) {
+      if (groups.filter((x) => x.companyUpper === g.companyUpper).length > 1) {
+        const site = (g.records[0]?.order.companyLocation || '').split('•')[0].trim();
+        const label = site && site.toUpperCase() !== g.companyUpper ? site : g.address;
+        g.companyUpper = `${g.companyUpper} - ${label.toUpperCase()}`;
+      }
+    }
+    return groups;
   }
 
   // ════════════════════════════════════════════════════════════════════════
@@ -766,7 +855,7 @@ export class KitchenExports {
             style: XLSX_STYLE.GREY_BAR,
           },
           { value: catUpper, style: XLSX_STYLE.GREY_BAR },
-          { value: null, style: XLSX_STYLE.GREY_BAR },
+          { value: items[0]?.productionNote || null, style: XLSX_STYLE.GREY_BAR },
         ],
         XLSX_STYLE.GREY_BAR,
         22
@@ -1288,6 +1377,9 @@ export class KitchenExports {
       pdf.fillRect(leftX, curY, contentW, 20, PDF_COLORS.greyFill);
       pdf.rightTextAt(leftX + 50, curY + 14, String(catTotal), 10.5, 'Bold', PDF_COLORS.black);
       pdf.textAt(leftX + 60, curY + 14, catUpper, 10.5, 'Bold', PDF_COLORS.black);
+      if (items[0]?.productionNote) {
+        pdf.textAt(leftX + 280, curY + 14, items[0].productionNote, 8.5, 'Bold', PDF_COLORS.darkGrey);
+      }
       curY += 20;
 
       for (const dish of items) {
@@ -1727,24 +1819,15 @@ export class KitchenExports {
   }
 
   // ════════════════════════════════════════════════════════════════════════
-  // 5. MEAL STICKERS PDF (`5. MEAL STICKERS` — 3x7 A4 Grid = 21 labels/page)
+  // 5. MEAL STICKERS PDF — 3x8 A4 label sheet, 24 labels of 64 x 33.9 mm
   // ════════════════════════════════════════════════════════════════════════
 
   async mealStickersPdf(): Promise<void> {
     const pdf = new PdfWriter();
     const records = this.flatRecords;
-
-    const COLS = 3;
-    const ROWS = 7;
-    const PER_PAGE = COLS * ROWS; // 21 labels per A4 sheet
-
-    const marginX = 20;
-    const marginY = 26;
-    const gapX = 8;
-    const gapY = 6;
-    const cardW = (PAGE_W - marginX * 2 - gapX * (COLS - 1)) / COLS; // ~179.6 pt
-    const cardH = (PAGE_H - marginY * 2 - gapY * (ROWS - 1)) / ROWS; // ~107.7 pt
-    const footerStripH = 24;
+    const { COLS, PER_PAGE, LABEL_W: cardW, LABEL_H: cardH, MARGIN_X, MARGIN_Y, GAP_X, GAP_Y } = STICKER_SHEET;
+    const footerStripH = 20;
+    const pad = 6;
 
     const totalPages = Math.max(1, Math.ceil(records.length / PER_PAGE));
 
@@ -1755,78 +1838,48 @@ export class KitchenExports {
       pageItems.forEach((rec, idx) => {
         const col = idx % COLS;
         const row = Math.floor(idx / COLS);
-        const x = marginX + col * (cardW + gapX);
-        const y = marginY + row * (cardH + gapY);
+        const x = MARGIN_X + col * (cardW + GAP_X);
+        const y = MARGIN_Y + row * (cardH + GAP_Y);
 
-        // Bottom metadata grey strip
-        pdf.fillRect(x + 1, y + cardH - footerStripH, cardW - 2, footerStripH - 1, PDF_COLORS.stickerBar);
+        // Bottom grey strip. Normal labels get no printed border: the sheet is die-cut and
+        // a border shows any small printer misalignment. Allergy labels get a thick inset frame.
+        pdf.fillRect(x + 2, y + cardH - footerStripH - 2, cardW - 4, footerStripH, PDF_COLORS.stickerBar);
+        if (rec.isAllergy) pdf.strokeRect(x + 2, y + 2, cardW - 4, cardH - 4, PDF_COLORS.black, 2.0);
 
-        // Card border (thick black 2pt if allergy, thin light grey if normal)
+        // Brand left, company right
+        pdf.textAt(x + pad, y + 12, 'your kitchen co.', 8.5, 'Normal', PDF_COLORS.darkGrey);
+        pdf.rightTextAt(x + cardW - pad, y + 11.5, rec.companyUpper.slice(0, 16), 6.5, 'Normal', PDF_COLORS.midGrey);
+        pdf.drawLine(x + pad, y + 15, x + cardW - pad, y + 15, PDF_COLORS.black, 0.7);
+
+        // Recipient, category, meal
+        pdf.textAt(x + pad, y + 25, rec.recipientName.slice(0, 26), 9, 'Bold', PDF_COLORS.black);
+        pdf.textAt(x + pad, y + 34, rec.categoryUpper.slice(0, 32), 6.5, 'Normal', PDF_COLORS.darkGrey);
+        const mealLines = wrapPdfText(rec.meal, cardW - pad * 2, 7.5, 'Normal');
+        pdf.textAt(x + pad, y + 43, mealLines[0] || '', 7.5, 'Normal', PDF_COLORS.black);
+        const twoLines = Boolean(mealLines[1]) && !rec.isAllergy;
+        if (twoLines) pdf.textAt(x + pad, y + 51, mealLines[1], 7, 'Normal', PDF_COLORS.black);
+
+        // Allergy bar or note
         if (rec.isAllergy) {
-          pdf.strokeRect(x, y, cardW, cardH, PDF_COLORS.black, 2.0);
-        } else {
-          pdf.strokeRect(x, y, cardW, cardH, PDF_COLORS.borderLight, 0.75);
-        }
-
-        // Top row: brand logo left + COMPANY right
-        pdf.textAt(x + 7, y + 15, 'your kitchen co.', 10.5, 'Normal', PDF_COLORS.darkGrey);
-        pdf.rightTextAt(x + cardW - 7, y + 14.5, rec.companyUpper.slice(0, 14), 7.5, 'Normal', PDF_COLORS.midGrey);
-        pdf.drawLine(x + 7, y + 20, x + cardW - 7, y + 20, PDF_COLORS.black, 0.85);
-
-        // Recipient Name
-        pdf.textAt(x + 7, y + 33, rec.recipientName.slice(0, 24), 9.5, 'Bold', PDF_COLORS.black);
-
-        // Category & Dish
-        pdf.textAt(x + 7, y + 44, rec.categoryUpper.slice(0, 28), 7.5, 'Normal', PDF_COLORS.darkGrey);
-        const mealLines = wrapPdfText(rec.meal, cardW - 14, 8, 'Normal');
-        pdf.textAt(x + 7, y + 54, mealLines[0] || '', 8, 'Normal', PDF_COLORS.black);
-        if (mealLines[1] && !rec.isAllergy) {
-          pdf.textAt(x + 7, y + 63, mealLines[1], 7.5, 'Normal', PDF_COLORS.black);
-        }
-
-        // Callout line: Allergy black bar OR Special Note OR "Reserved for..."
-        if (rec.isAllergy) {
-          const barY = y + 60;
-          pdf.fillRect(x + 7, barY, cardW - 14, 13, PDF_COLORS.black);
-          pdf.centerTextAt(
-            x + cardW / 2,
-            barY + 9.5,
-            `!! ${rec.allergyDisplay} !!`.slice(0, 28),
-            7.5,
-            'Bold',
-            PDF_COLORS.white
-          );
+          const barY = y + 47;
+          pdf.fillRect(x + pad, barY, cardW - pad * 2, 11, PDF_COLORS.black);
+          pdf.centerTextAt(x + cardW / 2, barY + 8, `!! ${rec.allergyDisplay} !!`.slice(0, 32), 7, 'Bold', PDF_COLORS.white);
         } else if (rec.notes) {
-          const noteY = mealLines[1] ? y + 72 : y + 66;
-          pdf.textAt(x + 7, noteY, `Note: ${rec.notes}`.slice(0, 34), 7, 'Bold', PDF_COLORS.black);
-        } else {
-          const resY = mealLines[1] ? y + 72 : y + 66;
-          pdf.textAt(
-            x + 7,
-            resY,
-            `Reserved for ${rec.recipientName} \xB7 not for sharing`.slice(0, 38),
-            6.3,
-            'Normal',
-            PDF_COLORS.lightGreyText
-          );
+          pdf.textAt(x + pad, twoLines ? y + 60 : y + 53, `Note: ${rec.notes}`.slice(0, 38), 6.5, 'Bold', PDF_COLORS.black);
         }
 
-        // Footer Strip: Made date, Order #, EAT BY boxed pill, and Sticker X of N
-        const stripTop = y + cardH - footerStripH;
-        pdf.textAt(x + 7, stripTop + 10, `Made ${rec.deliveryDateSlash}`, 6.5, 'Normal', PDF_COLORS.darkGrey);
-        pdf.textAt(x + 7, stripTop + 19, `Order ${rec.orderNo}`, 6, 'Normal', PDF_COLORS.midGrey);
+        // Footer: order number and sticker number left, EAT BY right. No "Made" date.
+        const stripTop = y + cardH - footerStripH - 2;
+        pdf.textAt(x + pad, stripTop + 8.5, `Order ${rec.orderNo}`, 6, 'Normal', PDF_COLORS.midGrey);
+        pdf.textAt(x + pad, stripTop + 16.5, rec.sticker, 6, 'Normal', PDF_COLORS.midGrey);
 
-        // EAT BY pill box on top-right of strip
         const eatByText = `EAT BY ${rec.eatByDateSlash}`;
-        const pillW = 66;
-        const pillH = 10;
-        const pillX = x + cardW - 7 - pillW;
-        const pillY = stripTop + 3;
+        const pillW = 76;
+        const pillH = 12;
+        const pillX = x + cardW - pad - pillW;
+        const pillY = stripTop + (footerStripH - pillH) / 2;
         pdf.fillAndStrokeRect(pillX, pillY, pillW, pillH, PDF_COLORS.white, PDF_COLORS.black, 0.7);
-        pdf.centerTextAt(pillX + pillW / 2, pillY + 7.5, eatByText, 6.2, 'Bold', PDF_COLORS.black);
-
-        // Sticker number on bottom-right of strip
-        pdf.rightTextAt(x + cardW - 7, stripTop + 19.5, rec.sticker, 6.5, 'Normal', PDF_COLORS.midGrey);
+        pdf.centerTextAt(pillX + pillW / 2, pillY + 8.6, eatByText, 7, 'Bold', PDF_COLORS.black);
       });
     }
 
