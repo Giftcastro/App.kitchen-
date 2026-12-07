@@ -418,6 +418,18 @@ export async function fetchPaymentIntentStatus(intentId: string): Promise<Paymen
   return error || !data ? null : (data.status as PaymentIntentStatus);
 }
 
+/**
+ * Closes the customer's own unpaid checkout after they cancelled on PayFast (v35), so it
+ * stops counting towards the checkout-attempt limit. Returns the checkout's status afterwards:
+ * 'cancelled' normally, or 'paid' if PayFast confirmed payment first. null when it could not
+ * be reached; the checkout then simply expires on its own after 60 minutes.
+ */
+export async function cancelMyCheckout(intentId: string): Promise<PaymentIntentStatus | null> {
+  const { data, error } = await supabase.rpc('cancel_my_checkout', { p_intent: intentId });
+  if (error || typeof data !== 'string' || data === 'unknown_intent') return null;
+  return data as PaymentIntentStatus;
+}
+
 export async function updateOrderStatusInDb(
   orderId: string,
   newStatus: OrderStatus,

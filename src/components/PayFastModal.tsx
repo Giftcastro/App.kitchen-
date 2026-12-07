@@ -16,6 +16,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import { DeliveryDateOption } from '../types';
 import {
+  cancelMyCheckout,
   CheckoutCartPayload,
   createPayFastCheckout,
   fetchPaymentIntentStatus,
@@ -55,17 +56,29 @@ const MAX_WAIT_MS = 15 * 60 * 1000;
 const GRACE_AFTER_BROWSER_CLOSE_MS = 20000;
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// PayFast sends the browser to payfast-return, which hands over to one of these. The prefix
+// is what the auth session waits for, so it must match both (Android compares by prefix).
+const RETURN_URL_PREFIX = 'kitchenco://payment';
+const CANCEL_RETURN_URL = 'kitchenco://payment-cancel';
+
+interface BrowserState {
+  closedAt: number | null;
+  /** The customer left PayFast through its Cancel link, e.g. after a declined card. */
+  cancelled: boolean;
+}
+
+type PaymentOutcome = PaymentIntentStatus | 'customer_cancelled';
+
 // Payment is settled by PayFast's notification to our server. The browser
-// closing, however it closes, says nothing about whether money moved.
-async function waitForPaymentResult(
-  intentId: string,
-  browserClosedAt: () => number | null
-): Promise<PaymentIntentStatus> {
+// closing, however it closes, says nothing about whether money moved. Only a
+// return through PayFast's Cancel link tells us the customer gave up.
+async function waitForPaymentResult(intentId: string, browser: () => BrowserState): Promise<PaymentOutcome> {
   const started = Date.now();
   while (Date.now() - started < MAX_WAIT_MS) {
     const status = await fetchPaymentIntentStatus(intentId);
     if (status && status !== 'pending') return status;
-    const closedAt = browserClosedAt();
+    const { closedAt, cancelled } = browser();
+    if (cancelled) return 'customer_cancelled';
     if (closedAt && Date.now() - closedAt > GRACE_AFTER_BROWSER_CLOSE_MS) return 'pending';
     await delay(POLL_INTERVAL_MS);
   }
@@ -127,31 +140,52 @@ export const PayFastModal: React.FC<PayFastModalProps> = ({
         throw new Error('Secure checkout could not be verified. Please try again.');
       }
       const redirectUrl = checkout.redirectUrl;
-      const returnUrl = 'kitchenco://payment-success';
 
-      let closedAt: number | null = null;
-      WebBrowser.openAuthSessionAsync(redirectUrl, returnUrl)
+      const browser: BrowserState = { closedAt: null, cancelled: false };
+      WebBrowser.openAuthSessionAsync(redirectUrl, RETURN_URL_PREFIX)
+        .then((result) => {
+          if (result.type === 'success' && result.url.startsWith(CANCEL_RETURN_URL)) browser.cancelled = true;
+        })
         .catch((err) => reportError('payfast_browser', err))
         .finally(() => {
-          closedAt = Date.now();
+          browser.closedAt = Date.now();
         });
 
-      const status = await waitForPaymentResult(checkout.intentId, () => closedAt);
+      let outcome = await waitForPaymentResult(checkout.intentId, () => browser);
       try {
         WebBrowser.dismissAuthSession();
       } catch {
         // Already closed.
       }
 
-      if (status === 'paid') {
+      if (outcome === 'customer_cancelled') {
+        // Close the checkout now so a retry is not held back by the attempt limit. If that
+        // fails, it expires by itself; the server's answer wins if PayFast confirmed meanwhile.
+        outcome = (await cancelMyCheckout(checkout.intentId)) ?? 'cancelled';
+      }
+
+      if (outcome === 'paid') {
         await onPaymentConfirmed();
-      } else if (status === 'pending') {
+      } else if (outcome === 'pending') {
         Alert.alert(
           'Payment Not Confirmed Yet',
-          'We have not received confirmation from PayFast. If you completed payment, your order will appear in Orders shortly. Your cart has been kept.'
+          'We have not heard back from PayFast. If your payment went through, your order will appear in Orders shortly. If your card was declined, no order was placed. Your cart has been kept.'
+        );
+      } else if (outcome === 'amount_mismatch') {
+        Alert.alert(
+          'Payment Needs Checking',
+          'PayFast reported a payment that does not match your order total, so the order was not placed. Please contact support before paying again.'
         );
       } else {
-        Alert.alert('Payment Not Completed', 'Your payment did not go through, so no order was placed.');
+        Alert.alert(
+          "Payment Didn't Go Through",
+          'Your card may have been declined, or the payment was cancelled. No order was placed and your cart is saved.',
+          [
+            { text: 'Not now', style: 'cancel' },
+            // Deferred so this attempt finishes before the next one starts.
+            { text: 'Try again', onPress: () => setTimeout(() => void handlePayFastLaunch(), 0) },
+          ]
+        );
       }
     } catch (err: any) {
       reportError('payfast_checkout', err);
